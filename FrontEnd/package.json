@@ -1,0 +1,30 @@
+{
+  "name": "logitrack-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:qa": "vite build --mode qa",
+    "preview": "vite preview",
+    "format": "prettier --write \"src/**/*.{vue,js}\" \"*.js\"",
+    "format:check": "prettier --check \"src/**/*.{vue,js}\" \"*.js\""
+  },
+  "dependencies": {
+    "@vitejs/plugin-vue": "latest",
+    "apexcharts": "^7.0.0",
+    "axios": "latest",
+    "lucide-vue-next": "latest",
+    "oidc-client-ts": "^3.5.0",
+    "pinia": "latest",
+    "sweetalert2": "^11.26.25",
+    "vite": "latest",
+    "vue": "latest",
+    "vue-router": "latest",
+    "vue3-apexcharts": "^1.11.1"
+  },
+  "devDependencies": {
+    "prettier": "^3.9.6"
+  }
+}
