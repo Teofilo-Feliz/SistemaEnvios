@@ -10,6 +10,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 
 namespace SistemaEnvios.Infrastructure.Services.Transportes;
 
@@ -50,15 +51,8 @@ public sealed class TransporteService(
             transporte.Privado = new TransportePrivado { NombreResponsable = request.NombreResponsable!.Trim(), Parentesco = request.Parentesco!.Trim(), TipoDocumento = request.TipoDocumento ?? TipoDocumentoEnum.Cedula, DocumentoResponsable = FormatosDocumento.Normalizar(request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable!), PlacaVehiculo = NormalizarMayuscula(request.PlacaVehiculo)! };
         }
         MarcarEnvioModificado(envio, usuarioId);
-        // Asignar el chofer ES la salida a ruta: no hay decision intermedia entre nombrar al
-        // chofer y que el envio arranque, asi que el envio pasa a EN_TRANSITO en el mismo acto.
-        if (envio.Direccion == DireccionEnvioEnum.HaciaFilial && envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransportacion)
-        {
-            var transito = await db.EstadosEnvio.FirstOrDefaultAsync(x => x.Codigo == EstadoEnvioCodigos.EnTransito && x.Activo, cancellationToken);
-            if (transito is null || !await db.TransicionesEstadoEnvio.AnyAsync(x => x.EstadoOrigenId == envio.EstadoEnvioId && x.EstadoDestinoId == transito.EstadoEnvioId && x.Activo, cancellationToken)) return Result<int>.Failure("La salida a ruta hacia la filial no está configurada.", ErrorType.Conflict);
-            envio.EstadoEnvioId = transito.EstadoEnvioId;
-            db.HistorialEstadosEnvio.Add(new HistorialEstadoEnvio { EnvioId = envio.EnvioId, EstadoEnvioId = transito.EstadoEnvioId, UbicacionId = envio.UbicacionOrigenId, UsuarioId = usuarioId, Fecha = fecha, Observaciones = "Chofer asignado; el envío salió en tránsito hacia la filial.", FechaCreacion = fecha, UsuarioCreacionId = usuarioId });
-        }
+        // Asignar el chofer ya no saca el envío a ruta. Con la custodia por chofer, Transportación
+        // se lo entrega con el QR (EntregaChoferService) y sale cuando el chofer confirma los equipos.
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result<int>.Success(transporte.TransporteId);
     }
@@ -68,16 +62,21 @@ public sealed class TransporteService(
     /// base. Antes la pantalla paginaba envíos y descartaba después en el navegador: el total
     /// mentía y una página de diez podía mostrar dos filas.
     /// </summary>
+    /// <remarks>
+    /// Solo ENTREGADO_TRANSPORTACION: los envíos que se entregaron con el flujo anterior y que
+    /// Transportación confirma por el chofer. Los de ENTREGADO_CHOFER los confirma el propio
+    /// chofer con el QR; la confirmación manual en su nombre llega con las contingencias.
+    /// </remarks>
     public Task<Result<PaginaResponse<BandejaTransportacionResponse>>> ListarPendientesDeCustodiaAsync(
         ParametrosPaginaSimple request, CancellationToken cancellationToken = default) =>
-        BandejaAsync(request, EstadoEnvioCodigos.EntregadoATransportacion, confirmada: false, cancellationToken);
+        BandejaAsync(request, [EstadoEnvioCodigos.EntregadoATransportacion], confirmada: false, cancellationToken);
 
     public Task<Result<PaginaResponse<BandejaTransportacionResponse>>> ListarPendientesDeLlegadaAsync(
         ParametrosPaginaSimple request, CancellationToken cancellationToken = default) =>
-        BandejaAsync(request, EstadoEnvioCodigos.EnTransito, confirmada: true, cancellationToken);
+        BandejaAsync(request, [EstadoEnvioCodigos.EnTransito], confirmada: true, cancellationToken);
 
     private async Task<Result<PaginaResponse<BandejaTransportacionResponse>>> BandejaAsync(
-        ParametrosPaginaSimple request, string codigoEstado, bool confirmada, CancellationToken cancellationToken)
+        ParametrosPaginaSimple request, string[] codigosEstado, bool confirmada, CancellationToken cancellationToken)
     {
         var envios = await alcance.FiltrarAsync(db.Envios.AsNoTracking(), cancellationToken);
 
@@ -88,7 +87,9 @@ public sealed class TransporteService(
                         && x.TipoTransporte.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional
                         && x.Interno.FechaEntregaTransportacion != null
                         && x.Interno.EntregaConfirmada == confirmada
-                        && x.Envio.EstadoEnvio.Codigo == codigoEstado
+                        && codigosEstado.Contains(x.Envio.EstadoEnvio.Codigo)
+                        // Lo que tiene un chofer de la custodia nueva lo entrega él; no es de esta bandeja.
+                        && !x.Envio.AsignacionesChofer.Any(a => a.Activa)
                         && envios.Any(e => e.EnvioId == x.EnvioId));
 
         var pagina = await query
@@ -154,6 +155,8 @@ public sealed class TransporteService(
         if (tipo.Estrategia == EstrategiaTransporteEnum.EntregaDirectaTecnologia && transporte.Envio.Direccion != DireccionEnvioEnum.HaciaTecnologia) return Result.Failure("Los envíos de Tecnología a filial solo utilizan transporte interno.", ErrorType.Validation);
         var detalle = await ValidarDetalleAsync(tipo.Estrategia, request.ChoferInternoId, request.NombreResponsable, request.Parentesco, request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable, request.PlacaVehiculo, cancellationToken);
         if (detalle.IsFailure) return detalle;
+        if (transporte.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer)
+            return await CambiarChoferEntregadoAsync(transporte, tipo, request, usuarioId, cancellationToken);
         if (transporte.Interno is not null) db.TransportesInternos.Remove(transporte.Interno);
         if (transporte.Privado is not null) db.TransportesPrivados.Remove(transporte.Privado);
         transporte.TipoTransporteId = tipo.TipoTransporteId; transporte.Observaciones = NormalizarOpcional(request.Observaciones); transporte.FechaModificacion = DateTime.UtcNow; transporte.UsuarioModificacionId = usuarioId;
@@ -164,6 +167,124 @@ public sealed class TransporteService(
         }
         else transporte.Privado = new TransportePrivado { NombreResponsable = request.NombreResponsable!.Trim(), Parentesco = request.Parentesco!.Trim(), TipoDocumento = request.TipoDocumento ?? TipoDocumentoEnum.Cedula, DocumentoResponsable = FormatosDocumento.Normalizar(request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable!), PlacaVehiculo = NormalizarMayuscula(request.PlacaVehiculo)! };
         await unitOfWork.SaveChangesAsync(cancellationToken); return Result.Success();
+    }
+
+    /// <summary>
+    /// El envío ya se entregó al chofer y espera su confirmación, pero llegó otro chofer. Se puede
+    /// cambiar, y el QR anterior deja de servir: la asignación vieja queda reemplazada y nace una
+    /// nueva con otro token, desde el mismo estado de origen.
+    /// </summary>
+    /// <remarks>
+    /// Todo el trabajo va dentro del bloque que la estrategia de reintentos puede repetir, y cada
+    /// intento parte de cero leyendo la base: así un reintento no arrastra cambios a medias del
+    /// intento anterior. Si el commit sí llegó pero la respuesta se perdió, el reintento encuentra
+    /// el chofer ya cambiado y no hace nada.
+    /// </remarks>
+    private async Task<Result> CambiarChoferEntregadoAsync(
+        Transporte transporte, TipoTransporte tipo, ActualizarTransporteRequest request, Guid usuarioId, CancellationToken ct)
+    {
+        // En la vuelta el envío está en Transportación: la filial de destino lo ve, pero no cambia
+        // al chofer a quien Transportación le está mostrando el QR.
+        if (transporte.Envio.Direccion == DireccionEnvioEnum.HaciaFilial
+            && await alcance.ResolverPerfilAsync(ct) == PerfilAlcance.Filial)
+            return Result.Failure("En la vuelta, el chofer lo cambia Transportación.", ErrorType.Forbidden);
+        if (tipo.Estrategia != EstrategiaTransporteEnum.TransportacionInstitucional || transporte.Interno is null)
+            return Result.Failure("El envío ya fue entregado a un chofer interno. Para cambiar el tipo de transporte, el chofer debe rechazar la entrega primero.", ErrorType.Conflict);
+
+        var perfil = await alcance.ResolverPerfilAsync(ct);
+        var transporteId = transporte.TransporteId;
+        var nuevoId = request.ChoferInternoId!.Value;
+        var observaciones = NormalizarOpcional(request.Observaciones);
+        const string CambioDurante = "El envío cambió mientras se guardaba (quizá el chofer acaba de confirmar). Actualice e intente de nuevo.";
+        Result resultado = Result.Success();
+        try
+        {
+            await EntregasAChofer.EnTransaccionAsync(db, async () =>
+            {
+                db.ChangeTracker.Clear();
+                resultado = Result.Success();
+                var fecha = DateTime.UtcNow;
+                var t = await db.Transportes.Include(x => x.Envio).ThenInclude(x => x.EstadoEnvio).Include(x => x.Interno)
+                    .SingleAsync(x => x.TransporteId == transporteId, ct);
+                if (t.Envio.EstadoEnvio.Codigo != EstadoEnvioCodigos.EntregadoAChofer || t.Interno is null)
+                {
+                    resultado = Result.Failure(CambioDurante, ErrorType.Conflict);
+                    return;
+                }
+                t.Observaciones = observaciones;
+                t.FechaModificacion = fecha;
+                t.UsuarioModificacionId = usuarioId;
+                var interno = t.Interno;
+                var anterior = await db.AsignacionesChofer.Include(x => x.ChoferInterno)
+                    .FirstOrDefaultAsync(x => x.EnvioId == t.EnvioId && x.Activa, ct);
+                // En un cambio de chofer en ruta el envío lo sigue teniendo el chofer original: el
+                // transporte pasa al nuevo cuando confirme, y si no lo recibe, vuelve al original.
+                var enRuta = anterior?.EntregadoPorChoferInternoId;
+                // El cambio en ruta lo decidió Transportación: la filial de origen alcanza el envío de
+                // ida, pero no redirige a quién se le pasa.
+                if (enRuta is not null && perfil == PerfilAlcance.Filial)
+                {
+                    resultado = Result.Failure("El cambio de chofer en el camino lo decide Transportación.", ErrorType.Forbidden);
+                    return;
+                }
+                if (enRuta == nuevoId)
+                {
+                    resultado = Result.Failure("Ese es el chofer que ya tiene el envío. Elija otro chofer.", ErrorType.Validation);
+                    return;
+                }
+                // El que espera confirmar ya es ese chofer (o un reintento que ya se guardó): nada que cambiar.
+                if ((anterior?.ChoferInternoId ?? interno.ChoferInternoId) == nuevoId)
+                {
+                    await db.SaveChangesAsync(ct);
+                    return;
+                }
+
+                var nuevo = await db.ChoferesInternos.SingleAsync(x => x.ChoferInternoId == nuevoId, ct);
+                if (enRuta is null)
+                {
+                    interno.ChoferInternoId = nuevo.ChoferInternoId;
+                    interno.ChoferInterno = nuevo;
+                    interno.NombreChoferAlMomento = nuevo.NombreCompleto;
+                    interno.NumeroEmpleadoAlMomento = nuevo.NumeroEmpleado;
+                    interno.FechaEntregaTransportacion = fecha;
+                }
+
+                // La vieja tiene que quedar inactiva en la base antes de insertar la nueva: el índice
+                // único "una activa por envío" se comprueba fila por fila.
+                if (anterior is not null)
+                {
+                    EntregasAChofer.Reemplazar(anterior, fecha, $"Cambio de chofer: lo recibe {nuevo.NombreCompleto}.");
+                    await db.SaveChangesAsync(ct);
+                }
+                var origen = anterior?.EstadoOrigenId ?? await EstadoOrigenSegunDireccionAsync(t.Envio, ct);
+                var asignacion = new EntregasAChofer(db).Crear(t.Envio, t, nuevo, origen, usuarioId, fecha, enRuta);
+                asignacion.IncidenciaId = anterior?.IncidenciaId;
+                new RegistroCustodia(db).Registrar(t.EnvioId, TiposEventoCustodia.EntregaAChofer, usuarioId, fecha,
+                        choferId: nuevo.ChoferInternoId,
+                        observaciones: $"Cambio de chofer: reemplaza a {anterior?.ChoferInterno.NombreCompleto ?? "el chofer anterior"}.")
+                    .Asignacion = asignacion;
+                await db.SaveChangesAsync(ct);
+            }, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Incluye la concurrencia: el chofer confirmó o rechazó mientras se cambiaba.
+            db.ChangeTracker.Clear();
+            return Result.Failure(CambioDurante, ErrorType.Conflict);
+        }
+        return resultado;
+    }
+
+    /// <summary>
+    /// A dónde vuelve el envío si se rechaza, cuando no hay asignación previa de la que tomarlo:
+    /// a quien lo entrega en cada dirección.
+    /// </summary>
+    private async Task<int> EstadoOrigenSegunDireccionAsync(Envio envio, CancellationToken ct)
+    {
+        var codigo = envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
+            ? EstadoEnvioCodigos.EnFilial
+            : EstadoEnvioCodigos.EnTransportacion;
+        return await db.EstadosEnvio.Where(x => x.Codigo == codigo).Select(x => x.EstadoEnvioId).SingleAsync(ct);
     }
 
     private async Task<Result> ValidarDetalleAsync(EstrategiaTransporteEnum estrategia, int? choferId, string? nombre, string? parentesco, TipoDocumentoEnum tipoDocumento, string? documento, string? placa, CancellationToken ct)
@@ -196,10 +317,11 @@ public sealed class TransporteService(
             or EstadoEnvioCodigos.EnTransportacion;
 
     /// <summary>
-    /// Asignar el chofer manda el envío a ruta, así que después ya no hay margen de corrección:
-    /// modificar el transporte se permite exactamente donde se permite asignarlo.
+    /// Se modifica donde se puede asignar y, además, mientras el envío espera que el chofer lo
+    /// confirme: si llega otro chofer, se cambia. Desde que el chofer confirma, ya salió a ruta.
     /// </summary>
-    private static bool PuedeModificarTransporte(string codigo) => PuedeAsignarTransporte(codigo);
+    private static bool PuedeModificarTransporte(string codigo) =>
+        PuedeAsignarTransporte(codigo) || codigo == EstadoEnvioCodigos.EntregadoAChofer;
     private static string? NormalizarOpcional(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
     private static string? NormalizarMayuscula(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim().ToUpperInvariant();
     /// <summary>Solo los últimos cuatro. Un pasaporte corto no debe quedar casi entero a la vista.</summary>

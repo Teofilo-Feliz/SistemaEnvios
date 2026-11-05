@@ -29,11 +29,16 @@ defineEmits(["view", "edit", "sort", "confirm"]);
       <tbody>
         <tr v-for="row in rows" :key="row[rowKey]">
           <td v-for="column in columns" :key="column.key" :data-label="column.label">
-            <StatusBadge v-if="column.key === 'status'" :status="row[column.key]" /><span
-              v-else
-              :class="{ 'cell-strong': column.key === 'number' }"
-              >{{ row[column.key] ?? "—" }}</span
-            >
+            <template v-if="column.key === 'status'"
+              ><StatusBadge :status="row[column.key]" /><span
+                v-if="row.devueltoPorChofer"
+                class="devuelto-chofer"
+                title="El chofer rechazó la entrega y el envío volvió a quien lo entregó"
+                >Devuelto por chofer</span
+              ></template
+            ><span v-else :class="{ 'cell-strong': column.key === 'number' }">{{
+              row[column.key] ?? "—"
+            }}</span>
           </td>
           <td class="actions-cell" data-label="Acciones">
             <button
@@ -59,3 +64,18 @@ defineEmits(["view", "edit", "sort", "confirm"]);
     </table>
   </div>
 </template>
+
+<style scoped>
+/* El chofer rechazó la entrega: se distingue de un envío recién creado en el mismo estado. */
+.devuelto-chofer {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff1e0;
+  color: #b25e09;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+</style>

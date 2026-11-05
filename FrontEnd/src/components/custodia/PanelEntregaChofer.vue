@@ -1,0 +1,310 @@
+<script setup>
+import { computed, onMounted, ref, watch } from "vue";
+import QRCode from "qrcode";
+import Swal from "sweetalert2";
+import { Printer, UserRoundCog } from "lucide-vue-next";
+import BaseCard from "@/components/common/BaseCard.vue";
+import { custodiaService } from "@/services/custodiaService";
+import { urlDeEntrega } from "@/services/choferService";
+import { transporteService } from "@/services/transporteService";
+import { catalogoService } from "@/services/catalogoService";
+import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
+import { escapeHtml } from "@/utils/confirm";
+import { useAuthStore } from "@/stores/authStore";
+import { useUiStore } from "@/stores/uiStore";
+
+/**
+ * Lo que ve quien entrega el envío al chofer: el QR y, en vivo, si el chofer ya lo escaneó y si
+ * confirmó. La regla en la filial es "sin el ✅ en pantalla, los equipos no salen".
+ */
+const props = defineProps({
+  envioId: { type: [Number, String], required: true },
+  /** Texto de cada equipo para la hoja impresa. Es referencial: lo que vale es la pantalla. */
+  equipos: { type: Array, default: () => [] },
+  /** El transporte del envío; con él se puede cambiar el chofer mientras se le espera. */
+  transporte: { type: Object, default: null },
+});
+const emit = defineEmits(["cambio"]);
+const auth = useAuthStore();
+const ui = useUiStore();
+const cambiando = ref(false);
+// En un cambio de chofer en ruta decidió Transportación: la filial no lo cambia por su cuenta.
+const esCambioEnRuta = computed(() => Boolean(estado.value?.entregadoPorChoferInternoId));
+const puedeCambiarChofer = computed(
+  () =>
+    Boolean(props.transporte?.transporteId) &&
+    auth.can("transportes.gestionar") &&
+    !(esCambioEnRuta.value && auth.esFilial),
+);
+
+// Llegó otro chofer antes de que el asignado confirmara. El QR anterior deja de servir y se genera
+// otro para el nuevo: así nadie confirma con un código que ya no le corresponde.
+async function cambiarChofer() {
+  let choferes = [];
+  try {
+    choferes = await catalogoService.allInternalDrivers({ soloActivos: true });
+  } catch (e) {
+    return ui.notify(e.userMessage || "No fue posible cargar los choferes.", "error");
+  }
+  const opciones = Object.fromEntries(
+    choferes
+      // Sin usuario vinculado nadie podría confirmar el QR nuevo. En un cambio en ruta, el chofer
+      // original ya tiene el envío: no se le "entrega" a sí mismo.
+      .filter(
+        (x) =>
+          x.activo &&
+          x.usuarioId &&
+          x.choferInternoId !== estado.value?.choferInternoId &&
+          x.choferInternoId !== estado.value?.entregadoPorChoferInternoId,
+      )
+      // SweetAlert pinta las opciones como HTML: los nombres vienen de fuera del sistema.
+      .map((x) => [
+        x.choferInternoId,
+        `${escapeHtml(x.nombreCompleto)} (${escapeHtml(x.numeroEmpleado)})`,
+      ]),
+  );
+  if (!Object.keys(opciones).length)
+    return ui.notify("No hay otro chofer activo con usuario vinculado.", "warning");
+  const { isConfirmed, value } = await Swal.fire({
+    title: "Cambiar chofer",
+    html: `<p>El QR de <strong>${escapeHtml(estado.value?.nombreChofer)}</strong> dejará de servir y se generará uno nuevo.</p>`,
+    input: "select",
+    inputOptions: opciones,
+    inputPlaceholder: "Selecciona el chofer que llegó",
+    showCancelButton: true,
+    confirmButtonText: "Cambiar",
+    cancelButtonText: "Cancelar",
+    confirmButtonColor: "#3d5f70",
+    inputValidator: (v) => (v ? undefined : "Selecciona un chofer."),
+  });
+  if (!isConfirmed) return;
+  cambiando.value = true;
+  try {
+    await transporteService.update(props.transporte.transporteId, {
+      tipoTransporteId: props.transporte.tipoTransporteId,
+      choferInternoId: Number(value),
+      observaciones: props.transporte.observaciones || null,
+    });
+    ui.notify("Chofer cambiado. Muéstrale el QR nuevo.", "success");
+    await consultar();
+    emit("cambio");
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible cambiar el chofer.", "error");
+  } finally {
+    cambiando.value = false;
+  }
+}
+
+const estado = ref(null);
+const qr = ref("");
+const pendiente = computed(() => estado.value?.resultado === "Pendiente");
+
+let sondeo = null;
+
+async function consultar() {
+  try {
+    const { data } = await custodiaService.estadoEntrega(props.envioId);
+    const antes = estado.value?.resultado;
+    estado.value = data || null;
+    // Quien entrega necesita que la pantalla del envío se actualice cuando el chofer actúa.
+    if (antes === "Pendiente" && estado.value?.resultado !== "Pendiente") emit("cambio");
+  } catch {
+    // Un fallo de red no debe tapar el último estado conocido ni cortar la espera: la próxima
+    // consulta lo corrige.
+    return;
+  }
+  // Solo se sigue consultando mientras hay algo que esperar del chofer. Se decide con una
+  // respuesta real, nunca tras un fallo.
+  if (pendiente.value) sondeo?.reanudar();
+  else sondeo?.detener();
+}
+
+sondeo = useConsultaPeriodica(consultar, 5000);
+
+watch(
+  () => estado.value?.tokenQr,
+  async (token) => {
+    qr.value = token
+      ? await QRCode.toDataURL(urlDeEntrega(token), {
+          width: 260,
+          margin: 1,
+          errorCorrectionLevel: "M",
+        })
+      : "";
+  },
+);
+
+const esDesarrollo = import.meta.env.DEV;
+const enlace = computed(() => (estado.value?.tokenQr ? urlDeEntrega(estado.value.tokenQr) : ""));
+async function copiarEnlace() {
+  try {
+    await navigator.clipboard.writeText(enlace.value);
+  } catch {
+    window.prompt("Copia el enlace:", enlace.value);
+  }
+}
+
+const hora = (fecha) =>
+  fecha ? new Date(fecha).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" }) : "";
+const diaYHora = (fecha) =>
+  fecha
+    ? `${new Date(fecha).toLocaleDateString("es-DO", { day: "2-digit", month: "2-digit" })} a las ${hora(fecha)}`
+    : "";
+
+function imprimir() {
+  const e = estado.value;
+  const ventana = window.open("", "_blank", "width=720,height=900");
+  if (!ventana) return;
+  const lista = props.equipos.length
+    ? `<ol>${props.equipos.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ol>`
+    : "";
+  ventana.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
+    <title>Entrega ${escapeHtml(e.numeroEnvio)}</title>
+    <style>body{font-family:system-ui,sans-serif;margin:32px;color:#2d3f4a}h1{font-size:20px}
+    .qr{text-align:center;margin:24px 0}.qr img{width:300px;height:300px}
+    small{color:#6b7c87}ol{padding-left:20px}</style></head><body>
+    <h1>Envío ${escapeHtml(e.numeroEnvio)}</h1>
+    <p>Chofer: <strong>${escapeHtml(e.nombreChofer)}</strong></p>
+    <div class="qr"><img src="${qr.value}" alt="QR de la entrega"></div>
+    <p>El chofer escanea este código con su flota, verifica cada equipo y confirma.</p>
+    ${lista ? `<h2 style="font-size:15px">Equipos (${props.equipos.length})</h2>${lista}<small>Lista referencial al momento de imprimir. La que vale es la que el chofer ve en su pantalla.</small>` : ""}
+    </body></html>`);
+  ventana.document.close();
+  ventana.addEventListener("load", () => ventana.print());
+}
+
+onMounted(consultar);
+</script>
+
+<template>
+  <BaseCard v-if="estado" title="Entrega al chofer" class="panel-entrega">
+    <template v-if="pendiente">
+      <div class="panel-entrega-cuerpo">
+        <img v-if="qr" :src="qr" alt="QR de la entrega al chofer" class="panel-entrega-qr" />
+        <div class="panel-entrega-estado">
+          <p>
+            Chofer: <strong>{{ estado.nombreChofer }}</strong>
+          </p>
+          <p v-if="!estado.choferVinculado" class="panel-aviso">
+            Este chofer no tiene usuario vinculado; no podrá confirmar desde su flota.
+          </p>
+          <p v-if="estado.fechaPrimerEscaneo" class="panel-linea">
+            👁 {{ estado.nombreChofer }} escaneó a las {{ hora(estado.fechaPrimerEscaneo) }} —
+            revisando equipos
+          </p>
+          <p v-else class="panel-linea">⏳ Esperando al chofer…</p>
+          <p class="panel-nota">No entregues los equipos hasta ver la confirmación aquí.</p>
+          <div class="panel-acciones">
+            <button type="button" class="btn btn-secondary" @click="imprimir">
+              <Printer :size="16" /> Imprimir QR
+            </button>
+            <button
+              v-if="puedeCambiarChofer"
+              type="button"
+              class="btn btn-secondary"
+              :disabled="cambiando"
+              @click="cambiarChofer"
+            >
+              <UserRoundCog :size="16" /> Cambiar chofer
+            </button>
+          </div>
+          <!-- Solo en desarrollo: en local el QR apunta a localhost y un teléfono no puede
+               abrirlo. Abrir este enlace en la sesión del chofer equivale a escanearlo. -->
+          <div v-if="esDesarrollo" class="panel-dev">
+            <small>Prueba local — enlace del QR (ábrelo en la sesión del chofer):</small>
+            <code>{{ enlace }}</code>
+            <button type="button" class="btn btn-ghost" @click="copiarEnlace">Copiar enlace</button>
+          </div>
+        </div>
+      </div>
+    </template>
+    <p v-else-if="estado.resultado === 'Confirmada'" class="panel-linea panel-ok">
+      ✅ {{ estado.nombreChofer }} confirmó {{ estado.equiposTotales }}/{{
+        estado.equiposTotales
+      }}
+      equipos a las {{ hora(estado.fechaConfirmacion) }}. Los equipos están a su cargo.
+    </p>
+    <div v-else-if="estado.resultado === 'Rechazada'" class="panel-devuelto">
+      <strong>Devuelto por el chofer</strong>
+      <p>
+        {{ estado.nombreChofer }} rechazó la entrega el {{ diaYHora(estado.fechaFin) }}:
+        <em>{{ estado.motivo }}</em>
+      </p>
+      <p v-if="esCambioEnRuta" class="panel-nota">
+        El envío sigue con el chofer anterior. Transportación decide: cambiar a otro chofer o que
+        siga el mismo.
+      </p>
+      <p v-else class="panel-nota">
+        Corrige lo necesario y vuelve a entregar con «Entregar a chofer».
+      </p>
+    </div>
+    <p v-else-if="estado.resultado === 'Vencida'" class="panel-linea panel-error">
+      ✖ El QR venció sin que el chofer lo escaneara. Entregue de nuevo para generar otro.
+    </p>
+  </BaseCard>
+</template>
+
+<style scoped>
+.panel-entrega-cuerpo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: center;
+}
+.panel-entrega-qr {
+  width: 220px;
+  height: 220px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.panel-entrega-estado {
+  flex: 1;
+  min-width: 220px;
+}
+.panel-linea {
+  font-size: 15px;
+  font-weight: 600;
+}
+.panel-ok {
+  color: #1a7f4b;
+}
+.panel-error {
+  color: #b42318;
+}
+.panel-aviso {
+  color: #7a4b00;
+  background: #fff4e5;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.panel-nota {
+  color: var(--muted);
+}
+.panel-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.panel-devuelto {
+  border-left: 4px solid #b25e09;
+  background: #fff1e0;
+  border-radius: 6px;
+  padding: 10px 14px;
+  color: #6b3a05;
+}
+.panel-devuelto p {
+  margin: 6px 0 0;
+}
+.panel-dev {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  display: grid;
+  gap: 4px;
+}
+.panel-dev code {
+  word-break: break-all;
+  font-size: 12px;
+}
+</style>

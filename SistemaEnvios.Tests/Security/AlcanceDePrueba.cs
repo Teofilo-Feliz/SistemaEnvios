@@ -26,6 +26,8 @@ internal static class AlcanceDePrueba
         ("Encargado transportacion y mecanica", PerfilAlcance.Transportacion),
         ("Administrador de Filial", PerfilAlcance.Filial),
         ("Asistente Administrativo", PerfilAlcance.Filial),
+        // Nombre provisional: el rol real de AuthManager se define en la Fase 7.
+        ("Chofer", PerfilAlcance.Chofer),
     ];
 
     public static AlcanceEnvios Crear(SistemaEnviosDbContext db, IUserContext usuario)

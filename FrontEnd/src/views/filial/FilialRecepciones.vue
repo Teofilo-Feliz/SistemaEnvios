@@ -34,14 +34,16 @@ const esHaciaFilial = (x) =>
 // El único estado que está pendiente de recibir. RECIBIDO_FILIAL sigue apareciendo en la lista
 // —a la filial le sirve ver lo que acaba de llegar— pero es un estado FINAL: cierra el flujo y
 // el caso del equipo. No admite acción, solo consulta.
-const POR_RECIBIR = "EN_TRANSITO";
+// Por recibir: lo que el chofer marcó como entregado aquí y, por si no lo marcó, lo que sigue en
+// tránsito hacia esta filial. Tener los equipos delante es lo que cuenta.
+const POR_RECIBIR = ["EN_TRANSITO", "PENDIENTE_RECEPCION_FILIAL"];
 
 const pending = computed(() => {
   const porId = Object.fromEntries(states.value.map((x) => [x.estadoEnvioId, x]));
   return shipments.value
     .filter(
       (x) =>
-        ["EN_TRANSITO", "RECIBIDO_FILIAL"].includes(porId[x.estadoEnvioId]?.codigo) &&
+        [...POR_RECIBIR, "RECIBIDO_FILIAL"].includes(porId[x.estadoEnvioId]?.codigo) &&
         esHaciaFilial(x),
     )
     .map((x) => {
@@ -57,7 +59,7 @@ const pending = computed(() => {
         // ya recibido —estado final— seguía ofreciendo "completar la recepción": llevaba a la
         // pantalla de recepción y allí el backend respondía "La recepción ya fue completada".
         // La validación estaba bien; lo que sobraba era el botón.
-        canConfirm: codigo === POR_RECIBIR,
+        canConfirm: POR_RECIBIR.includes(codigo),
         confirmTitle: "Verificar equipos y completar recepción",
       };
     });
@@ -76,7 +78,7 @@ async function load() {
       envioService.paged({
         page: page.value,
         pageSize,
-        estadoCodigos: ["EN_TRANSITO", "RECIBIDO_FILIAL"],
+        estadoCodigos: [...POR_RECIBIR, "RECIBIDO_FILIAL"],
       }),
       catalogoService.allStates(),
     ]);

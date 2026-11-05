@@ -8,6 +8,7 @@ import ShipmentTransportSection from "@/components/shipments/ShipmentTransportSe
 import { envioService } from "@/services/envioService";
 import { filas } from "@/services/paginacion";
 import { transporteService } from "@/services/transporteService";
+import { custodiaService } from "@/services/custodiaService";
 import { catalogoService } from "@/services/catalogoService";
 import { useUiStore } from "@/stores/uiStore";
 import { hayErrores } from "@/utils/validacion";
@@ -125,7 +126,20 @@ async function save() {
       placaVehiculo: form.vehiclePlate || null,
       observaciones: form.notes || null,
     });
-    ui.notify("Transporte registrado correctamente.");
+    // Asignar el chofer ya no saca el envío a ruta: Transportación se lo entrega con un QR y sale
+    // cuando el chofer confirma los equipos. El QR aparece en el detalle del envío.
+    if (isInternalTransport(selected?.estrategia)) {
+      try {
+        await custodiaService.entregarAChofer(Number(form.shipmentId));
+        ui.notify("Chofer asignado. Muéstrale el QR para que confirme los equipos.");
+      } catch (e) {
+        ui.notify(
+          e.userMessage ||
+            "Chofer asignado, pero no se pudo generar el QR. Use «Entregar a chofer».",
+          "error",
+        );
+      }
+    } else ui.notify("Transporte registrado correctamente.");
     router.push(`/envios/${form.shipmentId}`);
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible registrar el transporte.", "error");

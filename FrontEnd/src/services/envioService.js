@@ -9,8 +9,7 @@ export const envioService = {
   update: (id, payload) => api.put(`/envios/${id}`, payload),
   history: (id, params) => api.get(`/envios/${id}/historial`, { params }),
   changeState: (id, payload) => api.post(`/envios/${id}/estado`, payload),
-  deliverToTransport: (id, payload = {}) =>
-    api.post(`/envios/${id}/entrega-transportacion`, payload),
+  // La entrega del envío interno es al chofer, con QR: custodiaService.entregarAChofer.
   deliverPrivate: (id, payload = {}) => api.post(`/envios/${id}/entrega-privada`, payload),
   registerTechnologyArrival: (id, payload = {}) =>
     api.post(`/envios/${id}/llegada-tecnologia`, payload),

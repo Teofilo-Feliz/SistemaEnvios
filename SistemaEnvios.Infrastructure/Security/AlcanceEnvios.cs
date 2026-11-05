@@ -83,6 +83,11 @@ public sealed class AlcanceEnvios(
                 x.UbicacionOrigen.FilialExternaId == filialId ||
                 x.UbicacionDestino.FilialExternaId == filialId),
 
+            // El chofer no tiene filial: lo suyo es lo que tiene asignado ahora mismo. Un usuario
+            // con el rol pero sin ChoferInterno vinculado no ve nada.
+            PerfilAlcance.Chofer when usuario.UserId is Guid choferUsuarioId => query.Where(x =>
+                x.AsignacionesChofer.Any(a => a.Activa && a.ChoferInterno.UsuarioId == choferUsuarioId)),
+
             _ => query.Where(_ => false)
         };
     }
@@ -117,6 +122,9 @@ public sealed class AlcanceEnvios(
     {
         var perfil = await ResolverPerfilAsync(cancellationToken);
         if (perfil.EsTecnologia()) return Result.Success();
+        // El chofer no administra inventario de ninguna ubicación, aunque su token traiga filial.
+        if (perfil == PerfilAlcance.Chofer)
+            return Result.Failure("Su usuario no opera sobre ubicaciones.", ErrorType.Forbidden);
 
         var mapeada = await VerificarFilialMapeadaAsync(cancellationToken);
         if (mapeada.IsFailure) return mapeada;
@@ -161,9 +169,12 @@ public sealed class AlcanceEnvios(
         return alcanza
             ? Result.Success()
             : Result.Failure(
-                perfil == PerfilAlcance.Transportacion
-                    ? "El envío no está bajo custodia de Transportación."
-                    : "El envío no pertenece a su filial.",
+                perfil switch
+                {
+                    PerfilAlcance.Transportacion => "El envío no está bajo custodia de Transportación.",
+                    PerfilAlcance.Chofer => "El envío no está asignado a usted.",
+                    _ => "El envío no pertenece a su filial."
+                },
                 ErrorType.Forbidden);
     }
 

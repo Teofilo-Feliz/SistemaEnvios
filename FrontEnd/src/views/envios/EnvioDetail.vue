@@ -1,7 +1,17 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowLeft, MapPin, Package, Pencil, Printer, RefreshCw } from "lucide-vue-next";
+import Swal from "sweetalert2";
+import {
+  ArrowLeft,
+  MapPin,
+  Package,
+  Pencil,
+  Printer,
+  RefreshCw,
+  Route,
+  UserRoundCog,
+} from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
@@ -9,7 +19,9 @@ import ShipmentTimeline from "@/components/envios/ShipmentTimeline.vue";
 import BaseTable from "@/components/common/BaseTable.vue";
 import EquipoInfoCard from "@/components/equipos/EquipoInfoCard.vue";
 import ModalCard from "@/components/common/ModalCard.vue";
+import PanelEntregaChofer from "@/components/custodia/PanelEntregaChofer.vue";
 import { envioService } from "@/services/envioService";
+import { custodiaService } from "@/services/custodiaService";
 import { equipoService } from "@/services/equipoService";
 import { transporteService } from "@/services/transporteService";
 import { catalogoService } from "@/services/catalogoService";
@@ -18,7 +30,7 @@ import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
 import { isInternalTransport, isPrivateTransport } from "@/utils/transport";
 import { etiquetaDocumento } from "@/utils/documento";
-import { confirmAction, notifyNotificationsChanged } from "@/utils/confirm";
+import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 
 const route = useRoute();
@@ -29,6 +41,7 @@ const deliveryOpen = ref(false);
 const delivering = ref(false);
 const confirmingTransport = ref(false);
 const registeringArrival = ref(false);
+const cambiandoChofer = ref(false);
 const tab = ref("summary");
 const loading = ref(true);
 const shipment = ref(null);
@@ -81,9 +94,26 @@ const esEditable = computed(() =>
 );
 const ESTADOS_CON_INCIDENCIA = ["RECIBIDO_FILIAL_INCIDENCIA", "RECIBIDO_TECNOLOGIA_INCIDENCIA"];
 
+// El regreso a quien entregó porque la entrega al chofer no se completó. Sin esto se veía igual
+// que el "En filial" de cuando se creó el envío.
+const destinoDevolucion = {
+  EN_FILIAL: "Devuelto a la filial",
+  EN_TRANSPORTACION: "Devuelto a Transportación",
+  // Cambio de chofer en ruta que el nuevo no aceptó: lo sigue teniendo el chofer anterior.
+  INCIDENCIA_TRANSPORTACION: "Vuelve al chofer anterior",
+};
+const motivoDevolucion = {
+  RECHAZO: "Rechazado por el chofer",
+  VENCIMIENTO: "QR vencido sin escanear",
+};
+const etiquetaPaso = (x) =>
+  x.devolucion
+    ? `${destinoDevolucion[stateCode(x.estadoEnvioId)] || "Devuelto"} · ${motivoDevolucion[x.devolucion] || x.devolucion}`
+    : stateName(x.estadoEnvioId);
 const events = computed(() =>
   history.value.map((x) => ({
-    label: stateName(x.estadoEnvioId),
+    label: etiquetaPaso(x),
+    devolucion: Boolean(x.devolucion),
     date: new Date(x.fecha).toLocaleString("es-DO"),
     // Antes se mostraba el id del usuario, que sin sincronización con AuthManager no se
     // resuelve a un nombre. La observación del movimiento sí explica qué pasó.
@@ -152,7 +182,9 @@ async function cargarEquipos() {
 }
 
 async function load() {
-  loading.value = true;
+  // Solo la primera carga (o al pasar a otro envío) tapa la pantalla. Un refresco la dejaba en
+  // blanco y desmontaba el panel del QR a mitad de una consulta.
+  loading.value = String(shipment.value?.envioId) !== String(route.params.id);
   try {
     const requests = [
       envioService.get(route.params.id),
@@ -218,14 +250,171 @@ async function confirmTransport() {
     confirmingTransport.value = false;
   }
 }
+// Envío interno listo para salir: la filial lo entrega en la ida (EN_FILIAL) y Transportación
+// en la vuelta (EN_TRANSPORTACION, con el chofer ya asignado).
+const puedeEntregarAChofer = computed(() => {
+  if (!shipment.value || !transport.value || !isInternalTransport(transport.value.estrategia))
+    return false;
+  const codigo = stateCode(shipment.value.estadoEnvioId);
+  // En la vuelta el envío está en Transportación: la filial de destino lo ve, pero no lo entrega.
+  return (
+    auth.can("transportes.gestionar") &&
+    ((!esEnvioHaciaFilial.value && codigo === "EN_FILIAL") ||
+      (esEnvioHaciaFilial.value && codigo === "EN_TRANSPORTACION" && !auth.esFilial))
+  );
+});
+// El panel del QR se muestra desde que el envío puede entregarse hasta que sale a ruta, para
+// que quien entrega vea el ✅ del chofer (o su rechazo) sin cambiar de pantalla.
+// En la vuelta, mientras el envío está en Transportación, la filial de destino no ve el QR: no es
+// ella quien lo entrega, y verlo solo invitaría a tocar una entrega ajena.
+const filialEsperandoVuelta = computed(
+  () =>
+    esEnvioHaciaFilial.value &&
+    auth.esFilial &&
+    ["EN_TRANSPORTACION", "ENTREGADO_CHOFER"].includes(stateCode(shipment.value?.estadoEnvioId)),
+);
+const muestraPanelChofer = computed(
+  () =>
+    Boolean(transport.value) &&
+    isInternalTransport(transport.value.estrategia) &&
+    !filialEsperandoVuelta.value &&
+    [
+      "EN_FILIAL",
+      "EN_TRANSPORTACION",
+      "ENTREGADO_CHOFER",
+      "EN_TRANSITO",
+      "INCIDENCIA_TRANSPORTACION",
+    ].includes(stateCode(shipment.value?.estadoEnvioId)),
+);
+// Algo pasó en el camino (avería, accidente, salud): Transportación le pasa el envío a otro chofer.
+// El chofer solo reporta; decide Transportación. La filial no lo ve.
+const enCaminoConChofer = computed(
+  () =>
+    Boolean(transport.value) &&
+    isInternalTransport(transport.value.estrategia) &&
+    Boolean(shipment.value?.choferACargo) &&
+    ["EN_TRANSITO", "INCIDENCIA_TRANSPORTACION"].includes(stateCode(shipment.value?.estadoEnvioId)),
+);
+const puedeCambiarChoferEnRuta = computed(
+  () => enCaminoConChofer.value && auth.can("transportes.gestionar") && !auth.esFilial,
+);
+const puedeContinuarEnRuta = computed(
+  () =>
+    puedeCambiarChoferEnRuta.value &&
+    stateCode(shipment.value?.estadoEnvioId) === "INCIDENCIA_TRANSPORTACION",
+);
+const tiposIncidenciaEnRuta = [
+  ["AVERIA", "Avería del vehículo"],
+  ["ACCIDENTE", "Accidente"],
+  ["SALUD", "Salud del chofer"],
+  ["OTRO", "Otro"],
+];
+async function cambiarChoferEnRuta() {
+  let choferes = [];
+  try {
+    choferes = await catalogoService.allInternalDrivers({ soloActivos: true });
+  } catch (error) {
+    return ui.showToast(error.userMessage || "No fue posible cargar los choferes.", "error");
+  }
+  // Solo los que pueden confirmar: sin usuario vinculado, el chofer nuevo no vería el envío.
+  const disponibles = choferes.filter(
+    (x) => x.activo && x.usuarioId && x.choferInternoId !== transport.value?.choferInternoId,
+  );
+  if (!disponibles.length)
+    return ui.showToast("No hay otro chofer activo con usuario vinculado.", "warning");
+  const opcionesChofer = disponibles
+    .map(
+      (x) =>
+        `<option value="${x.choferInternoId}">${escapeHtml(x.nombreCompleto)} (${escapeHtml(x.numeroEmpleado)})</option>`,
+    )
+    .join("");
+  const opcionesTipo = tiposIncidenciaEnRuta
+    .map(([valor, texto]) => `<option value="${valor}">${texto}</option>`)
+    .join("");
+  const { isConfirmed, value } = await Swal.fire({
+    title: "Cambiar chofer",
+    html: `
+      <p>El envío lo tiene <strong>${escapeHtml(transport.value?.nombreChofer)}</strong>.
+      Lo seguirá teniendo hasta que el chofer nuevo confirme que recibió los equipos.</p>
+      <label class="swal-campo">Chofer nuevo
+        <select id="cambio-chofer" class="swal2-select"><option value="">Selecciona el chofer</option>${opcionesChofer}</select>
+      </label>
+      <label class="swal-campo">Qué pasó
+        <select id="cambio-tipo" class="swal2-select"><option value="">Selecciona el tipo</option>${opcionesTipo}</select>
+      </label>
+      <label class="swal-campo">Motivo del cambio
+        <textarea id="cambio-motivo" class="swal2-textarea" maxlength="1500" placeholder="Ej.: se dañó el camión en Bonao"></textarea>
+      </label>`,
+    showCancelButton: true,
+    confirmButtonText: "Cambiar chofer",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+    confirmButtonColor: "#3d5f70",
+    cancelButtonColor: "#6b7c87",
+    focusConfirm: false,
+    preConfirm: () => {
+      const choferInternoId = Number(document.getElementById("cambio-chofer").value);
+      const tipo = document.getElementById("cambio-tipo").value;
+      const motivo = document.getElementById("cambio-motivo").value.trim();
+      if (!choferInternoId) return Swal.showValidationMessage("Selecciona el chofer nuevo.");
+      if (!tipo) return Swal.showValidationMessage("Selecciona qué pasó.");
+      if (!motivo) return Swal.showValidationMessage("Escribe el motivo del cambio.");
+      return { choferInternoId, tipo, motivo };
+    },
+  });
+  if (!isConfirmed) return;
+  cambiandoChofer.value = true;
+  try {
+    const { data } = await custodiaService.cambiarChoferEnRuta(route.params.id, value);
+    ui.showToast(
+      `Chofer cambiado. ${data.nombreChofer} debe confirmar en su teléfono que recibió los equipos.`,
+      "success",
+    );
+    await load();
+  } catch (error) {
+    ui.showToast(error.userMessage || "No fue posible cambiar el chofer.", "error");
+  } finally {
+    cambiandoChofer.value = false;
+  }
+}
+async function continuarEnRuta() {
+  const { isConfirmed, value } = await Swal.fire({
+    title: "Sigue el mismo chofer",
+    html: `<p>El envío seguirá en tránsito con <strong>${escapeHtml(transport.value?.nombreChofer)}</strong>.</p>`,
+    input: "textarea",
+    inputPlaceholder: "¿Cómo se resolvió? Ej.: repararon el camión",
+    inputAttributes: { maxlength: "2000" },
+    showCancelButton: true,
+    confirmButtonText: "Continuar en tránsito",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+    confirmButtonColor: "#3d5f70",
+    cancelButtonColor: "#6b7c87",
+    inputValidator: (v) => (v?.trim() ? undefined : "Escribe cómo se resolvió."),
+  });
+  if (!isConfirmed) return;
+  cambiandoChofer.value = true;
+  try {
+    await custodiaService.continuarEnRuta(route.params.id, { motivo: value.trim() });
+    ui.showToast("El envío sigue en tránsito con el mismo chofer.", "success");
+    await load();
+  } catch (error) {
+    ui.showToast(error.userMessage || "No fue posible actualizar el envío.", "error");
+  } finally {
+    cambiandoChofer.value = false;
+  }
+}
+const equiposParaImprimir = computed(() =>
+  mappedEquipment.value.map((x) => `${x.equipment} · Activo ${x.asset} · Serie ${x.serial}`),
+);
 async function requestDelivery() {
   const privado = isPrivateTransport(transport.value?.estrategia);
   const accepted = await confirmAction({
-    title: privado ? "Entregar a transporte privado" : "Entregar a Transportación",
+    title: privado ? "Entregar a transporte privado" : "Entregar a chofer",
     text: privado
       ? "¿Confirmas la entrega al responsable privado? El envío pasará a En tránsito."
-      : "¿Confirmas la entrega física al chofer interno? Quedará pendiente de confirmación por Transportación.",
-    confirmText: "Confirmar entrega",
+      : `Se mostrará un QR para que ${transport.value?.nombreChofer || "el chofer"} lo escanee y confirme cada equipo. No entregues los equipos hasta ver su confirmación en pantalla.`,
+    confirmText: privado ? "Confirmar entrega" : "Mostrar QR",
   });
   if (accepted) await deliverToTransport();
 }
@@ -236,11 +425,11 @@ async function deliverToTransport() {
     const privado = isPrivateTransport(transport.value?.estrategia);
     await (privado
       ? envioService.deliverPrivate(route.params.id)
-      : envioService.deliverToTransport(route.params.id));
+      : custodiaService.entregarAChofer(route.params.id));
     ui.showToast(
       privado
         ? "Entrega privada registrada. El envío quedó en tránsito."
-        : "Entrega registrada. El envío quedó pendiente de confirmación de transportación.",
+        : "QR listo. Espera a que el chofer lo escanee y confirme los equipos.",
       "success",
     );
     await load();
@@ -308,6 +497,7 @@ useRefrescoAlVolver(load);
       !loading &&
       shipment &&
       transport &&
+      isPrivateTransport(transport.estrategia) &&
       auth.can('envios.despachar') &&
       stateCode(shipment.estadoEnvioId) === 'EN_FILIAL'
     "
@@ -316,13 +506,16 @@ useRefrescoAlVolver(load);
     type="button"
     @click="requestDelivery"
   >
-    {{
-      delivering
-        ? "Procesando…"
-        : isPrivateTransport(transport.estrategia)
-          ? "Entregado a transporte privado"
-          : "Entregado a transportación"
-    }}
+    {{ delivering ? "Procesando…" : "Entregado a transporte privado" }}
+  </button>
+  <button
+    v-if="!loading && puedeEntregarAChofer"
+    class="btn btn-primary shipment-delivery-action"
+    :disabled="delivering"
+    type="button"
+    @click="requestDelivery"
+  >
+    {{ delivering ? "Procesando…" : "Entregar a chofer" }}
   </button>
   <button
     v-if="
@@ -353,6 +546,20 @@ useRefrescoAlVolver(load);
       >
         <Pencil :size="16" /> Editar envío</button
       ><button class="btn btn-secondary" @click="printPage"><Printer :size="16" /> Imprimir</button
+      ><button
+        v-if="puedeContinuarEnRuta"
+        class="btn btn-secondary"
+        :disabled="cambiandoChofer"
+        @click="continuarEnRuta"
+      >
+        <Route :size="16" /> Sigue el mismo chofer</button
+      ><button
+        v-if="puedeCambiarChoferEnRuta"
+        class="btn btn-primary"
+        :disabled="cambiandoChofer"
+        @click="cambiarChoferEnRuta"
+      >
+        <UserRoundCog :size="16" /> Cambiar chofer</button
       ><button class="btn btn-ghost" @click="load">
         <RefreshCw :size="16" /> Actualizar
       </button></PageHeader
@@ -390,6 +597,16 @@ useRefrescoAlVolver(load);
         </div>
       </div></BaseCard
     >
+    <!-- La clave lo vuelve a montar al cambiar de estado: tras "Entregar a chofer" consulta la
+         entrega nueva y empieza a esperar al chofer. -->
+    <PanelEntregaChofer
+      v-if="muestraPanelChofer"
+      :key="stateCode(shipment.estadoEnvioId)"
+      :envio-id="shipment.envioId"
+      :equipos="equiposParaImprimir"
+      :transporte="transport"
+      @cambio="load"
+    />
     <nav class="detail-tabs">
       <button
         v-for="item in tabs"
@@ -484,7 +701,9 @@ useRefrescoAlVolver(load);
         <button
           v-if="
             stateCode(shipment.estadoEnvioId) === 'EN_TRANSITO' &&
+            !esEnvioHaciaFilial &&
             isInternalTransport(transport.estrategia) &&
+            !shipment.choferACargo &&
             auth.can('transportes.confirmar')
           "
           class="btn btn-primary"
@@ -560,14 +779,14 @@ useRefrescoAlVolver(load);
         {{
           isPrivateTransport(transport?.estrategia)
             ? "Entregar a transporte privado"
-            : "Entregar a transportación"
+            : "Entregar a chofer"
         }}
       </h2>
       <p>
         {{
           isPrivateTransport(transport?.estrategia)
             ? "Confirma la entrega al responsable privado. El envío pasará directamente a tránsito hacia Tecnología."
-            : "Confirma la entrega física al chofer interno. El envío quedará pendiente de confirmación por Transportación."
+            : "Se mostrará un QR para que el chofer lo escanee y confirme cada equipo."
         }}
       </p>
       <div class="confirm-actions">

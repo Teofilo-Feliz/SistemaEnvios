@@ -20,11 +20,12 @@ using SistemaEnvios.Tests.Security;
 namespace SistemaEnvios.Tests.Services;
 
 /// <summary>
-/// Flujo de Tecnología hacia filial, ya simplificado:
+/// Flujo de Tecnología hacia filial:
 ///   PREPARACION_TECNOLOGIA -> DESPACHADO_TECNOLOGIA -> EN_TRANSPORTACION
-///   -> EN_TRANSITO (al asignar chofer) -> RECIBIDO_FILIAL (con o sin incidencia).
-/// Desaparecen TRANSPORTE_ASIGNADO, DESPACHADO_TRANSPORTACION, PENDIENTE_RECEPCION_FILIAL y
-/// RECEPCION_VALIDADA_FILIAL: eran cuatro pasos que no representaban ninguna decisión real.
+///   -> (Transportación asigna chofer y le entrega con QR) ENTREGADO_CHOFER
+///   -> (el chofer confirma) RECIBIDO_CHOFER -> EN_TRANSITO -> RECIBIDO_FILIAL (con o sin incidencia).
+/// La entrega al chofer se prueba en Custodia/EntregaChoferServiceTests. Siguen fuera
+/// TRANSPORTE_ASIGNADO, DESPACHADO_TRANSPORTACION y RECEPCION_VALIDADA_FILIAL.
 /// </summary>
 public sealed class FlujoHaciaFilialTests
 {
@@ -43,7 +44,7 @@ public sealed class FlujoHaciaFilialTests
     }
 
     [Fact]
-    public async Task AsignarChoferPoneElEnvioEnTransitoDeInmediato()
+    public async Task AsignarChofer_DejaElEnvioEnTransportacionHastaEntregarloConQr()
     {
         await using var db = CrearContexto();
         var e = await SembrarAsync(db, EstadoEnvioCodigos.EnTransportacion);
@@ -56,11 +57,11 @@ public sealed class FlujoHaciaFilialTests
         });
 
         Assert.True(resultado.IsSuccess, resultado.Error);
-        Assert.Equal(e.Estados[EstadoEnvioCodigos.EnTransito].EstadoEnvioId, e.Envio.EstadoEnvioId);
+        Assert.Equal(e.Estados[EstadoEnvioCodigos.EnTransportacion].EstadoEnvioId, e.Envio.EstadoEnvioId);
     }
 
     [Fact]
-    public async Task AsignarChoferNoDejaPasoIntermedioDeChoferAsignado()
+    public async Task AsignarChofer_NoEscribeHistorial()
     {
         await using var db = CrearContexto();
         var e = await SembrarAsync(db, EstadoEnvioCodigos.EnTransportacion);
@@ -76,7 +77,8 @@ public sealed class FlujoHaciaFilialTests
             .Where(x => x.EnvioId == e.Envio.EnvioId)
             .OrderBy(x => x.HistorialEstadoEnvioId)
             .Select(x => x.EstadoEnvioId).ToListAsync();
-        Assert.Equal([e.Estados[EstadoEnvioCodigos.EnTransito].EstadoEnvioId], recorrido);
+        // Nombrar al chofer no es un cambio de manos: el envío sigue en Transportación.
+        Assert.Empty(recorrido);
     }
 
     [Fact]

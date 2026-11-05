@@ -45,3 +45,21 @@
    recorta con overflow:hidden, la última fila quedaba cortada por el marco. Aquí el alto lo
    pone el contenido. */
 .dashboard-latest-widget .dashboard-widget-body{height:auto;min-height:120px}
+
+/* Campos de formulario dentro de un SweetAlert (p. ej. "Cambiar chofer" en el detalle del envío). */
+.swal-campo {
+  display: block;
+  margin-top: 0.9rem;
+  text-align: left;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #3d5f70;
+}
+.swal-campo .swal2-select,
+.swal-campo .swal2-textarea {
+  display: block;
+  width: 100%;
+  margin: 0.35rem 0 0;
+  box-sizing: border-box;
+  font-weight: 400;
+}

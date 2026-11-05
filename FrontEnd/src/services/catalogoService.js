@@ -37,4 +37,8 @@ export const catalogoService = {
   createInternalDriver: (data) => api.post("/choferes-internos", data),
   updateInternalDriver: (id, data) => api.put(`/choferes-internos/${id}`, data),
   toggleInternalDriver: (id, activo) => api.patch(`/choferes-internos/${id}/activo`, { activo }),
+  // Usuarios que ya entraron con el rol de chofer y esperan ser vinculados a su ChoferInterno.
+  availableDriverUsers: () => api.get("/choferes-internos/usuarios-disponibles"),
+  /** usuarioId null desvincula: el chofer deja de poder confirmar desde su flota. */
+  linkDriverUser: (id, usuarioId) => api.put(`/choferes-internos/${id}/usuario`, { usuarioId }),
 };

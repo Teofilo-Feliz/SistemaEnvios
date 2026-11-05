@@ -20,7 +20,12 @@ public enum PerfilAlcance
     /// módulo: no administra catálogos ni la flota. Esa parte la deciden sus permisos y el mapa
     /// de módulos del frontend, no este enum.
     /// </summary>
-    Tecnologia = 4
+    Tecnologia = 4,
+    /// <summary>
+    /// Chofer de Transportación. Ve solo los envíos que tiene asignados (una AsignacionChofer
+    /// activa a su nombre), sin importar la filial. Es el alcance más acotado del sistema.
+    /// </summary>
+    Chofer = 5
 }
 
 public static class PerfilAlcanceExtensiones
@@ -61,7 +66,9 @@ public static class PerfilAlcanceExtensiones
         PerfilAlcance.Global,
         PerfilAlcance.Tecnologia,
         PerfilAlcance.Transportacion,
-        PerfilAlcance.Filial
+        PerfilAlcance.Filial,
+        // Al final: dar el rol de chofer a quien ya tenía otro nunca le quita alcance.
+        PerfilAlcance.Chofer
     ];
 
     /// <summary>Posición en el orden de alcance; los desconocidos van al final.</summary>

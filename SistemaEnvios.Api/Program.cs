@@ -6,6 +6,7 @@ using OpenIddict.Validation.AspNetCore;
 using SistemaEnvios.Api.Infrastructure;
 using SistemaEnvios.Api.Security;
 using SistemaEnvios.Application.Interfaces.Security;
+using SistemaEnvios.Application.Interfaces.Services.Integraciones;
 using SistemaEnvios.Infrastructure;
 using SistemaEnvios.Infrastructure.Persistence;
 using System.Text.Json.Serialization;
@@ -30,6 +31,23 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUserContext, HttpUserContext>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IClaimsTransformation, PermisosPorPosicionTransformation>();
+// Los interruptores de prueba solo existen en entornos de prueba nombrados uno a uno. Se decide por
+// lista permitida y no por "todo menos Production": un nombre mal escrito ("Produccion") o uno
+// nuevo ("Staging") no debe encenderlos en silencio.
+var entornoDePrueba = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("QA");
+var interruptoresDePrueba = new List<string>();
+
+// PROVISIONAL: mientras el rol "Chofer" no exista en AuthManager, se trata como chofer a los
+// usuarios de Custodia:ChoferesDePrueba. La lista va en user-secrets, no en el repositorio.
+if (entornoDePrueba)
+{
+    var choferesDePrueba = builder.Configuration.GetSection("Custodia:ChoferesDePrueba").Get<string[]>() ?? [];
+    if (choferesDePrueba.Length > 0)
+    {
+        builder.Services.AddSingleton(new ChoferesDePrueba(choferesDePrueba));
+        interruptoresDePrueba.Add($"Custodia:ChoferesDePrueba ({choferesDePrueba.Length} entradas)");
+    }
+}
 // El emisor no vive en appsettings.json sino en el archivo de cada entorno, para que producción
 // no herede el de QA por descuido: un default compartido aquí significaría aceptar tokens del
 // servidor equivocado sin que nada lo delate. A cambio, su ausencia tiene que ser explícita.
@@ -108,10 +126,25 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 builder.Services.AddInfrastructure(builder.Configuration);
+// PROVISIONAL: con GLPI caído no se podía crear un envío para probar. Va después de
+// AddInfrastructure para que este registro reemplace al real. Solo en entornos de prueba.
+if (entornoDePrueba && builder.Configuration.GetValue<bool>("Glpi:OmitirValidacion"))
+{
+    builder.Services.AddScoped<GlpiOmitidoParaPruebas>();
+    builder.Services.AddScoped<IValidadorTicketGlpi>(sp => sp.GetRequiredService<GlpiOmitidoParaPruebas>());
+    builder.Services.AddScoped<IEquipoDeTicketGlpi>(sp => sp.GetRequiredService<GlpiOmitidoParaPruebas>());
+    interruptoresDePrueba.Add("Glpi:OmitirValidacion");
+}
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// Que nadie olvide que están encendidos: cambian quién puede ser chofer y saltan la mesa de ayuda.
+if (interruptoresDePrueba.Count > 0)
+    app.Logger.LogWarning(
+        "Interruptores de PRUEBA activos en '{Entorno}': {Interruptores}. No deben llegar a producción.",
+        app.Environment.EnvironmentName, string.Join("; ", interruptoresDePrueba));
 
 // Lo primero del todo: el esquema y la IP reales condicionan lo que hace el resto del
 // pipeline, empezando por la redirección a HTTPS de más abajo.

@@ -34,13 +34,15 @@ public sealed class AlcanceEquiposEnTransitoTests
     }
 
     [Fact]
-    public async Task TambienLoEncuentraEnElListado()
+    public async Task PeroNoLoListaComoSuyoHastaRecibirlo()
     {
         await using var db = await SembrarAsync();
 
         var resultado = await Servicio(db).ListarAsync(new ConsultarEquiposRequest());
 
-        Assert.Contains(resultado.Value!.Items, x => x.NumeroSerie == "SN-EN-CAMINO");
+        // La lista es lo que hay en el local: lo que viene en camino se ve en Recepciones.
+        Assert.DoesNotContain(resultado.Value!.Items, x => x.NumeroSerie == "SN-EN-CAMINO");
+        Assert.Contains(resultado.Value!.Items, x => x.NumeroSerie == "SN-PROPIO");
     }
 
     [Fact]

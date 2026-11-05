@@ -8,7 +8,8 @@ import { aPagina, filas } from "@/services/paginacion";
 import Pagination from "@/components/common/Pagination.vue";
 import { useUiStore } from "@/stores/uiStore";
 import { isInternalTransport } from "@/utils/transport";
-import { confirmAction } from "@/utils/confirm";
+import { avisar, confirmAction, escapeHtml } from "@/utils/confirm";
+import Swal from "sweetalert2";
 
 const ui = useUiStore();
 const loading = ref(true);
@@ -126,6 +127,51 @@ async function toggleDriver(x) {
     ui.notify(e.userMessage || "No fue posible cambiar el estado.", "error");
   }
 }
+// Solo se vincula a quien ya entró con el rol de chofer: se elige de una lista, nadie copia
+// identificadores a mano. Sin usuario, el chofer no puede confirmar entregas desde su flota.
+async function linkUser(x) {
+  let disponibles = [];
+  try {
+    ({ data: disponibles } = await catalogoService.availableDriverUsers());
+  } catch (e) {
+    return ui.notify(e.userMessage || "No fue posible cargar los usuarios.", "error");
+  }
+  const opciones = Object.fromEntries(
+    // SweetAlert pinta las opciones como HTML, y estos nombres llegan del token de AuthManager.
+    disponibles.map((u) => [
+      u.usuarioId,
+      u.correo
+        ? `${escapeHtml(u.nombreCompleto)} (${escapeHtml(u.correo)})`
+        : escapeHtml(u.nombreCompleto),
+    ]),
+  );
+  if (x.usuarioId) opciones[SIN_USUARIO] = "— Desvincular usuario —";
+  if (!Object.keys(opciones).length)
+    return avisar({
+      title: "No hay usuarios para vincular",
+      text: "El chofer debe entrar una vez a LogiTrack con su usuario y el rol de chofer. Después aparecerá aquí.",
+    });
+  const { isConfirmed, value } = await Swal.fire({
+    titleText: `Usuario de ${x.nombreCompleto}`,
+    input: "select",
+    inputOptions: opciones,
+    inputPlaceholder: "Selecciona el usuario",
+    showCancelButton: true,
+    confirmButtonText: "Guardar",
+    cancelButtonText: "Cancelar",
+    confirmButtonColor: "#3d5f70",
+    inputValidator: (v) => (v ? undefined : "Selecciona una opción."),
+  });
+  if (!isConfirmed) return;
+  try {
+    await catalogoService.linkDriverUser(x.choferInternoId, value === SIN_USUARIO ? null : value);
+    ui.notify(value === SIN_USUARIO ? "Usuario desvinculado." : "Usuario vinculado.");
+    await load();
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible vincular el usuario.", "error");
+  }
+}
+const SIN_USUARIO = "sin-usuario";
 onMounted(load);
 watch([typePage, driverPage], load);
 </script>
@@ -195,12 +241,19 @@ watch([typePage, driverPage], load);
           <article v-for="item in drivers" :key="item.choferInternoId">
             <span
               ><strong>{{ item.nombreCompleto }}</strong
-              ><small
-                >{{ item.numeroEmpleado }} · {{ item.activo ? "Activo" : "Inactivo" }}</small
-              ></span
-            ><button class="btn btn-secondary" @click="toggleDriver(item)">
-              {{ item.activo ? "Deshabilitar" : "Habilitar" }}
-            </button>
+              ><small>{{ item.numeroEmpleado }} · {{ item.activo ? "Activo" : "Inactivo" }}</small
+              ><small>{{
+                item.usuarioId
+                  ? `Usuario: ${item.nombreUsuario || item.usuarioId}`
+                  : "Sin usuario: no puede confirmar desde su flota"
+              }}</small></span
+            ><span class="driver-actions"
+              ><button class="btn btn-secondary" @click="linkUser(item)">
+                {{ item.usuarioId ? "Cambiar usuario" : "Vincular usuario" }}</button
+              ><button class="btn btn-secondary" @click="toggleDriver(item)">
+                {{ item.activo ? "Deshabilitar" : "Habilitar" }}
+              </button></span
+            >
           </article>
         </div>
         <Pagination
@@ -244,5 +297,11 @@ watch([typePage, driverPage], load);
 }
 .catalog-list small {
   color: var(--text-muted, #64748b);
+}
+.catalog-list .driver-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
 }
 </style>

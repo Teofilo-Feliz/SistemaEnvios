@@ -55,6 +55,15 @@ public sealed class EstadoEnvioService(
         var enAlcance = await alcance.VerificarAsync(envio.EnvioId, cancellationToken);
         if (enAlcance.IsFailure) return enAlcance;
         if (envio.EstadoEnvio.EsFinal) return Result.Failure("El envío está finalizado y no admite cambios.", ErrorType.Conflict);
+        // Mientras el chofer tiene (o está recibiendo) el envío, cada cambio va con su asignación y su
+        // QR. Moverlo a mano dejaría una asignación activa con el QR vivo y sin nadie a cargo.
+        if (envio.EstadoEnvio.Codigo is EstadoEnvioCodigos.EntregadoAChofer or EstadoEnvioCodigos.RecibidoPorChofer
+            or EstadoEnvioCodigos.PendienteRecepcionFilial)
+            return Result.Failure("El envío está bajo custodia del chofer; su estado cambia desde la entrega, no a mano.", ErrorType.Conflict);
+        // Lo mismo en tránsito: si un chofer lo tiene, lo mueven su entrega, la recepción o una
+        // incidencia. A mano quedaría la asignación activa sin nadie que la cierre.
+        if (await db.AsignacionesChofer.AnyAsync(x => x.EnvioId == envio.EnvioId && x.Activa, cancellationToken))
+            return Result.Failure("Un chofer tiene este envío a su cargo; su estado cambia con la entrega o la recepción, no a mano.", ErrorType.Conflict);
         var destino = await db.EstadosEnvio.FirstOrDefaultAsync(x => x.EstadoEnvioId == request.EstadoDestinoId && x.Activo, cancellationToken);
         if (destino is null) return Result.Failure("El estado no existe o está inactivo.", ErrorType.NotFound);
         if (envio.EstadoEnvioId == destino.EstadoEnvioId) return Result.Failure("El envío ya se encuentra en el estado indicado.", ErrorType.Conflict);
@@ -83,51 +92,8 @@ public sealed class EstadoEnvioService(
         return Result.Success();
     }
 
-    public async Task<Result> EntregarATransportacionAsync(int envioId, string? observaciones = null, CancellationToken cancellationToken = default)
-    {
-        if (envioId <= 0) return Result.Failure("El envío es requerido.", ErrorType.Validation);
-        if (observaciones?.Length > 2000) return Result.Failure("Las observaciones no pueden exceder los 2000 caracteres.", ErrorType.Validation);
-        if (userContext.UserId is not Guid usuarioId)
-            return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
-
-        var envio = await db.Envios.Include(x => x.EstadoEnvio)
-            .FirstOrDefaultAsync(x => x.EnvioId == envioId, cancellationToken);
-        if (envio is null) return Result.Failure("El envío no existe.", ErrorType.NotFound);
-        var enAlcance = await alcance.VerificarAsync(envio.EnvioId, cancellationToken);
-        if (enAlcance.IsFailure) return enAlcance;
-        if (envio.Direccion != DireccionEnvioEnum.HaciaTecnologia || envio.EstadoEnvio.Codigo != EstadoEnvioCodigos.EnFilial)
-            return Result.Failure("El envío no está preparado para ser entregado a transportación.", ErrorType.Conflict);
-
-        if (!await db.EnvioEquipos.AnyAsync(x => x.EnvioId == envioId, cancellationToken))
-            return Result.Failure("No se puede entregar un envío sin equipos.", ErrorType.Conflict);
-        var transporte = await db.Transportes.Include(x => x.TipoTransporte).Include(x => x.Interno)
-            .FirstOrDefaultAsync(x => x.EnvioId == envioId, cancellationToken);
-        if (transporte is null) return Result.Failure("No se puede entregar un envío sin transporte registrado.", ErrorType.Conflict);
-        if (transporte.TipoTransporte.Estrategia != EstrategiaTransporteEnum.TransportacionInstitucional || transporte.Interno is null)
-            return Result.Failure("Este envío no utiliza transportación institucional.", ErrorType.Conflict);
-
-        // La entrega termina aquí: Transportación pone el envío en tránsito desde su propio
-        // módulo (TransporteService.ConfirmarAsync). Antes había dos estados intermedios de
-        // confirmación que ya no forman parte del flujo interno.
-        var entregado = await db.EstadosEnvio.FirstOrDefaultAsync(
-            x => x.Codigo == EstadoEnvioCodigos.EntregadoATransportacion && x.Activo, cancellationToken);
-        if (entregado is null)
-            return Result.Failure("El estado de entrega a transportación no está configurado.", ErrorType.Conflict);
-        if (!await db.TransicionesEstadoEnvio.AnyAsync(x => x.EstadoOrigenId == envio.EstadoEnvioId && x.EstadoDestinoId == entregado.EstadoEnvioId && x.Activo, cancellationToken))
-            return Result.Failure("La transición de entrega a transportación no está configurada.", ErrorType.Conflict);
-
-        transporte.Interno.FechaEntregaTransportacion ??= DateTime.UtcNow;
-        AplicarCambio(envio, entregado, usuarioId, observaciones ?? "Envío entregado al chofer interno.");
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return Result.Failure("El envío fue modificado por otra operación. Actualice los datos e intente nuevamente.", ErrorType.Conflict);
-        }
-        return Result.Success();
-    }
+    // La entrega del envío interno al chofer ya no vive aquí: la hace EntregaChoferService, que
+    // además crea la asignación y el QR. EN_FILIAL -> ENTREGADO_TRANSPORTACION quedó retirado.
 
     public async Task<Result> EntregarTransportePrivadoAsync(int envioId, string? observaciones = null, CancellationToken cancellationToken = default)
     {
@@ -165,6 +131,16 @@ public sealed class EstadoEnvioService(
             var recibido = await db.EstadosEnvio.FirstOrDefaultAsync(x => x.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion && x.Activo, cancellationToken);
             if (recibido is null || !await db.TransicionesEstadoEnvio.AnyAsync(x => x.EstadoOrigenId == envio.EstadoEnvioId && x.EstadoDestinoId == recibido.EstadoEnvioId && x.Activo, cancellationToken))
                 return Result.Failure("El flujo de llegada institucional no está configurado.", ErrorType.Conflict);
+            // Con la custodia por chofer, quien da el envío por entregado en la sede es el chofer
+            // que lo tiene ("Entregué en la sede"). Registrar la llegada en su nombre cerraría su
+            // custodia sin que entregara nada, y el sistema dejaría de saber quién tiene los equipos.
+            // Solo los envíos del flujo anterior, sin chofer a cargo, se confirman aquí.
+            var aCargo = await db.AsignacionesChofer.AsNoTracking()
+                .Where(x => x.EnvioId == envio.EnvioId && x.Activa)
+                .Select(x => x.ChoferInterno.NombreCompleto)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (aCargo is not null)
+                return Result.Failure($"El envío está a cargo del chofer {aCargo}. Él debe darlo por entregado desde su teléfono, con \"Entregué en la sede\".", ErrorType.Conflict);
             AplicarCambio(envio, recibido, usuarioId, observaciones ?? "Envío recibido en el punto logístico.");
         }
         else
@@ -175,7 +151,7 @@ public sealed class EstadoEnvioService(
                 return Result.Failure("El flujo de llegada privada no está configurado.", ErrorType.Conflict);
             AplicarCambio(envio, espera, usuarioId, "Envío disponible para procesamiento de Tecnología.");
         }
-        db.Notificaciones.Add(new Notificacion { EnvioId=envio.EnvioId,Tipo="ENVIO_DISPONIBLE_TECNOLOGIA",Titulo="Envío disponible para retiro",Mensaje=$"El envío {envio.NumeroEnvio} fue recibido y está disponible para ser retirado de Transportación.",DestinatarioRol="TECNOLOGIA",FechaCreacion=DateTime.UtcNow });
+        db.Notificaciones.Add(Custodia.AvisosDeCustodia.DisponibleParaTecnologia(envio, DateTime.UtcNow));
         await unitOfWork.SaveChangesAsync(cancellationToken); return Result.Success();
     }
 
@@ -252,7 +228,15 @@ public sealed class EstadoEnvioService(
                 transporte.Interno.FechaEntregaTransportacion ??= DateTime.UtcNow;
             }
         }
-        if (codigoDestino is EstadoEnvioCodigos.RecibidoPorTecnologia or EstadoEnvioCodigos.RecepcionValidadaEnFilial)
+        // El despacho privado no pasa por el chofer. Permitirlo a mano con un chofer interno
+        // sacaría el envío a ruta sin QR, sin confirmación y sin rastro de custodia.
+        if (codigoDestino == EstadoEnvioCodigos.DespachadoTransportePrivado
+            && !await db.Transportes.AnyAsync(x => x.EnvioId == envioId
+                && x.TipoTransporte.Estrategia == EstrategiaTransporteEnum.EntregaDirectaTecnologia, cancellationToken))
+            return Result.Failure("Solo un envío con transporte privado se despacha así. Con chofer interno, entréguelo con el QR.", ErrorType.Conflict);
+        if (codigoDestino is EstadoEnvioCodigos.RecibidoPorTecnologia or EstadoEnvioCodigos.RecepcionValidadaEnFilial
+            or EstadoEnvioCodigos.RecibidoEnFilial or EstadoEnvioCodigos.RecibidoEnFilialConIncidencia
+            or EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia)
             return Result.Failure("El estado final solamente puede establecerse completando la recepción.", ErrorType.Conflict);
         return Result.Success();
     }

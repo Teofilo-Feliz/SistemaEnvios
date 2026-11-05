@@ -43,7 +43,10 @@ function contar(codigos, direccion) {
     .reduce((total, x) => total + x.total, 0);
 }
 
-const porSalir = computed(() => contar(["EN_FILIAL"]));
+// ENTREGADO_CHOFER sigue en la filial: el chofer aún no confirmó que tiene los equipos.
+const porSalir = computed(
+  () => contar(["EN_FILIAL"]) + contar(["ENTREGADO_CHOFER"], HACIA_TECNOLOGIA),
+);
 const enCamino = computed(
   () =>
     contar([
@@ -53,7 +56,9 @@ const enCamino = computed(
     ]) + contar(["EN_TRANSITO"], HACIA_TECNOLOGIA),
 );
 const enTecnologia = computed(() => contar(["ESPERA_TECNOLOGIA", "EN_REVISION"]));
-const porRecibir = computed(() => contar(["EN_TRANSITO"], HACIA_FILIAL));
+const porRecibir = computed(() =>
+  contar(["EN_TRANSITO", "PENDIENTE_RECEPCION_FILIAL"], HACIA_FILIAL),
+);
 
 const tarjetas = computed(() => [
   {

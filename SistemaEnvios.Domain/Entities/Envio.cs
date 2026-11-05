@@ -26,6 +26,7 @@ namespace SistemaEnvios.Domain.Entities
         public Recepcion? Recepcion { get; set; }
         public ICollection<Incidencia> Incidencias { get; set; } = [];
         public ICollection<HistorialEstadoEnvio> HistorialEstados { get; set; } = [];
+        public ICollection<AsignacionChofer> AsignacionesChofer { get; set; } = [];
 
     }
 }

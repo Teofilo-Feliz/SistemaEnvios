@@ -296,7 +296,8 @@ public sealed class EnvioService(
         if (permitido.IsFailure)
             return Result<EnvioResponse>.Failure(permitido.Error!, permitido.ErrorType);
 
-        return Result<EnvioResponse>.Success(ToResponse(envio));
+        var choferACargo = await db.AsignacionesChofer.AnyAsync(x => x.EnvioId == envioId && x.Activa, cancellationToken);
+        return Result<EnvioResponse>.Success(ToResponse(envio) with { ChoferACargo = choferACargo });
     }
 
     public async Task<Result<PaginaResponse<EnvioResponse>>> ConsultarAsync(ConsultarEnviosRequest request, CancellationToken cancellationToken = default)
@@ -319,7 +320,15 @@ public sealed class EnvioService(
         // que Transportación le asigne chofer, y hasta entonces no hay transporte que consultar.
         if (request.ExcluirEstrategiaTransporte is { } excluida) query = query.Where(x => x.Transporte == null || x.Transporte.TipoTransporte.Estrategia != excluida);
         var pagina = await query.OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.EnvioId)
-            .PaginarAsync(request, x => new EnvioResponse(x.EnvioId,x.NumeroEnvio,x.UbicacionOrigenId,x.UbicacionDestinoId,x.EstadoEnvioId,x.Direccion,x.UsuarioSolicitanteId,x.Observaciones,x.Transporte == null ? null : x.Transporte.TipoTransporteId,x.Transporte == null ? null : x.Transporte.TipoTransporte.Estrategia,x.Transporte == null ? null : x.Transporte.TipoTransporte.Nombre), cancellationToken);
+            .PaginarAsync(request, x => new EnvioResponse(x.EnvioId,x.NumeroEnvio,x.UbicacionOrigenId,x.UbicacionDestinoId,x.EstadoEnvioId,x.Direccion,x.UsuarioSolicitanteId,x.Observaciones,x.Transporte == null ? null : x.Transporte.TipoTransporteId,x.Transporte == null ? null : x.Transporte.TipoTransporte.Estrategia,x.Transporte == null ? null : x.Transporte.TipoTransporte.Nombre,
+                // Devuelto por el chofer: su última entrega fue rechazada y sigue sin volver a entregarse.
+                // Mientras siga de vuelta en el estado desde el que se entregó; si siguió por otro camino, ya no lo está.
+                x.AsignacionesChofer.OrderByDescending(a => a.AsignacionChoferId)
+                    .Select(a => a.Resultado == ResultadoAsignacionChoferEnum.Rechazada && a.EstadoOrigenId == x.EstadoEnvioId)
+                    .FirstOrDefault()
+                    // Si otro chofer lo sigue teniendo (un cambio en ruta que el nuevo no aceptó), no volvió a nadie.
+                    && !x.AsignacionesChofer.Any(a => a.Activa),
+                x.AsignacionesChofer.Any(a => a.Activa)), cancellationToken);
         return Result<PaginaResponse<EnvioResponse>>.Success(pagina);
     }
 

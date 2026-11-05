@@ -56,6 +56,22 @@ public sealed class DashboardFilialTests
     }
 
     [Fact]
+    public async Task ElEquipoQueYaVaConElChoferNoCuentaComoEnLaFilial()
+    {
+        await using var db = await SembrarAsync();
+        var enCamino = await db.Envios.FirstAsync(x => x.NumeroEnvio == "ENV-AZUA-2");
+        var a1 = await db.Equipos.FirstAsync(x => x.NumeroSerie == "SN-A1");
+        // Salió con el chofer: su ubicación sigue siendo Azua hasta que lo reciban en Tecnología.
+        db.ReservasEquipoEnvio.Add(new ReservaEquipoEnvio
+        { EnvioId = enCamino.EnvioId, EquipoId = a1.EquipoId, FechaReserva = DateTime.UtcNow, UsuarioId = UsuarioId });
+        await db.SaveChangesAsync();
+
+        var resultado = await Servicio(db).ObtenerFilialAsync();
+
+        Assert.Equal(1, resultado.Value!.EquiposEnFilial);
+    }
+
+    [Fact]
     public async Task UnPerfilSinFilialNoObtieneTablero()
     {
         await using var db = await SembrarAsync();

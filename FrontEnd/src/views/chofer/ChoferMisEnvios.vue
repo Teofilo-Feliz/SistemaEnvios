@@ -1,0 +1,250 @@
+<script setup>
+import { computed, onMounted, reactive, ref } from "vue";
+import { useRouter } from "vue-router";
+import { History, PackageCheck, QrCode, RefreshCw } from "lucide-vue-next";
+import { choferService } from "@/services/choferService";
+import { obtenerUbicacion } from "@/composables/useUbicacion";
+import { confirmAction, escapeHtml } from "@/utils/confirm";
+import { useUiStore } from "@/stores/uiStore";
+import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import StatusBadge from "@/components/common/StatusBadge.vue";
+import EscanerQr from "@/components/chofer/EscanerQr.vue";
+
+const router = useRouter();
+const ui = useUiStore();
+const cargando = ref(true);
+const error = ref("");
+const datos = ref(null);
+const escaneando = ref(false);
+
+// Las que el chofer ya abrió y no confirmó: es justo el caso que el sistema vigila.
+const escaneadasSinConfirmar = computed(
+  () => datos.value?.porConfirmar.filter((x) => x.fechaPrimerEscaneo).length ?? 0,
+);
+
+async function cargar() {
+  error.value = "";
+  try {
+    const { data } = await choferService.misEnvios();
+    datos.value = data;
+  } catch (e) {
+    error.value = e.userMessage || "No fue posible cargar tus envíos.";
+  } finally {
+    cargando.value = false;
+  }
+}
+
+const hora = (fecha) =>
+  fecha ? new Date(fecha).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" }) : "";
+
+// Entrega en la sede: todos marcados por defecto; el chofer desmarca lo que no entrega ahora.
+const desmarcados = reactive(new Set());
+const entregando = ref(false);
+function alternar(id) {
+  if (desmarcados.has(id)) desmarcados.delete(id);
+  else desmarcados.add(id);
+}
+const entregableEnSede = (envio) => envio.estadoCodigo === "EN_TRANSITO";
+const marcadosDe = (grupo) =>
+  grupo.envios.filter((x) => entregableEnSede(x) && !desmarcados.has(x.envioId));
+
+// En la filial, uno por uno. La confirmación nombra la filial para que no se marque en otra.
+async function entregarEnFilial(envio) {
+  const ok = await confirmAction({
+    title: "Entregar en la filial",
+    html: `<p>¿Entregaste <strong>${escapeHtml(envio.numeroEnvio)}</strong> en <strong>${escapeHtml(
+      envio.destino,
+    )}</strong>?</p><p>Sigues respondiendo por los equipos hasta que la filial los verifique.</p>`,
+    confirmText: "Sí, lo entregué",
+  });
+  if (!ok) return;
+  entregando.value = true;
+  try {
+    const ubicacion = await obtenerUbicacion();
+    await choferService.entregarEnFilial(envio.envioId, {
+      latitud: ubicacion?.latitud ?? null,
+      longitud: ubicacion?.longitud ?? null,
+    });
+    ui.notify(`Entregado en ${envio.destino}. La filial debe verificar los equipos.`, "success");
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
+  } finally {
+    entregando.value = false;
+    await cargar();
+  }
+}
+
+async function entregarEnSede(grupo) {
+  const envios = marcadosDe(grupo);
+  const ok = await confirmAction({
+    title: "Entregar en la sede",
+    html: `<p>¿Entregaste en Transportación (sede) estos ${envios.length} envío(s)?</p><p><strong>${envios
+      .map((x) => escapeHtml(x.numeroEnvio))
+      .join("<br>")}</strong></p><p>Desde este momento ya no respondes por ellos.</p>`,
+    confirmText: "Sí, los entregué",
+  });
+  if (!ok) return;
+  entregando.value = true;
+  try {
+    const ubicacion = await obtenerUbicacion();
+    const { data } = await choferService.entregarEnTransportacion({
+      envioIds: envios.map((x) => x.envioId),
+      latitud: ubicacion?.latitud ?? null,
+      longitud: ubicacion?.longitud ?? null,
+    });
+    ui.notify(`Entregados en la sede: ${data.entregados}. Tecnología fue notificada.`, "success");
+    desmarcados.clear();
+    await cargar();
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
+    await cargar();
+  } finally {
+    entregando.value = false;
+  }
+}
+
+onMounted(cargar);
+useRefrescoAlVolver(cargar);
+</script>
+
+<template>
+  <section>
+    <div v-if="cargando" class="chofer-vacio">Cargando tus envíos…</div>
+    <p v-else-if="error" class="chofer-aviso">{{ error }}</p>
+
+    <template v-else-if="datos && !datos.vinculado">
+      <div class="chofer-card">
+        <h2>Tu usuario aún no está vinculado a un chofer</h2>
+        <p>
+          Pide a Transportación que te vincule en el catálogo de choferes. Cuando lo hagan, aquí
+          verás tus envíos.
+        </p>
+      </div>
+    </template>
+
+    <template v-else-if="datos">
+      <p v-if="escaneadasSinConfirmar" class="chofer-aviso">
+        Tienes {{ escaneadasSinConfirmar }} entrega(s) escaneada(s) sin confirmar. Confírmalas o
+        recházalas.
+      </p>
+
+      <button type="button" class="chofer-boton" @click="escaneando = true">
+        <QrCode :size="22" /> Escanear QR
+      </button>
+
+      <div v-if="datos.porConfirmar.length" class="chofer-card" style="margin-top: 12px">
+        <h2>Por confirmar</h2>
+        <div v-for="item in datos.porConfirmar" :key="item.tokenQr" class="chofer-fila">
+          <div class="detalle">
+            <strong>{{ item.numeroEnvio }}</strong>
+            <small>{{ item.origen }} · {{ item.cantidadEquipos }} equipo(s)</small>
+            <small v-if="item.fechaPrimerEscaneo"
+              >Escaneado a las {{ hora(item.fechaPrimerEscaneo) }}</small
+            >
+          </div>
+          <button
+            type="button"
+            class="chofer-boton secundario"
+            style="width: auto; padding: 0 14px"
+            @click="
+              router.push({ path: `/chofer/entrega/${item.tokenQr}`, query: { desde: 'lista' } })
+            "
+          >
+            Verificar
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-for="grupo in datos.grupos"
+        :key="grupo.clave"
+        class="chofer-card"
+        :style="{ marginTop: '12px' }"
+      >
+        <h2>A tu cargo · Entregar en {{ grupo.destino }} ({{ grupo.envios.length }})</h2>
+        <component
+          :is="grupo.permiteLote ? 'label' : 'div'"
+          v-for="envio in grupo.envios"
+          :key="envio.envioId"
+          class="chofer-fila"
+          :class="{ seleccionable: grupo.permiteLote }"
+        >
+          <input
+            v-if="grupo.permiteLote && entregableEnSede(envio)"
+            type="checkbox"
+            class="marca"
+            :checked="!desmarcados.has(envio.envioId)"
+            @change="alternar(envio.envioId)"
+          />
+          <div class="detalle">
+            <strong>{{ envio.numeroEnvio }}</strong>
+            <small>Desde {{ envio.origen }} · {{ envio.cantidadEquipos }} equipo(s)</small>
+            <small v-if="envio.estadoCodigo === 'PENDIENTE_RECEPCION_FILIAL'">
+              Entregado. Sigues respondiendo hasta que la filial verifique los equipos.
+            </small>
+          </div>
+          <!-- En las filiales se entrega envío por envío: cada una recibe solo lo suyo. -->
+          <button
+            v-if="!grupo.permiteLote && envio.estadoCodigo === 'EN_TRANSITO'"
+            type="button"
+            class="chofer-boton boton-entregado"
+            :disabled="entregando"
+            @click="entregarEnFilial(envio)"
+          >
+            <PackageCheck :size="18" /> Entregado
+          </button>
+          <StatusBadge v-else :status="envio.estadoCodigo" />
+        </component>
+        <!-- Todo lo que va hacia Tecnología llega al mismo sitio: se entrega de un toque. -->
+        <button
+          v-if="grupo.permiteLote"
+          type="button"
+          class="chofer-boton"
+          style="margin-top: 10px"
+          :disabled="entregando || !marcadosDe(grupo).length"
+          @click="entregarEnSede(grupo)"
+        >
+          <PackageCheck :size="20" /> Entregué en la sede ({{ marcadosDe(grupo).length }})
+        </button>
+      </div>
+
+      <p v-if="!datos.porConfirmar.length && !datos.grupos.length" class="chofer-vacio">
+        No tienes envíos a tu cargo.
+      </p>
+
+      <!-- Aquí solo lo vigente. Lo entregado, rechazado o reasignado está en el historial. -->
+      <router-link to="/chofer/historial" class="chofer-boton secundario" style="margin-top: 12px">
+        <History :size="18" /> Mi historial
+      </router-link>
+
+      <button
+        type="button"
+        class="chofer-boton secundario"
+        style="margin-top: 12px"
+        @click="cargar"
+      >
+        <RefreshCw :size="18" /> Actualizar
+      </button>
+    </template>
+
+    <EscanerQr v-if="escaneando" @cerrar="escaneando = false" />
+  </section>
+</template>
+
+<style scoped>
+.boton-entregado {
+  width: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  flex: none;
+}
+.seleccionable {
+  cursor: pointer;
+}
+.marca {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+</style>

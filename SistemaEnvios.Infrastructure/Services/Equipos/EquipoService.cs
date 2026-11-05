@@ -75,6 +75,18 @@ public sealed class EquipoService(
     {
         var query = await alcance.FiltrarEquiposAsync(db.Equipos.AsNoTracking(), cancellationToken);
 
+        // El alcance deja a la filial abrir la ficha de lo que mandó o le viene en camino, pero su
+        // lista es lo que tiene en el local. Lo mismo al filtrar por una ubicación: lo que ya salió
+        // de ahí no está ahí, aunque su ubicación se mueva recién al recibirlo en el destino.
+        var perfil = await alcance.ResolverPerfilAsync(cancellationToken);
+        if (perfil == PerfilAlcance.Filial)
+        {
+            var filialId = userContext.AffiliateId;
+            query = query.Where(x => x.UbicacionActual.FilialExternaId == filialId).SoloLosPresentes(db);
+        }
+        if (request.UbicacionActualId.HasValue)
+            query = query.Where(x => x.UbicacionActualId == request.UbicacionActualId).SoloLosPresentes(db);
+
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var termino = request.Search.Trim();
@@ -84,7 +96,6 @@ public sealed class EquipoService(
                 x.Marca.Contains(termino) || x.Modelo.Contains(termino));
         }
         if (request.TipoEquipoId.HasValue) query = query.Where(x => x.TipoEquipoId == request.TipoEquipoId);
-        if (request.UbicacionActualId.HasValue) query = query.Where(x => x.UbicacionActualId == request.UbicacionActualId);
 
         var pagina = await query.OrderBy(x => x.Marca).ThenBy(x => x.Modelo).ThenBy(x => x.EquipoId)
             .PaginarAsync(request, x => new EquipoResponse(x.EquipoId, x.CodigoActivo, x.NumeroSerie, x.TipoEquipoId,

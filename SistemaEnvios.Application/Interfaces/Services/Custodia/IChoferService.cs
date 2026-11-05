@@ -1,0 +1,45 @@
+using SistemaEnvios.Application.Common;
+using SistemaEnvios.Application.DTOs.Custodia;
+
+namespace SistemaEnvios.Application.Interfaces.Services;
+
+/// <summary>
+/// Lo que hace el chofer desde su flota, siempre sobre sus propias entregas. Quién es el chofer
+/// lo decide el usuario autenticado contra ChoferInterno.UsuarioId, no el perfil.
+/// </summary>
+public interface IChoferService
+{
+    /// <summary>Lo vigente: lo que debe confirmar y lo que tiene a su cargo, sin importar la fecha.</summary>
+    Task<Result<MisEnviosResponse>> ListarMisEnviosAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Lo que terminó en un día (hora de República Dominicana; hoy si no se indica): entregado,
+    /// rechazado, reasignado o vencido.
+    /// </summary>
+    Task<Result<IReadOnlyList<EntregaCerradaChofer>>> ListarHistorialAsync(DateOnly? fecha, CancellationToken ct = default);
+
+    /// <summary>
+    /// Abre la entrega. Con <paramref name="escaneado"/> (llegó leyendo el QR) registra el escaneo;
+    /// abrirla desde "Mis envíos" no cuenta como escaneo. A otro usuario le responde NotFound.
+    /// </summary>
+    Task<Result<EntregaParaChoferResponse>> AbrirEntregaAsync(
+        Guid token, DatosDispositivo dispositivo, bool escaneado = true, CancellationToken ct = default);
+
+    /// <summary>ENTREGADO_CHOFER → RECIBIDO_CHOFER → EN_TRANSITO. Exige marcar todos los equipos.</summary>
+    Task<Result> ConfirmarEntregaAsync(Guid token, ConfirmarEntregaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+
+    /// <summary>
+    /// El chofer llegó a la sede: los envíos hacia Tecnología pasan a RECIBIDO_TRANSPORTACION, su
+    /// tramo se cierra y Tecnología recibe el aviso. Todo o nada.
+    /// </summary>
+    Task<Result<EntregaLoteResponse>> EntregarEnTransportacionAsync(EntregaLoteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+
+    /// <summary>
+    /// El chofer dejó el envío en la filial: pasa a PENDIENTE_RECEPCION_FILIAL. El chofer sigue
+    /// respondiendo hasta que la filial verifique los equipos.
+    /// </summary>
+    Task<Result> EntregarEnFilialAsync(int envioId, UbicacionChoferRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+
+    /// <summary>El envío vuelve a quien lo entregó (estado de origen de la asignación).</summary>
+    Task<Result> RechazarEntregaAsync(Guid token, RechazarEntregaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+}

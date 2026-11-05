@@ -7,6 +7,8 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 
+using SistemaEnvios.Infrastructure.Services.Equipos;
+
 namespace SistemaEnvios.Infrastructure.Services.Dashboard;
 
 public sealed class DashboardService(
@@ -40,8 +42,11 @@ public sealed class DashboardService(
             .Select(g => new DashboardEtapaPoint(g.Key.Codigo, g.Key.Nombre, (int)g.Key.Direccion, g.Count()))
             .ToListAsync(cancellationToken);
 
+        // Lo que está en el local: lo que ya va con el chofer no cuenta, aunque su ubicación siga siendo esta.
         var equiposEnFilial = await db.Equipos.AsNoTracking()
-            .CountAsync(x => x.UbicacionActualId == filial.UbicacionId, cancellationToken);
+            .Where(x => x.UbicacionActualId == filial.UbicacionId)
+            .SoloLosPresentes(db)
+            .CountAsync(cancellationToken);
 
         // Casos abiertos de la filial: equipos que salieron y todavía no han vuelto.
         var abiertos = db.EnvioEquipos.AsNoTracking().Where(x =>

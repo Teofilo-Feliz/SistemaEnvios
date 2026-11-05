@@ -27,6 +27,8 @@ const router = useRouter(),
 const page = ref(1),
   pageSize = 10;
 const totalItems = ref(0);
+const esHaciaTecnologia = (x) =>
+  x.direccion === 1 || String(x.direccion).toLowerCase() === "haciatecnologia";
 const columns = [
   { key: "number", label: "Envío" },
   { key: "origin", label: "Origen" },
@@ -157,9 +159,16 @@ async function load() {
       // Aquí decía `Boolean(x.estrategiaTransporte)`, y la estrategia vale 1 o 2: Boolean(2) es
       // true, así que la acción se ofrecía también sobre los privados. El helper ya estaba
       // importado en este archivo, sin usar.
+      //
+      // Y solo hacia Tecnología: un envío hacia la filial también pasa por EN_TRANSITO, pero
+      // quien lo recibe es la filial, y el endpoint lo rechaza con "no está en tránsito hacia
+      // Tecnología".
       canConfirm:
         states.value.find((y) => y.estadoEnvioId === x.estadoEnvioId)?.codigo === "EN_TRANSITO" &&
-        isInternalTransport(x.estrategiaTransporte),
+        isInternalTransport(x.estrategiaTransporte) &&
+        esHaciaTecnologia(x) &&
+        // Si un chofer lo tiene, la llegada la marca él ("Entregué en la sede"), no Transportación.
+        !x.choferACargo,
       confirmTitle: "Confirmar llegada a Tecnología",
     }));
     if (route.query.estado)

@@ -14,6 +14,8 @@ public static class AuthorizationConfiguration
         PermissionNames.TransportesGestionar,
         PermissionNames.TransportesConfirmar,
         PermissionNames.TransportesAdministrar,
+        PermissionNames.TransportesChofer,
+        PermissionNames.ParametrosAdministrar,
         PermissionNames.RecepcionesGestionar,
         PermissionNames.IncidenciasGestionar,
         PermissionNames.EquiposGestionar,

@@ -1,0 +1,61 @@
+using SistemaEnvios.Domain.Enums;
+
+namespace SistemaEnvios.Domain.Entities;
+
+/// <summary>
+/// Una entrega del envío a un chofer: un tramo de custodia. Hay una por cada vez que el envío
+/// cambia de chofer (la entrega inicial y cada transbordo), así que el historial de quién lo tuvo
+/// y cuándo vive aquí.
+/// </summary>
+/// <remarks>
+/// La base admite una sola asignación activa por envío. Mientras está Pendiente, responde quien
+/// entregó; al confirmar, responde el chofer. Rechazo o vencimiento devuelven el envío a
+/// <see cref="EstadoOrigenId"/>, que es la única regla para los tres orígenes posibles (filial,
+/// Transportación o un transbordo).
+/// </remarks>
+public sealed class AsignacionChofer
+{
+    public int AsignacionChoferId { get; set; }
+    public int EnvioId { get; set; }
+    public int TransporteId { get; set; }
+    public int ChoferInternoId { get; set; }
+
+    /// <summary>Estado al que vuelve el envío si el chofer rechaza o el QR vence.</summary>
+    public int EstadoOrigenId { get; set; }
+
+    public Guid EntregadoPorUsuarioId { get; set; }
+
+    /// <summary>Solo en un transbordo: el chofer A que le entrega al chofer B.</summary>
+    public int? EntregadoPorChoferInternoId { get; set; }
+
+    /// <summary>Lo que va en el QR. Aleatorio: no revela ni permite adivinar el envío.</summary>
+    public Guid TokenQr { get; set; }
+
+    public DateTime FechaEntrega { get; set; }
+    public DateTime? FechaPrimerEscaneo { get; set; }
+    public DateTime? FechaConfirmacion { get; set; }
+    public DateTime? FechaEntregaDestino { get; set; }
+    public DateTime? FechaFin { get; set; }
+    public ResultadoAsignacionChoferEnum Resultado { get; set; }
+    public TipoConfirmacionChoferEnum? TipoConfirmacion { get; set; }
+
+    /// <summary>Motivo del rechazo, de la confirmación manual, del retiro declarado o del transbordo.</summary>
+    public string? Motivo { get; set; }
+
+    public int? IncidenciaId { get; set; }
+
+    /// <summary>Marcan que la alerta ya salió, para no repetirla en cada revisión.</summary>
+    public DateTime? FechaAlertaEscaneo { get; set; }
+    public DateTime? FechaAlertaRecepcion { get; set; }
+
+    public bool Activa { get; set; }
+    public byte[] RowVersion { get; set; } = [];
+
+    public Envio Envio { get; set; } = null!;
+    public Transporte Transporte { get; set; } = null!;
+    public ChoferInterno ChoferInterno { get; set; } = null!;
+    public EstadoEnvio EstadoOrigen { get; set; } = null!;
+    public ChoferInterno? EntregadoPorChofer { get; set; }
+    public Incidencia? Incidencia { get; set; }
+    public ICollection<EventoCustodia> Eventos { get; set; } = [];
+}

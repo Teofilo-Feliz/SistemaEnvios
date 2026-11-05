@@ -74,6 +74,14 @@ export const MODULOS_POR_PERFIL = {
     grupos: ["filial"],
   },
 
+  // El chofer trabaja desde su flota, en una pantalla propia y sin menú. No ve envíos, equipos
+  // ni filiales: solo lo que tiene asignado, y eso lo decide el backend.
+  Chofer: {
+    inicio: "/chofer",
+    rutas: ["/chofer", "/unauthorized"],
+    grupos: [],
+  },
+
   Transportacion: {
     inicio: "/transportacion",
     // El detalle del envío se abre desde sus propias tablas, así que necesita /envios.

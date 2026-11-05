@@ -79,13 +79,8 @@ public sealed class EnviosController(
         return (await estadoService.CambiarAsync(command, cancellationToken)).ToActionResult(this);
     }
 
-    [HttpPost("{envioId:int}/entrega-transportacion")]
-    [Authorize(Policy = PermissionNames.EnviosDespachar)]
-    public async Task<IActionResult> EntregarATransportacion(
-        int envioId,
-        [FromBody] EntregaTransportacionRequest? request,
-        CancellationToken cancellationToken) =>
-        (await estadoService.EntregarATransportacionAsync(envioId, request?.Observaciones, cancellationToken)).ToActionResult(this);
+    // POST {envioId}/entrega-transportacion se retiró: la entrega del envío interno se hace al
+    // chofer, con QR, en POST api/envios/{envioId}/entrega-chofer (EntregasChoferController).
 
     [HttpPost("{envioId:int}/entrega-privada")]
     [Authorize(Policy = PermissionNames.EnviosDespachar)]

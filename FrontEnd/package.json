@@ -18,6 +18,8 @@
     "lucide-vue-next": "latest",
     "oidc-client-ts": "^3.5.0",
     "pinia": "latest",
+    "qr-scanner": "^1.4.2",
+    "qrcode": "^1.5.4",
     "sweetalert2": "^11.26.25",
     "vite": "latest",
     "vue": "latest",

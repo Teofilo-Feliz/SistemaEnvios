@@ -17,7 +17,8 @@ namespace SistemaEnvios.Api.Security;
 public sealed class PermisosPorPosicionTransformation(
     SistemaEnviosDbContext db,
     IMemoryCache cache,
-    ILogger<PermisosPorPosicionTransformation> registro) : IClaimsTransformation
+    ILogger<PermisosPorPosicionTransformation> registro,
+    ChoferesDePrueba? choferesDePrueba = null) : IClaimsTransformation
 {
     private const string ClaimPermisos = "permissions";
     private const string ClaimPosicion = "position";
@@ -40,7 +41,18 @@ public sealed class PermisosPorPosicionTransformation(
             .Where(PermisosConocidos.Contains)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var rol in ClavesDeAcceso.Roles(principal))
+        var roles = ClavesDeAcceso.Roles(principal).ToList();
+        // Provisional (solo fuera de Producción): el rol de chofer aún no existe en AuthManager.
+        var choferDePrueba = choferesDePrueba?.Aplica(principal) == true
+            && !roles.Contains(ChoferesDePrueba.Rol, StringComparer.OrdinalIgnoreCase);
+        if (choferDePrueba)
+        {
+            roles.Add(ChoferesDePrueba.Rol);
+            registro.LogWarning("Usuario {Usuario} tratado como chofer de prueba (Custodia:ChoferesDePrueba).",
+                principal.FindFirst("email")?.Value ?? principal.FindFirst("sub")?.Value);
+        }
+
+        foreach (var rol in roles)
             permisos.UnionWith(await PermisosDePosicionAsync(rol));
 
         if (permisos.Count == 0)
@@ -61,6 +73,9 @@ public sealed class PermisosPorPosicionTransformation(
             destino.RemoveClaim(claim);
         foreach (var permiso in permisos)
             destino.AddClaim(new Claim(ClaimPermisos, permiso));
+        // El alcance (AlcanceEnvios) lee los roles del usuario: también tiene que ver el de prueba.
+        if (choferDePrueba)
+            destino.AddClaim(new Claim(ClavesDeAcceso.ClaimRoles, ChoferesDePrueba.Rol));
         destino.AddClaim(new Claim(MarcaAplicada, "1"));
         return resultado;
     }

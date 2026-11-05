@@ -16,13 +16,15 @@ public sealed class MaquinaEstadosSqlServerTests
 {
     private static string? Cadena => Environment.GetEnvironmentVariable("SISTEMAENVIOS_TEST_SQL");
 
-    /// <summary>Interno filial → Tecnología: entregar y salir a ruta es un solo acto.</summary>
+    /// <summary>
+    /// Interno filial → Tecnología. La entrega es al chofer con QR (bloque de custodia, abajo);
+    /// ENTREGADO_TRANSPORTACION → EN_TRANSITO sigue por los envíos del flujo anterior.
+    /// </summary>
     public static TheoryData<string, string> Requeridas
     {
         get
         {
             var datos = new TheoryData<string, string>();
-            datos.Add(EstadoEnvioCodigos.EnFilial, EstadoEnvioCodigos.EntregadoATransportacion);
             datos.Add(EstadoEnvioCodigos.EntregadoATransportacion, EstadoEnvioCodigos.EnTransito);
             datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.RecibidoPorTransportacion);
             datos.Add(EstadoEnvioCodigos.RecibidoPorTransportacion, EstadoEnvioCodigos.RecibidoPorTecnologia);
@@ -32,15 +34,28 @@ public sealed class MaquinaEstadosSqlServerTests
             datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.EnEsperaDeTecnologia);
             datos.Add(EstadoEnvioCodigos.EnEsperaDeTecnologia, EstadoEnvioCodigos.EnProcesoDeRevision);
             datos.Add(EstadoEnvioCodigos.EnProcesoDeRevision, EstadoEnvioCodigos.RecibidoPorTecnologia);
-            // Tecnología → filial: asignar chofer manda a ruta; la filial recibe desde tránsito.
+            // Tecnología → filial: Transportación entrega al chofer con QR; la filial puede recibir
+            // desde tránsito si el chofer no marcó la entrega.
             datos.Add(EstadoEnvioCodigos.EnPreparacionTecnologia, EstadoEnvioCodigos.DespachadoPorTecnologia);
             datos.Add(EstadoEnvioCodigos.DespachadoPorTecnologia, EstadoEnvioCodigos.EnTransportacion);
-            datos.Add(EstadoEnvioCodigos.EnTransportacion, EstadoEnvioCodigos.EnTransito);
             datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.RecibidoEnFilial);
             // Recibir con incidencia es un desenlace propio, no una variante del recibido.
             datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.RecibidoEnFilialConIncidencia);
             datos.Add(EstadoEnvioCodigos.RecibidoPorTransportacion, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia);
             datos.Add(EstadoEnvioCodigos.EnProcesoDeRevision, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia);
+            // Custodia por chofer (20261105_CustodiaChofer.sql). Quien tiene el envío se lo entrega
+            // al chofer; el chofer confirma y sale a ruta; rechazo o vencimiento vuelven al origen.
+            datos.Add(EstadoEnvioCodigos.EnFilial, EstadoEnvioCodigos.EntregadoAChofer);
+            datos.Add(EstadoEnvioCodigos.EnTransportacion, EstadoEnvioCodigos.EntregadoAChofer);
+            datos.Add(EstadoEnvioCodigos.IncidenciaEnTransportacion, EstadoEnvioCodigos.EntregadoAChofer);
+            datos.Add(EstadoEnvioCodigos.EntregadoAChofer, EstadoEnvioCodigos.RecibidoPorChofer);
+            datos.Add(EstadoEnvioCodigos.RecibidoPorChofer, EstadoEnvioCodigos.EnTransito);
+            datos.Add(EstadoEnvioCodigos.EntregadoAChofer, EstadoEnvioCodigos.EnFilial);
+            datos.Add(EstadoEnvioCodigos.EntregadoAChofer, EstadoEnvioCodigos.EnTransportacion);
+            datos.Add(EstadoEnvioCodigos.EntregadoAChofer, EstadoEnvioCodigos.IncidenciaEnTransportacion);
+            datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.PendienteRecepcionFilial);
+            datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilial);
+            datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilialConIncidencia);
             return datos;
         }
     }
@@ -58,9 +73,13 @@ public sealed class MaquinaEstadosSqlServerTests
             datos.Add(EstadoEnvioCodigos.EnTransportacion, EstadoEnvioCodigos.TransporteAsignado);
             datos.Add(EstadoEnvioCodigos.TransporteAsignado, EstadoEnvioCodigos.DespachadoPorTransportacion);
             datos.Add(EstadoEnvioCodigos.DespachadoPorTransportacion, EstadoEnvioCodigos.EnTransito);
-            datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.PendienteRecepcionFilial);
-            datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilial);
+            // EN_TRANSITO -> PENDIENTE_RECEPCION_FILIAL -> RECIBIDO_FILIAL estuvieron aquí y
+            // volvieron con la custodia por chofer: ahora el chofer deja el envío y la filial lo
+            // verifica, dos actos de dos personas. Están en Requeridas.
             datos.Add(EstadoEnvioCodigos.RecibidoEnFilial, EstadoEnvioCodigos.RecepcionValidadaEnFilial);
+            // Reemplazadas por la entrega al chofer con QR (20261106_CustodiaChofer_Activar.sql).
+            datos.Add(EstadoEnvioCodigos.EnFilial, EstadoEnvioCodigos.EntregadoATransportacion);
+            datos.Add(EstadoEnvioCodigos.EnTransportacion, EstadoEnvioCodigos.EnTransito);
             return datos;
         }
     }

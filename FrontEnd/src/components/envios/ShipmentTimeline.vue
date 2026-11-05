@@ -3,7 +3,7 @@
  * Recorrido del envío. Un paso con incidencia se marca en rojo y ofrece abrirla: el color dice
  * que algo pasó y el botón lleva al detalle, sin obligar a buscarlo en otra pestaña.
  */
-import { Check, Clock3, AlertTriangle } from "lucide-vue-next";
+import { Check, Clock3, AlertTriangle, Undo2 } from "lucide-vue-next";
 
 defineProps({ events: Array });
 defineEmits(["ver-incidencia"]);
@@ -14,10 +14,16 @@ defineEmits(["ver-incidencia"]);
     <li
       v-for="(event, indice) in events"
       :key="`${event.label}-${indice}`"
-      :class="{ completed: event.date, current: event.current, incidencia: event.incidencia }"
+      :class="{
+        completed: event.date,
+        current: event.current,
+        incidencia: event.incidencia,
+        devolucion: event.devolucion,
+      }"
     >
       <span class="timeline-marker">
         <AlertTriangle v-if="event.incidencia" :size="13" />
+        <Undo2 v-else-if="event.devolucion" :size="13" />
         <Check v-else-if="event.date" :size="13" />
         <Clock3 v-else :size="13" />
       </span>
@@ -64,6 +70,16 @@ defineEmits(["ver-incidencia"]);
 /* El paso con incidencia se distingue del resto del recorrido, que va en verde. */
 .timeline li.incidencia strong {
   color: #c1121f;
+}
+/* El envío volvió a quien lo entregó (el chofer lo rechazó o el QR venció): en naranja. */
+.timeline li.devolucion strong {
+  color: #b25e09;
+}
+.timeline li.devolucion :deep(.timeline-marker),
+.timeline li.devolucion.completed :deep(.timeline-marker) {
+  background: #fff1e0;
+  color: #b25e09;
+  box-shadow: 0 0 0 1px #b25e09;
 }
 .timeline li.incidencia :deep(.timeline-marker),
 .timeline li.incidencia.completed :deep(.timeline-marker) {

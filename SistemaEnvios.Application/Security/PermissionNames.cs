@@ -15,6 +15,17 @@ public static class PermissionNames
     /// </summary>
     public const string TransportesAdministrar = "transportes.administrar";
 
+    /// <summary>
+    /// Lo que hace el chofer desde su flota: abrir una entrega por QR, confirmar o rechazar los
+    /// equipos, entregar en destino y reportar incidencias. Siempre sobre sus propios envíos.
+    /// </summary>
+    public const string TransportesChofer = "transportes.chofer";
+
+    /// <summary>
+    /// Editar los tiempos de alertas y vencimientos (ParametrosSistema). Solo SuperAdministrador.
+    /// </summary>
+    public const string ParametrosAdministrar = "parametros.administrar";
+
     public const string RecepcionesGestionar = "recepciones.gestionar";
     public const string IncidenciasGestionar = "incidencias.gestionar";
     public const string EquiposGestionar = "equipos.gestionar";

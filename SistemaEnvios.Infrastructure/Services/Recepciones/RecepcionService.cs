@@ -88,6 +88,8 @@ public sealed class RecepcionService(
 
         var enAlcanceEnvio = await alcance.VerificarAsync(envio.EnvioId, cancellationToken);
         if (enAlcanceEnvio.IsFailure) return Result<int>.Failure(enAlcanceEnvio.Error!, enAlcanceEnvio.ErrorType);
+        var receptor = await EsQuienRecibeAsync(envio.Direccion, cancellationToken);
+        if (receptor.IsFailure) return Result<int>.Failure(receptor.Error!, receptor.ErrorType);
 
         // La estrategia decide si un EN_TRANSITO ya se puede recibir: el privado llega solo.
         var estrategiaEnvio = await db.Transportes
@@ -150,6 +152,8 @@ public sealed class RecepcionService(
 
         var enAlcance = await alcance.VerificarAsync(recepcion.EnvioId, cancellationToken);
         if (enAlcance.IsFailure) return enAlcance;
+        var receptor = await EsQuienRecibeAsync(recepcion.Envio.Direccion, cancellationToken);
+        if (receptor.IsFailure) return receptor;
 
         if (recepcion.EstadoRecepcion is EstadoRecepcionEnum.Completada or EstadoRecepcionEnum.CompletadaConIncidencia)
             return Result.Failure("La recepción ya fue completada.", ErrorType.Conflict);
@@ -244,6 +248,8 @@ public sealed class RecepcionService(
 
         var enAlcance = await alcance.VerificarAsync(recepcion.EnvioId, cancellationToken);
         if (enAlcance.IsFailure) return enAlcance;
+        var receptor = await EsQuienRecibeAsync(recepcion.Envio.Direccion, cancellationToken);
+        if (receptor.IsFailure) return receptor;
 
         if (recepcion.EstadoRecepcion is EstadoRecepcionEnum.Completada or EstadoRecepcionEnum.CompletadaConIncidencia)
             return Result.Failure("La recepción ya fue completada.", ErrorType.Conflict);
@@ -292,6 +298,13 @@ public sealed class RecepcionService(
         recepcion.FechaModificacion = fechaActual;
         recepcion.UsuarioModificacionId = usuarioId;
 
+        // Si un chofer traía el envío, su tramo termina con la recepción. Si él no marcó la entrega
+        // (la olvidó, o su flota no tenía datos), queda dicho que la anotó quien recibió.
+        var (tramo, choferMarco) = await Custodia.EntregasAChofer.FinalizarActivaAsync(db, recepcion.EnvioId, fechaActual, cancellationToken);
+        if (tramo is not null && !choferMarco)
+            new Custodia.RegistroCustodia(db).Registrar(recepcion.EnvioId, TiposEventoCustodia.EntregaEnDestino, usuarioId,
+                fechaActual, tramo.AsignacionChoferId, tramo.ChoferInternoId,
+                observaciones: "Registrada por la filial al recibir.");
         recepcion.Envio.EstadoEnvioId = estadoFinal.EstadoEnvioId;
         recepcion.Envio.FechaFinalizacion = fechaActual;
         recepcion.Envio.FechaModificacion = fechaActual;
@@ -377,10 +390,12 @@ public sealed class RecepcionService(
                     or EstadoEnvioCodigos.EnProcesoDeRevision
                 || (codigoEstado == EstadoEnvioCodigos.EnTransito
                     && estrategia == EstrategiaTransporteEnum.EntregaDirectaTecnologia),
-            // La filial recibe directo desde EN_TRANSITO: no hay un "llegó" separado del
-            // "lo recibí", los hacía la misma persona en el mismo momento.
+            // La filial recibe cuando el chofer marcó la entrega (PENDIENTE_RECEPCION_FILIAL) y
+            // también desde EN_TRANSITO, por si el chofer no la marcó: tener los equipos delante
+            // es lo que cuenta, y frenarla ahí dejaría el envío trabado.
             DireccionEnvioEnum.HaciaFilial =>
-                codigoEstado is EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.RecibidoEnFilial,
+                codigoEstado is EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.PendienteRecepcionFilial
+                    or EstadoEnvioCodigos.RecibidoEnFilial,
             _ => false
         };
 
@@ -405,9 +420,28 @@ public sealed class RecepcionService(
                     or EstadoEnvioCodigos.EnProcesoDeRevision
                 || (codigoEstado == EstadoEnvioCodigos.EnTransito
                     && estrategia == EstrategiaTransporteEnum.EntregaDirectaTecnologia),
-            DireccionEnvioEnum.HaciaFilial => codigoEstado is EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.RecibidoEnFilial,
+            DireccionEnvioEnum.HaciaFilial => codigoEstado is EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.PendienteRecepcionFilial
+                or EstadoEnvioCodigos.RecibidoEnFilial,
             _ => false
         };
+
+    /// <summary>
+    /// La recepción la registra quien tiene los equipos delante: la filial de destino en la vuelta,
+    /// Tecnología en la ida. Desde otro sitio se cerraría la custodia del chofer sin que nadie en
+    /// destino viera los equipos. El alcance ya garantiza que la filial sea la del envío.
+    /// </summary>
+    private async Task<Result> EsQuienRecibeAsync(DireccionEnvioEnum direccion, CancellationToken ct)
+    {
+        var perfil = await alcance.ResolverPerfilAsync(ct);
+        if (perfil == PerfilAlcance.Global) return Result.Success();
+        return direccion == DireccionEnvioEnum.HaciaFilial
+            ? perfil == PerfilAlcance.Filial
+                ? Result.Success()
+                : Result.Failure("La recepción de este envío la registra la filial de destino.", ErrorType.Forbidden)
+            : perfil == PerfilAlcance.Tecnologia
+                ? Result.Success()
+                : Result.Failure("La recepción de este envío la registra Tecnología.", ErrorType.Forbidden);
+    }
 
     private static string? NormalizarOpcional(string? valor) =>
         string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();

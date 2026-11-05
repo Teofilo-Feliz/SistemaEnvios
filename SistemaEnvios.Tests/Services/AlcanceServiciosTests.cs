@@ -41,14 +41,17 @@ public sealed class AlcanceServiciosTests
     private const string ClaimSantiago = "41,SANTIAGO";
 
     [Fact]
-    public async Task EstadoEnvio_EntregarATransportacion_RechazaEnvioDeOtraFilial()
+    public async Task EntregaChofer_Entregar_RechazaEnvioDeOtraFilial()
     {
         await using var db = CrearContexto();
         var envio = await SembrarAsync(db);
         var (usuario, alcance) = Contexto(db);
 
-        var resultado = await new EstadoEnvioService(db, new UnitOfWork(db), usuario, alcance)
-            .EntregarATransportacionAsync(envio.EnvioId);
+        var resultado = await new SistemaEnvios.Infrastructure.Services.Custodia.EntregaChoferService(
+                db, new UnitOfWork(db), usuario, alcance,
+                new SistemaEnvios.Infrastructure.Services.Custodia.MaquinaEstados(db),
+                new SistemaEnvios.Infrastructure.Services.Custodia.RegistroCustodia(db), TimeProvider.System)
+            .EntregarAsync(envio.EnvioId, new SistemaEnvios.Application.DTOs.Custodia.EntregarAChoferRequest());
 
         AssertFueraDeAlcance(resultado);
     }

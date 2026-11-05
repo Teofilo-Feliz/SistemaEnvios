@@ -91,6 +91,9 @@ function mapRow(item) {
     transport: item.nombreTipoTransporte || "Sin transporte",
     equipment: "—",
     status: stateCode(item.estadoEnvioId),
+    // El chofer lo rechazó y volvió a la filial: se marca junto al estado para no confundirlo
+    // con un envío recién creado.
+    devueltoPorChofer: Boolean(item.devueltoPorChofer),
     created: "—",
     dispatched: "—",
     envioId: item.envioId,

@@ -6,6 +6,7 @@ using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Repositories;
 using SistemaEnvios.Infrastructure.Repositories.Envios;
 using SistemaEnvios.Infrastructure.Services.Casos;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Infrastructure.Services.Envios;
 using SistemaEnvios.Infrastructure.Services.Transportes;
 using SistemaEnvios.Infrastructure.Services.Recepciones;
@@ -64,6 +65,12 @@ public static class DependencyInjection
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<INotificacionService, NotificacionService>();
         services.AddScoped<IPerfilUsuarioService, PerfilUsuarioService>();
+        // Custodia por chofer.
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<MaquinaEstados>();
+        services.AddScoped<RegistroCustodia>();
+        services.AddScoped<IEntregaChoferService, EntregaChoferService>();
+        services.AddScoped<IChoferService, ChoferService>();
         services.AddValidatorsFromAssemblyContaining<CrearEnvioRequestValidator>();
         services.AddGlpi(configuration);
         return services;

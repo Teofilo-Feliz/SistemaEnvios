@@ -250,6 +250,33 @@ const routes = [
       },
     ],
   },
+  // El chofer trabaja desde su flota en una pantalla propia, sin el menú del sistema. La ruta de
+  // la entrega es la que va dentro del QR: si el chofer no tiene sesión, el guard lo manda a
+  // iniciarla con esta misma dirección y AuthManager lo devuelve aquí.
+  {
+    path: "/chofer",
+    component: () => import("@/layouts/ChoferLayout.vue"),
+    children: [
+      {
+        path: "",
+        name: "chofer-envios",
+        component: () => import("@/views/chofer/ChoferMisEnvios.vue"),
+        meta: { permission: "transportes.chofer" },
+      },
+      {
+        path: "historial",
+        name: "chofer-historial",
+        component: () => import("@/views/chofer/ChoferHistorial.vue"),
+        meta: { permission: "transportes.chofer" },
+      },
+      {
+        path: "entrega/:token",
+        name: "chofer-entrega",
+        component: () => import("@/views/chofer/ChoferEntrega.vue"),
+        meta: { permission: "transportes.chofer" },
+      },
+    ],
+  },
   // Igual que la raíz: una URL inexistente aterriza y el guard decide con el perfil ya cargado.
   {
     path: "/:pathMatch(.*)*",
@@ -308,7 +335,11 @@ router.beforeEach(async (to) => {
 
   // Cada perfil trabaja dentro de su módulo. Ocultarlo del menú no basta: la URL escrita a
   // mano o un enlace viejo llegarían igual.
-  if (!rutaPermitida(auth.perfilNombre, to.path)) {
+  // La pantalla del chofer va por permiso, no por perfil: alguien con rol de Transportación (o de
+  // filial) y además de chofer resuelve al perfil mayor, pero sigue siendo chofer al escanear.
+  const esPantallaDeChofer = to.path === "/chofer" || to.path.startsWith("/chofer/");
+  const choferAutorizado = esPantallaDeChofer && auth.can("transportes.chofer");
+  if (!choferAutorizado && !rutaPermitida(auth.perfilNombre, to.path)) {
     const inicio = auth.moduloInicio;
     return { path: inicio === to.path ? "/unauthorized" : inicio };
   }

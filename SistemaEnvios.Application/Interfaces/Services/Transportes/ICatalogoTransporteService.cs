@@ -12,4 +12,10 @@ public interface ICatalogoTransporteService
     Task<Result<int>> CrearChoferAsync(GuardarChoferInternoRequest request, CancellationToken ct = default);
     Task<Result> ActualizarChoferAsync(GuardarChoferInternoRequest request, CancellationToken ct = default);
     Task<Result> CambiarChoferActivoAsync(int id, bool activo, CancellationToken ct = default);
+
+    /// <summary>Usuarios que entraron con el rol de chofer y aún no están vinculados.</summary>
+    Task<Result<IReadOnlyList<UsuarioChoferDisponibleResponse>>> ListarUsuariosChoferDisponiblesAsync(CancellationToken ct = default);
+
+    /// <summary>Vincula (o con null desvincula) el usuario de AuthManager de un chofer.</summary>
+    Task<Result> VincularUsuarioAsync(int choferInternoId, Guid? usuarioId, CancellationToken ct = default);
 }

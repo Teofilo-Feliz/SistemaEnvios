@@ -8,6 +8,10 @@ export const statusMap = {
     label: "Entregado a transportación",
     tone: "info",
   },
+  // Custodia por chofer. Entregado: quien entregó sigue respondiendo hasta que el chofer
+  // confirme. Recibido: el chofer ya respondió por los equipos (pasa a tránsito enseguida).
+  ENTREGADO_CHOFER: { label: "Entregado a chofer", tone: "warning" },
+  RECIBIDO_CHOFER: { label: "Recibido por chofer", tone: "info" },
   DESPACHADO_TRANSPORTE_PRIVADO: {
     label: "Despachado por transporte privado",
     tone: "info",
@@ -30,6 +34,11 @@ export const statusMap = {
   // Llegó pero algo venía mal: se distingue del recibido normal porque pide seguimiento.
   RECIBIDO_FILIAL_INCIDENCIA: { label: "Recibido con incidencia", tone: "danger" },
   RECIBIDO_TECNOLOGIA_INCIDENCIA: { label: "Recibido con incidencia", tone: "danger" },
+  // El chofer lo dejó en la filial y falta que la filial verifique los equipos.
+  PENDIENTE_RECEPCION_FILIAL: {
+    label: "Entregado en filial, por verificar",
+    tone: "warning",
+  },
   // Retirados del flujo; se conservan para que el historial de envíos viejos siga legible.
   PENDIENTE_CONFIRMACION_TRANSPORTE: {
     label: "Pendiente de confirmación",
@@ -41,10 +50,6 @@ export const statusMap = {
   },
   TRANSPORTE_ASIGNADO: { label: "Chofer asignado", tone: "info" },
   DESPACHADO_TRANSPORTACION: { label: "Despachado por transportación", tone: "info" },
-  PENDIENTE_RECEPCION_FILIAL: {
-    label: "Pendiente de recepción en filial",
-    tone: "warning",
-  },
   RECIBIDO_FILIAL: { label: "Recibido en filial", tone: "success" },
   RECEPCION_VALIDADA_FILIAL: {
     label: "Recepción validada en filial",
