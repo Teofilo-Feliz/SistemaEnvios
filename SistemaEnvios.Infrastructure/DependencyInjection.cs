@@ -30,6 +30,8 @@ using SistemaEnvios.Application.Interfaces.Services.Dashboard;
 using SistemaEnvios.Application.Interfaces.Services.Seguridad;
 using SistemaEnvios.Infrastructure.Services.Seguridad;
 using SistemaEnvios.Infrastructure.Integrations.Glpi;
+using SistemaEnvios.Application.Interfaces.Services.Configuracion;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure;
 
@@ -71,6 +73,13 @@ public static class DependencyInjection
         services.AddScoped<RegistroCustodia>();
         services.AddScoped<IEntregaChoferService, EntregaChoferService>();
         services.AddScoped<IChoferService, ChoferService>();
+        services.AddScoped<IParametrosSistemaService, ParametrosSistemaService>();
+        services.AddScoped<ProcesadorAlertasCustodia>();
+        services.AddScoped<IMonitorCustodiaService, MonitorCustodiaService>();
+        // Módulo de Configuración (perfil Global).
+        services.AddScoped<IConfiguracionService, ConfiguracionService>();
+        services.AddScoped<ITipoIncidenciaService, TipoIncidenciaService>();
+        services.AddScoped<ProcesadorRevalidacionGlpi>();
         services.AddValidatorsFromAssemblyContaining<CrearEnvioRequestValidator>();
         services.AddGlpi(configuration);
         return services;

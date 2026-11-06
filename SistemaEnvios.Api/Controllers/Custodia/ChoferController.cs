@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SistemaEnvios.Api.Extensions;
 using SistemaEnvios.Application.DTOs.Custodia;
+using SistemaEnvios.Application.DTOs.Configuracion;
 using SistemaEnvios.Application.Interfaces.Services;
+using SistemaEnvios.Application.Interfaces.Services.Configuracion;
 using SistemaEnvios.Application.Security;
 
 namespace SistemaEnvios.Api.Controllers.Custodia;
@@ -14,9 +16,17 @@ namespace SistemaEnvios.Api.Controllers.Custodia;
 [ApiController]
 [Route("api/chofer")]
 [Authorize(Policy = PermissionNames.TransportesChofer)]
-public sealed class ChoferController(IChoferService service) : ControllerBase
+public sealed class ChoferController(IChoferService service, ITipoIncidenciaService tiposIncidencia) : ControllerBase
 {
     private const int LargoDispositivo = 300;
+
+    /// <summary>
+    /// Los tipos activos para "Reportar problema". El chofer solo tiene su permiso, no el de
+    /// consultar envíos con el que se lee el catálogo en api/tipos-incidencia.
+    /// </summary>
+    [HttpGet("tipos-incidencia")]
+    public async Task<IActionResult> TiposIncidencia(CancellationToken ct) =>
+        (await tiposIncidencia.ListarAsync(new ConsultarTiposIncidenciaRequest(), ct)).ToActionResult(this);
 
     [HttpGet("envios")]
     public async Task<IActionResult> MisEnvios(CancellationToken ct) =>
@@ -46,9 +56,24 @@ public sealed class ChoferController(IChoferService service) : ControllerBase
     public async Task<IActionResult> EntregarEnFilial(int envioId, [FromBody] UbicacionChoferRequest? request, CancellationToken ct) =>
         (await service.EntregarEnFilialAsync(envioId, request ?? new UbicacionChoferRequest(), Dispositivo(), ct)).ToActionResult(this);
 
+    /// <summary>Los equipos de un envío que el chofer lleva, para indicar cuáles faltan o se dañaron.</summary>
+    [HttpGet("envios/{envioId:int}/equipos")]
+    public async Task<IActionResult> Equipos(int envioId, CancellationToken ct) =>
+        (await service.ListarEquiposDeMiEnvioAsync(envioId, ct)).ToActionResult(this);
+
+    /// <summary>El chofer avisa de un problema en el camino; Transportación decide qué hacer.</summary>
+    [HttpPost("envios/{envioId:int}/incidencias")]
+    public async Task<IActionResult> ReportarIncidencia(int envioId, [FromBody] ReportarIncidenciaRequest request, CancellationToken ct) =>
+        (await service.ReportarIncidenciaAsync(envioId, request, Dispositivo(), ct)).ToActionResult(this);
+
     [HttpPost("entregas/{token:guid}/rechazo")]
     public async Task<IActionResult> Rechazar(Guid token, [FromBody] RechazarEntregaRequest request, CancellationToken ct) =>
         (await service.RechazarEntregaAsync(token, request, Dispositivo(), ct)).ToActionResult(this);
+
+    /// <summary>El chofer reconoce que tiene el envío que quien entregó declaró que se llevó.</summary>
+    [HttpPost("envios/{envioId:int}/reconocer-retiro")]
+    public async Task<IActionResult> ReconocerRetiro(int envioId, CancellationToken ct) =>
+        (await service.ReconocerRetiroDeclaradoAsync(envioId, Dispositivo(), ct)).ToActionResult(this);
 
     /// <summary>
     /// IP y navegador los pone el servidor, no el teléfono. La IP es la que dejan los

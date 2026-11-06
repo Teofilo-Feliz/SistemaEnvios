@@ -6,7 +6,6 @@ using OpenIddict.Validation.AspNetCore;
 using SistemaEnvios.Api.Infrastructure;
 using SistemaEnvios.Api.Security;
 using SistemaEnvios.Application.Interfaces.Security;
-using SistemaEnvios.Application.Interfaces.Services.Integraciones;
 using SistemaEnvios.Infrastructure;
 using SistemaEnvios.Infrastructure.Persistence;
 using System.Text.Json.Serialization;
@@ -126,21 +125,21 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 builder.Services.AddInfrastructure(builder.Configuration);
-// PROVISIONAL: con GLPI caído no se podía crear un envío para probar. Va después de
-// AddInfrastructure para que este registro reemplace al real. Solo en entornos de prueba.
-if (entornoDePrueba && builder.Configuration.GetValue<bool>("Glpi:OmitirValidacion"))
-{
-    builder.Services.AddScoped<GlpiOmitidoParaPruebas>();
-    builder.Services.AddScoped<IValidadorTicketGlpi>(sp => sp.GetRequiredService<GlpiOmitidoParaPruebas>());
-    builder.Services.AddScoped<IEquipoDeTicketGlpi>(sp => sp.GetRequiredService<GlpiOmitidoParaPruebas>());
-    interruptoresDePrueba.Add("Glpi:OmitirValidacion");
-}
+// Alertas y vencimientos de la custodia por chofer. Con varias réplicas, dejarlo encendido en una.
+if (builder.Configuration.GetValue("Custodia:AlertasHabilitadas", true))
+    builder.Services.AddHostedService<AlertasCustodiaWorker>();
+// Con GLPI caído, la validación de tickets se apaga desde Configuración (perfil Global), en
+// cualquier entorno: sustituyó al antiguo interruptor de pruebas Glpi:OmitirValidacion.
+// Cuando GLPI vuelve, este proceso valida solo los tickets que entraron sin validar. Con varias
+// réplicas, dejarlo encendido en una.
+if (builder.Configuration.GetValue("Glpi:RevalidacionHabilitada", true))
+    builder.Services.AddHostedService<RevalidacionGlpiWorker>();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Que nadie olvide que están encendidos: cambian quién puede ser chofer y saltan la mesa de ayuda.
+// Que nadie olvide que están encendidos: cambian quién puede ser chofer.
 if (interruptoresDePrueba.Count > 0)
     app.Logger.LogWarning(
         "Interruptores de PRUEBA activos en '{Entorno}': {Interruptores}. No deben llegar a producción.",

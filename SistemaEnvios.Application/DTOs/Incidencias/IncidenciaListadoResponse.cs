@@ -12,4 +12,5 @@ public sealed record IncidenciaListadoResponse(
     int? TransporteId,
     string Descripcion,
     DateTime FechaCreacion,
-    Guid? UsuarioCreacionId);
+    Guid? UsuarioCreacionId,
+    string? Tipo = null);

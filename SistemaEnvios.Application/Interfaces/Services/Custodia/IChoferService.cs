@@ -40,6 +40,21 @@ public interface IChoferService
     /// </summary>
     Task<Result> EntregarEnFilialAsync(int envioId, UbicacionChoferRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
 
+    /// <summary>
+    /// Quien entregó declaró que el chofer se llevó el envío sin confirmar: el chofer deja constancia
+    /// de que lo tiene. Una sola vez; repetirlo no hace nada.
+    /// </summary>
+    Task<Result> ReconocerRetiroDeclaradoAsync(int envioId, DatosDispositivo dispositivo, CancellationToken ct = default);
+
+    /// <summary>
+    /// El chofer avisa de un problema en el camino: EN_TRANSITO → INCIDENCIA_TRANSPORTACION y
+    /// Transportación recibe el aviso. No elige otro chofer: eso lo decide Transportación.
+    /// </summary>
+    Task<Result> ReportarIncidenciaAsync(int envioId, ReportarIncidenciaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+
+    /// <summary>Los equipos de un envío que el chofer tiene a su cargo (para reportar faltantes o daños).</summary>
+    Task<Result<IReadOnlyList<EquipoParaVerificar>>> ListarEquiposDeMiEnvioAsync(int envioId, CancellationToken ct = default);
+
     /// <summary>El envío vuelve a quien lo entregó (estado de origen de la asignación).</summary>
     Task<Result> RechazarEntregaAsync(Guid token, RechazarEntregaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
 }

@@ -14,6 +14,9 @@ public class EnvioEquipoConfiguration : IEntityTypeConfiguration<EnvioEquipo>
         b.Property(x => x.NumeroTicket).HasMaxLength(50).IsRequired();
         b.Property(x => x.Observaciones).HasMaxLength(2000).IsRequired();
         b.Property(x => x.MotivoCierreCaso).HasMaxLength(300);
+        b.Property(x => x.MotivoRechazoTicket).HasMaxLength(500);
+        b.HasIndex(x => x.TicketSinValidar).HasFilter("[TicketSinValidar] = 1")
+            .HasDatabaseName("IX_EnvioEquipos_TicketSinValidar");
         b.HasIndex(x => new { x.EnvioId, x.EquipoId }).IsUnique();
 
         // El ticket es único entre las aperturas, no entre todos los movimientos: un caso puede

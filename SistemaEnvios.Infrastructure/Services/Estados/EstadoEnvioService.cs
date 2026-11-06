@@ -68,11 +68,11 @@ public sealed class EstadoEnvioService(
         if (destino is null) return Result.Failure("El estado no existe o está inactivo.", ErrorType.NotFound);
         if (envio.EstadoEnvioId == destino.EstadoEnvioId) return Result.Failure("El envío ya se encuentra en el estado indicado.", ErrorType.Conflict);
         if (!PerteneceAlFlujo(envio.Direccion, destino.Codigo)) return Result.Failure("El estado indicado no pertenece a la dirección de este envío.", ErrorType.Validation);
-        // Poner en tránsito un envío ya entregado es potestad de Transportación y pasa por
-        // TransporteService.ConfirmarAsync, que además marca la custodia. No se puede a mano.
-        if (envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATransportacion &&
-            destino.Codigo == EstadoEnvioCodigos.EnTransito)
-            return Result.Failure("La salida a ruta debe registrarla Transportación desde su módulo.", ErrorType.Conflict);
+        // ENTREGADO_TRANSPORTACION es el flujo anterior, retirado en la Fase 7. Si un envío quedó ahí
+        // (sin chofer, el script de migración no lo mueve y la transición sigue activa), sacarlo a
+        // ruta a mano lo dejaría en tránsito sin nadie a cargo.
+        if (envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATransportacion)
+            return Result.Failure("Este envío quedó del flujo de entrega anterior: asígnele el chofer en su transporte y pida a Tecnología que lo pase a la custodia por chofer.", ErrorType.Conflict);
         if (!await db.TransicionesEstadoEnvio.AnyAsync(x => x.EstadoOrigenId == envio.EstadoEnvioId && x.EstadoDestinoId == destino.EstadoEnvioId && x.Activo, cancellationToken))
             return Result.Failure("La transición de estado no está permitida.", ErrorType.Conflict);
         var requisitos = await ValidarRequisitosAsync(envio.EnvioId, destino.Codigo, cancellationToken);

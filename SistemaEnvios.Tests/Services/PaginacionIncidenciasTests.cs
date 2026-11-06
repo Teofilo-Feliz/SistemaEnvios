@@ -48,6 +48,21 @@ public sealed class PaginacionIncidenciasTests
     }
 
     [Fact]
+    public async Task FiltraPorTipo_YDevuelveElTipo()
+    {
+        await using var db = await SembrarAsync(5);
+        var primera = await db.Incidencias.OrderBy(x => x.IncidenciaId).FirstAsync();
+        primera.Tipo = TiposIncidencia.Averia;
+        await db.SaveChangesAsync();
+
+        var resultado = await Servicio(db).ListarAsync(new ConsultarIncidenciasRequest { Tipo = TiposIncidencia.Averia });
+
+        var unica = Assert.Single(resultado.Value!.Items);
+        Assert.Equal(primera.IncidenciaId, unica.IncidenciaId);
+        Assert.Equal(TiposIncidencia.Averia, unica.Tipo);
+    }
+
+    [Fact]
     public async Task PedirUnTamanoDesmedidoNoDevuelveTodasLasIncidencias()
     {
         await using var db = await SembrarAsync(150);

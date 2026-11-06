@@ -12,4 +12,7 @@ public sealed class ConsultarIncidenciasRequest : ParametrosPagina
     /// <summary>Busca en la descripción o en el número del envío.</summary>
     public string? Search { get; init; }
     public int? EnvioId { get; init; }
+
+    /// <summary>Tipo de incidencia (AVERIA, ACCIDENTE, SALUD, FALTANTE, DANO, OTRO).</summary>
+    public string? Tipo { get; init; }
 }

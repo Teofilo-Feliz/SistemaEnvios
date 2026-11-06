@@ -25,6 +25,36 @@ public sealed class EntregaChoferServiceTests
     private static readonly Guid UsuarioTransportacion = Guid.Parse("7a7a7a7a-0000-4000-8000-000000000001");
 
     [Fact]
+    public async Task Estado_QrSinEscanear_TraeSuFechaDeVencimiento()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        await ParametrosSistemaServiceTests.SembrarAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
+        await Servicio(db, Filial()).EntregarAsync(envio.EnvioId, new EntregarAChoferRequest());
+
+        var r = await Servicio(db, Filial()).ObtenerEstadoAsync(envio.EnvioId);
+
+        Assert.Equal(r.Value!.FechaEntrega.AddHours(24), r.Value.FechaVencimiento);
+    }
+
+    [Fact]
+    public async Task Estado_QrEscaneadoOConfirmado_NoVencePorTiempo()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        await ParametrosSistemaServiceTests.SembrarAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
+        await Servicio(db, Filial()).EntregarAsync(envio.EnvioId, new EntregarAChoferRequest());
+        (await db.AsignacionesChofer.SingleAsync()).FechaPrimerEscaneo = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        var r = await Servicio(db, Filial()).ObtenerEstadoAsync(envio.EnvioId);
+
+        Assert.Null(r.Value!.FechaVencimiento);
+    }
+
+    [Fact]
     public async Task Entregar_Ida_DejaEntregadoAChoferConAsignacionPendiente()
     {
         await using var db = EscenarioCustodia.CrearContexto();

@@ -11,6 +11,7 @@ using SistemaEnvios.Application.Interfaces.Services.Integraciones;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.Envios;
 
@@ -78,7 +79,9 @@ public sealed class EnvioEquipoService(
             return Result<int>.Failure("El número de ticket ya fue utilizado para abrir otro caso.", ErrorType.Conflict);
 
         // Solo se consulta a GLPI el ticket que escribió el usuario; el heredado ya viene del caso.
-        if (caso is null)
+        // Con la validación apagada desde Configuración no se consulta y el ticket queda marcado.
+        var sinValidar = caso is null && !await ValidacionGlpi.EstaActivaAsync(db, cancellationToken);
+        if (caso is null && !sinValidar)
         {
             var enGlpi = await ticketsGlpi.ValidarAsync(numeroTicket, cancellationToken);
             if (enGlpi.IsFailure) return Result<int>.Failure(enGlpi.Error!, enGlpi.ErrorType);
@@ -97,6 +100,7 @@ public sealed class EnvioEquipoService(
             EquipoId = request.EquipoId,
             NumeroTicket = numeroTicket,
             EnvioEquipoOrigenId = caso?.EnvioEquipoAperturaId,
+            TicketSinValidar = sinValidar,
             UsuarioSolicitanteId = usuarioId,
             Observaciones = request.Observaciones.Trim(),
             FechaCreacion = DateTime.UtcNow,
@@ -141,7 +145,9 @@ public sealed class EnvioEquipoService(
             .AsNoTracking()
             .Where(x => x.EnvioId == envioId)
             .OrderBy(x => x.EnvioEquipoId)
-            .PaginarAsync(request, x => new EnvioEquipoResponse(x.EnvioEquipoId, x.EnvioId, x.EquipoId, x.NumeroTicket, x.UsuarioSolicitanteId, x.Observaciones, x.EnvioEquipoOrigenId), cancellationToken);
+            .PaginarAsync(request, x => new EnvioEquipoResponse(x.EnvioEquipoId, x.EnvioId, x.EquipoId, x.NumeroTicket, x.UsuarioSolicitanteId, x.Observaciones, x.EnvioEquipoOrigenId,
+                db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante),
+                x.TicketSinValidar), cancellationToken);
 
         return Result<PaginaResponse<EnvioEquipoResponse>>.Success(pagina);
     }
@@ -208,11 +214,29 @@ public sealed class EnvioEquipoService(
             // Editar una apertura es escribir un ticket a mano igual que al crear, pero con una
             // exigencia más: el ticket tiene que ser el de ESTE equipo. Sin eso se le podía poner
             // el ticket de otra máquina y la fila quedaba mintiendo sobre a qué caso pertenece.
-            var equipo = await db.Equipos.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.EquipoId == detalle.EquipoId, cancellationToken);
-            var ticketEnGlpi = await ticketsGlpi.ValidarParaEquipoAsync(
-                ticket, equipo?.NumeroSerie, cancellationToken);
-            if (ticketEnGlpi.IsFailure) return ticketEnGlpi;
+            //
+            // Con la validación apagada desde Configuración no se consulta: un ticket nuevo queda
+            // marcado "sin validar"; si no cambió, conserva la marca que ya tenía.
+            if (await ValidacionGlpi.EstaActivaAsync(db, cancellationToken))
+            {
+                var equipo = await db.Equipos.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.EquipoId == detalle.EquipoId, cancellationToken);
+                var ticketEnGlpi = await ticketsGlpi.ValidarParaEquipoAsync(
+                    ticket, equipo?.NumeroSerie, cancellationToken);
+                if (ticketEnGlpi.IsFailure) return ticketEnGlpi;
+                if (detalle.TicketSinValidar)
+                {
+                    detalle.TicketSinValidar = false;
+                    detalle.MotivoRechazoTicket = null;
+                    detalle.FechaValidacionTicket = DateTime.UtcNow;
+                    detalle.UsuarioValidacionTicketId = usuarioId;
+                }
+            }
+            else if (ticket != detalle.NumeroTicket)
+            {
+                detalle.TicketSinValidar = true;
+                detalle.MotivoRechazoTicket = null;
+            }
         }
 
         detalle.NumeroTicket = ticket;

@@ -55,22 +55,6 @@ public sealed class LlegadaConChoferACargoTests
     }
 
     [Fact]
-    public async Task BandejaDeLlegadas_NoMuestraLoQueTieneElChofer()
-    {
-        await using var db = EscenarioCustodia.CrearContexto();
-        var e = await EscenarioCustodia.CrearAsync(db);
-        var conChofer = await e.EnvioAsync(EstadoEnvioCodigos.EnTransito);
-        await ConfirmadaAsync(e, conChofer);
-        var anterior = await e.EnvioAsync(EstadoEnvioCodigos.EnTransito);
-        await EntregadoAlFlujoAnteriorAsync(db);
-
-        var r = await Transportes(db).ListarPendientesDeLlegadaAsync(new ParametrosPaginaSimple());
-
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(anterior.EnvioId, Assert.Single(r.Value!.Items).EnvioId);
-    }
-
-    [Fact]
     public async Task Envio_InformaSiUnChoferLoTieneACargo()
     {
         await using var db = EscenarioCustodia.CrearContexto();
@@ -97,24 +81,9 @@ public sealed class LlegadaConChoferACargoTests
         return a;
     }
 
-    /// <summary>La bandeja solo lista lo que tiene fecha de entrega y la entrega confirmada.</summary>
-    private static async Task EntregadoAlFlujoAnteriorAsync(SistemaEnviosDbContext db)
-    {
-        foreach (var interno in await db.TransportesInternos.ToListAsync())
-        {
-            interno.FechaEntregaTransportacion = DateTime.UtcNow;
-            interno.EntregaConfirmada = true;
-        }
-        await db.SaveChangesAsync();
-    }
-
     private static Application.Interfaces.Security.IUserContext Transportacion() =>
         FakeUserContext.ConRoles(UsuarioTransportacion, "Encargado Transportación", 30, "Encargado Transportación");
 
     private static EstadoEnvioService Estados(SistemaEnviosDbContext db) =>
         new(db, new UnitOfWork(db), Transportacion(), AlcanceDePrueba.Crear(db, Transportacion()));
-
-    private static TransporteService Transportes(SistemaEnviosDbContext db) =>
-        new(db, new UnitOfWork(db), new CrearTransporteRequestValidator(), new ActualizarTransporteRequestValidator(),
-            Transportacion(), AlcanceDePrueba.Crear(db, Transportacion()));
 }

@@ -182,6 +182,8 @@ public sealed class ChoferServiceTests
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(ResultadoAsignacionChoferEnum.Confirmada, r.Value!.Resultado);
+        // El QR ya se usó: solo dice cómo quedó, no vuelve a mostrar los equipos.
+        Assert.Empty(r.Value.Equipos);
         // Volver a abrir una entrega ya confirmada no es un escaneo: no queda nada que recibir, y
         // contarlo ensuciaría el monitor (visto en QA con ENV-2026-11-001018).
         Assert.False(await db.EventosCustodia.AnyAsync(x => x.Tipo == TiposEventoCustodia.Escaneo));

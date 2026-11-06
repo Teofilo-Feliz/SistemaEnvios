@@ -3,6 +3,7 @@ import { onMounted, onUnmounted } from "vue";
 import AppSidebar from "@/components/common/AppSidebar.vue";
 import AppTopbar from "@/components/common/AppTopbar.vue";
 import ToastContainer from "@/components/common/ToastContainer.vue";
+import AvisoGlpiApagada from "@/components/configuracion/AvisoGlpiApagada.vue";
 import { useUiStore } from "@/stores/uiStore";
 
 const ui = useUiStore();
@@ -24,7 +25,7 @@ onUnmounted(() => window.removeEventListener("resize", syncViewport));
     />
     <div class="app-main">
       <AppTopbar />
-      <main class="page-container"><RouterView /></main>
+      <main class="page-container"><AvisoGlpiApagada /><RouterView /></main>
     </div>
     <ToastContainer />
   </div>

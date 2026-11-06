@@ -309,6 +309,23 @@ public sealed class ConcurrenciaSqlServerTests : IAsyncLifetime
         });
 
         Assert.True(resultado.IsSuccess, resultado.Error);
+
+        // El despacho privado exige un transporte privado (EstadoEnvioService.ValidarRequisitosAsync):
+        // sin él, las ocho peticiones fallaban por requisito y la carrera nunca llegaba a la base.
+        var privado = await db.TiposTransporte.FirstOrDefaultAsync(x => x.Codigo == "PRIVADO");
+        if (privado is null)
+        {
+            privado = new TipoTransporte { Codigo = "PRIVADO", Nombre = "Privado", Estrategia = EstrategiaTransporteEnum.EntregaDirectaTecnologia, Activo = true };
+            db.TiposTransporte.Add(privado);
+            await db.SaveChangesAsync();
+        }
+        db.Transportes.Add(new Transporte
+        {
+            EnvioId = resultado.Value!.EnvioId,
+            TipoTransporteId = privado.TipoTransporteId,
+            Privado = new TransportePrivado { NombreResponsable = "R", Parentesco = "P", DocumentoResponsable = "00112345678", PlacaVehiculo = "A1" }
+        });
+        await db.SaveChangesAsync();
         return resultado.Value!.EnvioId;
     }
 

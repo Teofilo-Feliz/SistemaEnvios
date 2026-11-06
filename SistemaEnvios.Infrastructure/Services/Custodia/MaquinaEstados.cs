@@ -40,7 +40,9 @@ public sealed class MaquinaEstados(SistemaEnviosDbContext db)
             UbicacionId = EsLlegada(codigoDestino) ? envio.UbicacionDestinoId : envio.UbicacionOrigenId,
             UsuarioId = usuarioId,
             Fecha = fecha,
-            Observaciones = observaciones,
+            // NVARCHAR(2000): el motivo del usuario (hasta 2000) más el prefijo del sistema no cabía
+            // y SQL Server respondía con un error. Se recorta, igual que en EventosCustodia.
+            Observaciones = observaciones is { Length: > 2000 } ? observaciones[..1997] + "..." : observaciones,
             FechaCreacion = fecha,
             UsuarioCreacionId = usuarioId
         });

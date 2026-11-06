@@ -18,6 +18,13 @@ export const choferService = {
   /** Lo dejó en la filial; la filial todavía tiene que verificar los equipos. */
   entregarEnFilial: (envioId, payload) =>
     api.post(`/chofer/envios/${envioId}/entrega-filial`, payload),
+  /** Los equipos de un envío que lleva, para indicar cuáles faltan o se dañaron. */
+  equiposDeEnvio: (envioId) => api.get(`/chofer/envios/${envioId}/equipos`),
+  /** Avisa de un problema en el camino; Transportación decide qué hacer. */
+  reportarIncidencia: (envioId, payload) =>
+    api.post(`/chofer/envios/${envioId}/incidencias`, payload),
+  /** Reconoce que tiene el envío que quien entregó declaró que se llevó sin confirmar. */
+  reconocerRetiro: (envioId) => api.post(`/chofer/envios/${envioId}/reconocer-retiro`),
 };
 
 /** La URL que va dentro del QR. El token es aleatorio: no revela el envío. */

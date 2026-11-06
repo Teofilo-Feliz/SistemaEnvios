@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import QRCode from "qrcode";
 import Swal from "sweetalert2";
-import { Printer, UserRoundCog } from "lucide-vue-next";
+import { Ban, FileWarning, Printer, RotateCcw, ShieldCheck, UserRoundCog } from "lucide-vue-next";
 import BaseCard from "@/components/common/BaseCard.vue";
 import { custodiaService } from "@/services/custodiaService";
 import { urlDeEntrega } from "@/services/choferService";
@@ -23,6 +23,8 @@ const props = defineProps({
   equipos: { type: Array, default: () => [] },
   /** El transporte del envío; con él se puede cambiar el chofer mientras se le espera. */
   transporte: { type: Object, default: null },
+  /** Vuelta (Tecnología → filial): quien entrega al chofer es Transportación, no la filial. */
+  haciaFilial: { type: Boolean, default: false },
 });
 const emit = defineEmits(["cambio"]);
 const auth = useAuthStore();
@@ -98,6 +100,115 @@ async function cambiarChofer() {
 const estado = ref(null);
 const qr = ref("");
 const pendiente = computed(() => estado.value?.resultado === "Pendiente");
+
+// Contingencias: el chofer no confirma desde su teléfono. Declara quien entregó, y solo si hay
+// constancia de que el chofer escaneó; en un cambio en ruta entregó Transportación, no la filial.
+// Confirmar en su nombre es solo de Transportación. El backend vuelve a comprobar todo esto.
+const puedeDeclarar = computed(
+  () =>
+    pendiente.value &&
+    Boolean(estado.value?.fechaPrimerEscaneo) &&
+    auth.can("transportes.gestionar") &&
+    // Declara quien entregó: la filial en la ida; Transportación en la vuelta o en un cambio en
+    // ruta. En la ida Transportación no entregó nada y el backend la rechaza.
+    ((auth.esFilial && !esCambioEnRuta.value) ||
+      (auth.perfilNombre === "Transportacion" && (props.haciaFilial || esCambioEnRuta.value))),
+);
+const puedeConfirmarManual = computed(
+  () => pendiente.value && auth.can("transportes.confirmar") && !auth.esFilial,
+);
+// El chofer escaneó y se fue sin confirmar ni rechazar, o un cambio en ruta ya no hace falta:
+// Transportación anula la entrega y el envío vuelve a quien lo tenía.
+const puedeAnular = computed(
+  () => pendiente.value && auth.can("transportes.gestionar") && !auth.esFilial,
+);
+const actuando = ref(false);
+
+async function pedirMotivo({ titulo, html, boton }) {
+  const { isConfirmed, value } = await Swal.fire({
+    title: titulo,
+    html,
+    input: "textarea",
+    inputPlaceholder: "Motivo (obligatorio)",
+    inputAttributes: { maxlength: "2000" },
+    showCancelButton: true,
+    confirmButtonText: boton,
+    cancelButtonText: "Cancelar",
+    confirmButtonColor: "#3d5f70",
+    inputValidator: (v) => (v?.trim() ? undefined : "Indica el motivo."),
+  });
+  return isConfirmed ? value.trim() : null;
+}
+
+async function declararRetiro() {
+  const motivo = await pedirMotivo({
+    titulo: "Declarar retiro sin confirmación",
+    html: `<p>Declaras que <strong>${escapeHtml(estado.value?.nombreChofer)}</strong> se llevó los equipos sin confirmar en su teléfono. Queda a tu nombre y él verá un aviso para reconocerlo.</p>`,
+    boton: "Declarar retiro",
+  });
+  if (!motivo) return;
+  await actuar(
+    () => custodiaService.declararRetiro(props.envioId, motivo),
+    "Retiro declarado. El chofer verá el aviso.",
+  );
+}
+
+async function confirmarManual() {
+  const motivo = await pedirMotivo({
+    titulo: "Confirmar en nombre del chofer",
+    html: `<p>Confirmas que <strong>${escapeHtml(estado.value?.nombreChofer)}</strong> tiene los equipos sin que él lo haga desde su teléfono. Indica por qué (sin batería, sin datos, sin usuario…).</p>`,
+    boton: "Confirmar",
+  });
+  if (!motivo) return;
+  await actuar(
+    () => custodiaService.confirmarManual(props.envioId, motivo),
+    "Confirmado en nombre del chofer.",
+  );
+}
+
+async function anular() {
+  const motivo = await pedirMotivo({
+    titulo: "Anular la entrega",
+    html: esCambioEnRuta.value
+      ? `<p>El cambio a <strong>${escapeHtml(estado.value?.nombreChofer)}</strong> se anula y el envío sigue con el chofer anterior.</p>`
+      : `<p><strong>${escapeHtml(estado.value?.nombreChofer)}</strong> no confirmó: el envío vuelve a quien lo entregó.</p>`,
+    boton: "Anular entrega",
+  });
+  if (!motivo) return;
+  const ok = await actuar(
+    () => custodiaService.anularEntrega(props.envioId, motivo),
+    "Entrega anulada.",
+  );
+  if (ok) emit("cambio");
+}
+
+// El QR venció sin escanearse y el envío volvió a quien lo entregó: se genera otro para el mismo
+// chofer (o se cambia el chofer en el transporte antes).
+async function entregarDeNuevo() {
+  const ok = await actuar(
+    () => custodiaService.entregarAChofer(props.envioId),
+    "Entregado de nuevo. Muéstrale el QR nuevo al chofer.",
+  );
+  if (ok) {
+    sondeo?.reanudar();
+    emit("cambio");
+  }
+}
+
+async function actuar(llamada, exito) {
+  actuando.value = true;
+  try {
+    await llamada();
+    ui.notify(exito, "success");
+    return true;
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible completar la acción.", "error");
+    return false;
+  } finally {
+    actuando.value = false;
+    await consultar();
+  }
+}
 
 let sondeo = null;
 
@@ -193,6 +304,10 @@ onMounted(consultar);
             revisando equipos
           </p>
           <p v-else class="panel-linea">⏳ Esperando al chofer…</p>
+          <p v-if="estado.fechaVencimiento" class="panel-nota">
+            Si nadie lo escanea, el QR vence el {{ diaYHora(estado.fechaVencimiento) }} y el envío
+            vuelve a quien lo entregó.
+          </p>
           <p class="panel-nota">No entregues los equipos hasta ver la confirmación aquí.</p>
           <div class="panel-acciones">
             <button type="button" class="btn btn-secondary" @click="imprimir">
@@ -207,6 +322,33 @@ onMounted(consultar);
             >
               <UserRoundCog :size="16" /> Cambiar chofer
             </button>
+            <button
+              v-if="puedeDeclarar"
+              type="button"
+              class="btn btn-secondary"
+              :disabled="actuando"
+              @click="declararRetiro"
+            >
+              <FileWarning :size="16" /> Declarar retiro sin confirmación
+            </button>
+            <button
+              v-if="puedeConfirmarManual"
+              type="button"
+              class="btn btn-secondary"
+              :disabled="actuando"
+              @click="confirmarManual"
+            >
+              <ShieldCheck :size="16" /> Confirmar en nombre del chofer
+            </button>
+            <button
+              v-if="puedeAnular"
+              type="button"
+              class="btn btn-ghost"
+              :disabled="actuando"
+              @click="anular"
+            >
+              <Ban :size="16" /> Anular entrega
+            </button>
           </div>
           <!-- Solo en desarrollo: en local el QR apunta a localhost y un teléfono no puede
                abrirlo. Abrir este enlace en la sesión del chofer equivale a escanearlo. -->
@@ -218,12 +360,25 @@ onMounted(consultar);
         </div>
       </div>
     </template>
-    <p v-else-if="estado.resultado === 'Confirmada'" class="panel-linea panel-ok">
-      ✅ {{ estado.nombreChofer }} confirmó {{ estado.equiposTotales }}/{{
-        estado.equiposTotales
-      }}
-      equipos a las {{ hora(estado.fechaConfirmacion) }}. Los equipos están a su cargo.
-    </p>
+    <div v-else-if="estado.resultado === 'Confirmada'">
+      <p v-if="estado.tipoConfirmacion === 'Declarada'" class="panel-linea panel-ok">
+        ✅ Retiro declarado a las {{ hora(estado.fechaConfirmacion) }}: {{ estado.nombreChofer }}
+        se llevó los equipos sin confirmar en su teléfono. Los equipos están a su cargo.
+      </p>
+      <p v-else-if="estado.tipoConfirmacion === 'Manual'" class="panel-linea panel-ok">
+        ✅ Transportación confirmó en nombre de {{ estado.nombreChofer }} a las
+        {{ hora(estado.fechaConfirmacion) }}. Los equipos están a su cargo.
+      </p>
+      <p v-else class="panel-linea panel-ok">
+        ✅ {{ estado.nombreChofer }} confirmó {{ estado.equiposTotales }}/{{
+          estado.equiposTotales
+        }}
+        equipos a las {{ hora(estado.fechaConfirmacion) }}. Los equipos están a su cargo.
+      </p>
+      <p v-if="estado.tipoConfirmacion && estado.tipoConfirmacion !== 'Chofer'" class="panel-nota">
+        Motivo: <em>{{ estado.motivo }}</em>
+      </p>
+    </div>
     <div v-else-if="estado.resultado === 'Rechazada'" class="panel-devuelto">
       <strong>Devuelto por el chofer</strong>
       <p>
@@ -238,9 +393,27 @@ onMounted(consultar);
         Corrige lo necesario y vuelve a entregar con «Entregar a chofer».
       </p>
     </div>
-    <p v-else-if="estado.resultado === 'Vencida'" class="panel-linea panel-error">
-      ✖ El QR venció sin que el chofer lo escaneara. Entregue de nuevo para generar otro.
-    </p>
+    <div v-else-if="estado.resultado === 'Vencida'" class="panel-devuelto">
+      <strong>QR vencido</strong>
+      <p>{{ estado.nombreChofer }} no escaneó el QR; venció el {{ diaYHora(estado.fechaFin) }}.</p>
+      <p v-if="esCambioEnRuta" class="panel-nota">
+        El envío sigue con el chofer anterior. Transportación decide: cambiar a otro chofer o que
+        siga el mismo.
+      </p>
+      <template v-else>
+        <p class="panel-nota">El envío volvió a quien lo entregó.</p>
+        <button
+          v-if="auth.can('transportes.gestionar')"
+          type="button"
+          class="btn btn-secondary"
+          style="margin-top: 8px"
+          :disabled="actuando"
+          @click="entregarDeNuevo"
+        >
+          <RotateCcw :size="16" /> Entregar de nuevo
+        </button>
+      </template>
+    </div>
   </BaseCard>
 </template>
 

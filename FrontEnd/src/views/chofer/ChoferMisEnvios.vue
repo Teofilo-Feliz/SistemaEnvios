@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
-import { History, PackageCheck, QrCode, RefreshCw } from "lucide-vue-next";
+import { AlertTriangle, History, PackageCheck, QrCode, RefreshCw } from "lucide-vue-next";
 import { choferService } from "@/services/choferService";
 import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
@@ -16,6 +16,25 @@ const cargando = ref(true);
 const error = ref("");
 const datos = ref(null);
 const escaneando = ref(false);
+
+// Quien entregó declaró que el chofer se llevó estos envíos sin confirmar: debe reconocerlos.
+const porReconocer = computed(() => {
+  const ids = new Set(datos.value?.custodiaDeclaradaPorReconocer ?? []);
+  return (datos.value?.grupos ?? []).flatMap((g) => g.envios).filter((x) => ids.has(x.envioId));
+});
+const reconociendo = ref(0);
+async function reconocer(envio) {
+  reconociendo.value = envio.envioId;
+  try {
+    await choferService.reconocerRetiro(envio.envioId);
+    ui.notify(`Listo: quedó constancia de que tienes ${envio.numeroEnvio}.`, "success");
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible registrar tu confirmación.", "error");
+  } finally {
+    reconociendo.value = 0;
+    await cargar();
+  }
+}
 
 // Las que el chofer ya abrió y no confirmó: es justo el caso que el sistema vigila.
 const escaneadasSinConfirmar = computed(
@@ -110,7 +129,10 @@ useRefrescoAlVolver(cargar);
 <template>
   <section>
     <div v-if="cargando" class="chofer-vacio">Cargando tus envíos…</div>
-    <p v-else-if="error" class="chofer-aviso">{{ error }}</p>
+    <template v-else-if="error && !datos">
+      <p class="chofer-aviso">{{ error }}</p>
+      <button type="button" class="chofer-boton secundario" @click="cargar">Reintentar</button>
+    </template>
 
     <template v-else-if="datos && !datos.vinculado">
       <div class="chofer-card">
@@ -123,10 +145,30 @@ useRefrescoAlVolver(cargar);
     </template>
 
     <template v-else-if="datos">
+      <!-- Con mala señal la recarga puede fallar: se avisa sin borrar lo último que se vio. -->
+      <p v-if="error" class="chofer-aviso">
+        {{ error }}
+        <button type="button" class="chofer-boton secundario" @click="cargar">Reintentar</button>
+      </p>
       <p v-if="escaneadasSinConfirmar" class="chofer-aviso">
         Tienes {{ escaneadasSinConfirmar }} entrega(s) escaneada(s) sin confirmar. Confírmalas o
         recházalas.
       </p>
+
+      <div v-for="envio in porReconocer" :key="`r-${envio.envioId}`" class="chofer-aviso">
+        <p style="margin: 0 0 8px">
+          Quien te entregó declaró que retiraste <strong>{{ envio.numeroEnvio }}</strong> sin
+          confirmar. Confirma que lo tienes; si te falta algo, avisa a Transportación.
+        </p>
+        <button
+          type="button"
+          class="chofer-boton"
+          :disabled="reconociendo === envio.envioId"
+          @click="reconocer(envio)"
+        >
+          <PackageCheck :size="20" /> Lo tengo
+        </button>
+      </div>
 
       <button type="button" class="chofer-boton" @click="escaneando = true">
         <QrCode :size="22" /> Escanear QR
@@ -182,6 +224,20 @@ useRefrescoAlVolver(cargar);
             <small v-if="envio.estadoCodigo === 'PENDIENTE_RECEPCION_FILIAL'">
               Entregado. Sigues respondiendo hasta que la filial verifique los equipos.
             </small>
+            <small v-if="envio.estadoCodigo === 'INCIDENCIA_TRANSPORTACION'" class="espera">
+              Reportaste un problema. Espera las instrucciones de Transportación.
+            </small>
+            <router-link
+              v-if="envio.estadoCodigo === 'EN_TRANSITO'"
+              class="reportar"
+              :to="{
+                path: `/chofer/envios/${envio.envioId}/problema`,
+                query: { numero: envio.numeroEnvio },
+              }"
+              @click.stop
+            >
+              <AlertTriangle :size="14" /> Reportar problema
+            </router-link>
           </div>
           <!-- En las filiales se entrega envío por envío: cada una recibe solo lo suyo. -->
           <button
@@ -208,7 +264,27 @@ useRefrescoAlVolver(cargar);
         </button>
       </div>
 
-      <p v-if="!datos.porConfirmar.length && !datos.grupos.length" class="chofer-vacio">
+      <!-- Transportación se los pasó a otro chofer: responde éste hasta que el nuevo confirme. -->
+      <div v-if="datos.esperandoOtroChofer?.length" class="chofer-card" style="margin-top: 12px">
+        <h2>Esperando al chofer nuevo ({{ datos.esperandoOtroChofer.length }})</h2>
+        <div v-for="item in datos.esperandoOtroChofer" :key="item.envioId" class="chofer-fila">
+          <div class="detalle">
+            <strong>{{ item.numeroEnvio }}</strong>
+            <small>Va a {{ item.destino }}</small>
+            <small class="espera"
+              >Esperando a {{ item.choferNuevo }}. Sigues respondiendo hasta que él confirme que
+              recibió los equipos.</small
+            >
+          </div>
+        </div>
+      </div>
+
+      <p
+        v-if="
+          !datos.porConfirmar.length && !datos.grupos.length && !datos.esperandoOtroChofer?.length
+        "
+        class="chofer-vacio"
+      >
         No tienes envíos a tu cargo.
       </p>
 
@@ -246,5 +322,18 @@ useRefrescoAlVolver(cargar);
   width: 24px;
   height: 24px;
   flex: none;
+}
+.reportar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: #b4232a;
+  font-size: 14px;
+  font-weight: 600;
+}
+.espera {
+  color: #9a5b00;
+  font-weight: 600;
 }
 </style>

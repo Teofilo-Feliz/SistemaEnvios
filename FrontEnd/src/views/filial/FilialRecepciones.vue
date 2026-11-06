@@ -37,15 +37,17 @@ const esHaciaFilial = (x) =>
 // Por recibir: lo que el chofer marcó como entregado aquí y, por si no lo marcó, lo que sigue en
 // tránsito hacia esta filial. Tener los equipos delante es lo que cuenta.
 const POR_RECIBIR = ["EN_TRANSITO", "PENDIENTE_RECEPCION_FILIAL"];
+// Lo que viene hacia la filial pero todavía no se puede recibir: está con un chofer que aún no
+// confirma, o hubo una incidencia en el camino (avería, cambio de chofer). Antes desaparecía de
+// la lista justo cuando más interesaba saber de él. Solo consulta.
+const EN_CAMINO = ["ENTREGADO_CHOFER", "RECIBIDO_CHOFER", "INCIDENCIA_TRANSPORTACION"];
+const ETIQUETA_EN_CAMINO = { INCIDENCIA_TRANSPORTACION: "En camino (con incidencia)" };
+const VISIBLES = [...EN_CAMINO, ...POR_RECIBIR, "RECIBIDO_FILIAL"];
 
 const pending = computed(() => {
   const porId = Object.fromEntries(states.value.map((x) => [x.estadoEnvioId, x]));
   return shipments.value
-    .filter(
-      (x) =>
-        [...POR_RECIBIR, "RECIBIDO_FILIAL"].includes(porId[x.estadoEnvioId]?.codigo) &&
-        esHaciaFilial(x),
-    )
+    .filter((x) => VISIBLES.includes(porId[x.estadoEnvioId]?.codigo) && esHaciaFilial(x))
     .map((x) => {
       const codigo = porId[x.estadoEnvioId]?.codigo;
       return {
@@ -54,7 +56,7 @@ const pending = computed(() => {
         numeroEnvio: x.numeroEnvio,
         descripcion: x.observaciones || "Sin descripción",
         estadoEnvioCodigo: codigo,
-        estadoEnvioNombre: porId[x.estadoEnvioId]?.nombre || codigo,
+        estadoEnvioNombre: ETIQUETA_EN_CAMINO[codigo] || porId[x.estadoEnvioId]?.nombre || codigo,
         // El botón depende del estado de ESTA fila. Antes era `true` para todas, así que un envío
         // ya recibido —estado final— seguía ofreciendo "completar la recepción": llevaba a la
         // pantalla de recepción y allí el backend respondía "La recepción ya fue completada".
@@ -78,7 +80,10 @@ async function load() {
       envioService.paged({
         page: page.value,
         pageSize,
-        estadoCodigos: [...POR_RECIBIR, "RECIBIDO_FILIAL"],
+        estadoCodigos: VISIBLES,
+        // Filtrado en el servidor: hacerlo después de paginar dejaba páginas cortas y un total
+        // que contaba también lo que la filial manda a Tecnología (EN_TRANSITO de ida).
+        direccion: 2,
       }),
       catalogoService.allStates(),
     ]);

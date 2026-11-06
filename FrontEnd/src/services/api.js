@@ -38,7 +38,17 @@ api.interceptors.response.use(
       401: "Tu sesión ha expirado. Inicia sesión nuevamente.",
       403: "No tienes permisos para realizar esta acción.",
       500: "Ocurrió un error interno en el servidor.",
+      502: "El sistema gestor de tickets no responde. Por favor, comuníquese con Tecnología.",
+      503: "El servidor no está disponible en este momento. Intente de nuevo en unos minutos.",
+      504: "El servidor tardó demasiado en responder. Intente de nuevo en unos minutos.",
     };
+    // Sin respuesta no hay mensaje del backend que mostrar. Antes caía en la frase genérica y
+    // nadie sabía si era su internet, el servidor o la mesa de ayuda; ahora se distingue.
+    const sinRespuesta = !error.response
+      ? error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
+        ? "La operación tardó demasiado y se canceló. Intente de nuevo; si el problema continúa, comuníquese con Tecnología."
+        : "No se pudo conectar con el servidor. Revise su conexión a internet e intente de nuevo."
+      : null;
     // El mensaje del backend manda. ToProblem() escribe en "detail" un texto pensado para quien
     // lo lee ("Este tablero es de las filiales; su usuario no pertenece a una"), y hasta el 500
     // de ApiExceptionHandler trae la referencia del trace para soporte.
@@ -54,7 +64,10 @@ api.interceptors.response.use(
     const delBackend =
       status === 401 ? null : error.response?.data?.detail || error.response?.data?.message;
     error.userMessage =
-      delBackend || respaldoPorEstado[status] || "No fue posible completar la operación.";
+      delBackend ||
+      respaldoPorEstado[status] ||
+      sinRespuesta ||
+      "No fue posible completar la operación.";
     // Un 401 puede ser solo un token recién vencido. Se renueva y se reintenta una vez;
     // antes la petición se perdía y el usuario veía un error en una acción que iba a funcionar.
     if (status === 401 && error.config && !error.config._reintentado) {

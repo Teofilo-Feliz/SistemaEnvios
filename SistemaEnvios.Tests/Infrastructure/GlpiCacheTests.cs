@@ -62,8 +62,7 @@ public sealed class GlpiCacheTests
             BaseUrl = "http://glpi-de-prueba/apirest.php/",
             AppToken = "token-de-prueba",
             Username = "usuario",
-            Password = "clave",
-            TimeoutSeconds = 5
+            Password = "clave"
         });
 
         var servicios = new ServiceCollection();
@@ -78,7 +77,8 @@ public sealed class GlpiCacheTests
             fabrica.CreateClient(GlpiSessionProvider.HttpClientName),
             sesion,
             new MemoryCache(new MemoryCacheOptions()),
-            NullLogger<GlpiClient>.Instance);
+            NullLogger<GlpiClient>.Instance,
+            new TiemposGlpiFijos(TiemposGlpi.PorOmision));
     }
 
     /// <summary>GLPI de mentira que cuenta cuántas peticiones recibe.</summary>

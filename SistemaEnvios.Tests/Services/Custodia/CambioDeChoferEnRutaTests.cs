@@ -23,7 +23,7 @@ namespace SistemaEnvios.Tests.Services.Custodia;
 public sealed class CambioDeChoferEnRutaTests
 {
     private static readonly Guid UsuarioTransportacion = Guid.Parse("7a7a7a7a-0000-4000-8000-000000000009");
-    private static readonly DatosDispositivo Flota = new("10.1.2.3", "Android", 18.4861m, -69.9312m);
+    internal static readonly DatosDispositivo Flota = new("10.1.2.3", "Android", 18.4861m, -69.9312m);
 
     [Fact]
     public async Task Cambiar_EnTransito_QuedaPendienteParaElNuevoYReemplazaAlAnterior()
@@ -398,7 +398,7 @@ public sealed class CambioDeChoferEnRutaTests
     }
 
     /// <summary>Envío confirmado por Ramón (el chofer A), en el estado indicado.</summary>
-    private static async Task<Envio> EnCaminoAsync(EscenarioCustodia e, string estado = EstadoEnvioCodigos.EnTransito)
+    internal static async Task<Envio> EnCaminoAsync(EscenarioCustodia e, string estado = EstadoEnvioCodigos.EnTransito)
     {
         var envio = await e.EnvioAsync(estado);
         var a = await AlcancePerfilChoferTests.AsignarAsync(e, envio, e.Chofer, activa: true);
@@ -408,7 +408,7 @@ public sealed class CambioDeChoferEnRutaTests
         return envio;
     }
 
-    private static CambiarChoferEnRutaRequest Pedido(ChoferInterno nuevo) => new()
+    internal static CambiarChoferEnRutaRequest Pedido(ChoferInterno nuevo) => new()
     {
         ChoferInternoId = nuevo.ChoferInternoId,
         Tipo = TiposIncidencia.Averia,
@@ -422,19 +422,19 @@ public sealed class CambioDeChoferEnRutaTests
             new ConfirmarEntregaRequest { EnvioEquipoIds = ids }, Flota);
     }
 
-    private static IUserContext Transportacion() =>
+    internal static IUserContext Transportacion() =>
         FakeUserContext.ConRoles(UsuarioTransportacion, "Encargado Transportación", 30, "Encargado Transportación");
 
-    private static IUserContext ChoferRamon() =>
+    internal static IUserContext ChoferRamon() =>
         new FakeUserContextConNombre(EscenarioCustodia.UsuarioChofer, "Ramón Castillo", ["Chofer"]);
 
-    private static IUserContext ChoferJose() =>
+    internal static IUserContext ChoferJose() =>
         new FakeUserContextConNombre(EscenarioCustodia.UsuarioOtroChofer, "José Encarnación", ["Chofer"]);
 
-    private static EntregaChoferService Entregas(SistemaEnviosDbContext db, IUserContext usuario) =>
+    internal static EntregaChoferService Entregas(SistemaEnviosDbContext db, IUserContext usuario) =>
         EntregaChoferServiceTests.Servicio(db, usuario);
 
-    private static ChoferService Choferes(SistemaEnviosDbContext db, IUserContext usuario) =>
+    internal static ChoferService Choferes(SistemaEnviosDbContext db, IUserContext usuario) =>
         new(db, new UnitOfWork(db), usuario, new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System,
             new ConfirmarEntregaRequestValidator(), new RechazarEntregaRequestValidator());
 }

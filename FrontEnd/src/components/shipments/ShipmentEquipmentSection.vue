@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from "vue";
 import { Plus, Search } from "lucide-vue-next";
 import ShipmentEquipmentTable from "./ShipmentEquipmentTable.vue";
 import { equipoService } from "@/services/equipoService";
-import { glpiService } from "@/services/glpiService";
+import { AVISO_GLPI_CAIDO, glpiNoResponde, glpiService } from "@/services/glpiService";
 import { filtrarCodigoActivo } from "@/utils/documento";
 
 const props = defineProps({
@@ -183,8 +183,8 @@ async function buscarEquipo() {
   } catch (error) {
     // GLPI caído no bloquea: el servidor aplica la misma política al guardar, y frenar aquí
     // dejaría a todas las filiales sin poder crear envíos.
-    if (error.response?.status === 502) {
-      avisoTicket.value = "La mesa de ayuda no responde. Escriba los datos del equipo.";
+    if (glpiNoResponde(error)) {
+      avisoTicket.value = AVISO_GLPI_CAIDO;
       camposVisibles.value = true;
       return;
     }
@@ -263,7 +263,7 @@ async function validateAndAdd() {
       ticketValidado.value = ticket;
     } catch (error) {
       // GLPI caído no bloquea: el servidor aplica la misma política al guardar.
-      if (error.response?.status !== 502) {
+      if (!glpiNoResponde(error)) {
         errors.ticket = error.userMessage || "No se pudo validar el número de ticket.";
         return;
       }

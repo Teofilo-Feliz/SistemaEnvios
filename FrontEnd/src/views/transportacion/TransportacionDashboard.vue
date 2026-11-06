@@ -4,6 +4,7 @@ import { PackageCheck, Send, Truck, UserRound, Warehouse, RefreshCw } from "luci
 import { useRouter } from "vue-router";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
+import AlertasCustodia from "@/components/custodia/AlertasCustodia.vue";
 import { envioService } from "@/services/envioService";
 import { dashboardService } from "@/services/dashboardService";
 import { filas } from "@/services/paginacion";
@@ -32,10 +33,11 @@ function contar(codigo, direccion) {
 // estado ya no está en su alcance, así que la tarjeta marcaba cero siempre.
 const flujoDesdeFilial = computed(() => [
   {
-    code: "ENTREGADO_TRANSPORTACION",
-    title: "Entregados por la filial",
+    // Lo que la filial entregó al chofer y él todavía no confirma ("Recepción del chofer").
+    code: "ENTREGADO_CHOFER",
+    title: "Entregados al chofer, sin confirmar",
     icon: PackageCheck,
-    value: contar("ENTREGADO_TRANSPORTACION"),
+    value: contar("ENTREGADO_CHOFER", HACIA_TECNOLOGIA),
   },
   {
     code: "EN_TRANSITO",
@@ -79,10 +81,7 @@ const recientes = computed(() =>
 // Envíos detenidos esperando una acción de Transportación. Sin fechas en el listado no se
 // puede medir demora real, así que se nombra por lo que es: pendientes, no "críticos".
 const pendientes = computed(() =>
-  ["ENTREGADO_TRANSPORTACION", "EN_TRANSPORTACION"].reduce(
-    (total, codigo) => total + contar(codigo),
-    0,
-  ),
+  ["ENTREGADO_CHOFER", "EN_TRANSPORTACION"].reduce((total, codigo) => total + contar(codigo), 0),
 );
 
 const porTipoTransporte = computed(() =>
@@ -90,7 +89,7 @@ const porTipoTransporte = computed(() =>
 );
 
 const ETAPAS_TRANSPORTACION = [
-  "ENTREGADO_TRANSPORTACION",
+  "ENTREGADO_CHOFER",
   "EN_TRANSITO",
   "RECIBIDO_TRANSPORTACION",
   "INCIDENCIA_TRANSPORTACION",
@@ -136,6 +135,8 @@ useRefrescoAlVolver(load);
         <RefreshCw :size="15" /> Sincronizar datos
       </button>
     </PageHeader>
+
+    <AlertasCustodia />
 
     <BaseCard title="Filial → Tecnología" :padded="false">
       <div class="transport-stage-grid">

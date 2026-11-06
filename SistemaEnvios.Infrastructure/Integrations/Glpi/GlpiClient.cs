@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Integraciones;
 using SistemaEnvios.Application.Interfaces.Services.Integraciones;
@@ -13,8 +15,21 @@ public sealed class GlpiClient(
     HttpClient http,
     GlpiSessionProvider sesion,
     IMemoryCache cache,
-    ILogger<GlpiClient> logger) : IGlpiClient
+    ILogger<GlpiClient> logger,
+    ITiemposGlpi tiempos) : IGlpiClient
 {
+    /// <summary>
+    /// Tope total de una consulta, sesión incluida (Configuración → GLPI, SEG_ESPERA_GLPI). Lo que
+    /// pase de ahí se da por "GLPI no respondió a tiempo", antes de que el navegador abandone.
+    /// </summary>
+    private async Task<CancellationTokenSource> PresupuestoAsync(CancellationToken ct)
+    {
+        var vigentes = await tiempos.ObtenerAsync(ct).ConfigureAwait(false);
+        var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limite.CancelAfter(vigentes.Espera);
+        return limite;
+    }
+
     private const int LargoMaximoItemType = 50;
 
     /// <summary>
@@ -41,15 +56,16 @@ public sealed class GlpiClient(
         if (cache.TryGetValue(clave, out TicketGlpi? cacheado) && cacheado is not null)
             return Result<TicketGlpi>.Success(cacheado);
 
+        using var limite = await PresupuestoAsync(ct).ConfigureAwait(false);
         try
         {
             // El estado solo lo trae el ticket y los activos solo Item_Ticket, así que hacen
             // falta las dos. Van a la vez porque en serie el usuario esperaría una detrás de otra
             // cada vez que teclea un número.
-            var ticket = LeerAsync($"Ticket/{ticketId}", reintentarSesion: true, ct);
+            var ticket = LeerAsync($"Ticket/{ticketId}", reintentarSesion: true, limite.Token);
             // Sin expand_dropdowns a propósito: con él, items_id deja de ser el id y pasa a ser el
             // hostname del equipo, y la segunda llamada se queda sin a dónde ir.
-            var items = LeerAsync($"Ticket/{ticketId}/Item_Ticket", reintentarSesion: true, ct);
+            var items = LeerAsync($"Ticket/{ticketId}/Item_Ticket", reintentarSesion: true, limite.Token);
             await Task.WhenAll(ticket, items).ConfigureAwait(false);
 
             var (codigoTicket, cuerpoTicket) = await ticket.ConfigureAwait(false);
@@ -78,25 +94,31 @@ public sealed class GlpiClient(
         {
             throw;
         }
-        catch (OperationCanceledException ex)
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
         {
             logger.LogWarning(ex, "Timeout consultando los equipos del ticket {Ticket} en GLPI.", ticketId);
-            return FalloTicket("La mesa de ayuda no respondió a tiempo.");
+            return FalloTicket(MensajesGlpi.NoResponde);
+        }
+        catch (BrokenCircuitException)
+        {
+            // GLPI falló varias veces seguidas: no se le vuelve a preguntar por un rato.
+            logger.LogInformation("GLPI marcado como caído; el ticket {Ticket} no se consultó.", ticketId);
+            return FalloTicket(MensajesGlpi.NoResponde);
         }
         catch (GlpiIntegrationException ex)
         {
             logger.LogError(ex, "Falla de integración consultando los equipos del ticket {Ticket}.", ticketId);
-            return FalloTicket(ex.Message);
+            return FalloTicket(MensajesGlpi.NoResponde);
         }
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "No se pudo contactar a GLPI para el ticket {Ticket}.", ticketId);
-            return FalloTicket("No se pudo contactar a la mesa de ayuda.");
+            return FalloTicket(MensajesGlpi.NoResponde);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error inesperado consultando los equipos del ticket {Ticket}.", ticketId);
-            return FalloTicket("La mesa de ayuda no está disponible.");
+            return FalloTicket(MensajesGlpi.NoResponde);
         }
     }
 
@@ -193,10 +215,11 @@ public sealed class GlpiClient(
         if (cache.TryGetValue(clave, out EquipoGlpi? cacheado))
             return Result<EquipoGlpi?>.Success(cacheado);
 
+        using var limite = await PresupuestoAsync(ct).ConfigureAwait(false);
         try
         {
             var (estado, cuerpo) = await LeerAsync(
-                $"{itemType}/{id}?expand_dropdowns=true", reintentarSesion: true, ct).ConfigureAwait(false);
+                $"{itemType}/{id}?expand_dropdowns=true", reintentarSesion: true, limite.Token).ConfigureAwait(false);
 
             return estado switch
             {
@@ -213,7 +236,7 @@ public sealed class GlpiClient(
         catch (Exception ex)
         {
             logger.LogError(ex, "No se pudo leer {ItemType}/{Id} de GLPI.", itemType, id);
-            return Result<EquipoGlpi?>.Failure("La mesa de ayuda no está disponible.", ErrorType.ExternalService);
+            return Result<EquipoGlpi?>.Failure(MensajesGlpi.NoResponde, ErrorType.ExternalService);
         }
     }
 

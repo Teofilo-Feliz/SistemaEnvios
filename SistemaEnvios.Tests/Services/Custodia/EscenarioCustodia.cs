@@ -52,7 +52,16 @@ internal sealed class EscenarioCustodia
         (EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.PendienteRecepcionFilial),
         (EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilial),
         (EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilialConIncidencia),
+        // Deshacer un "entregué en la filial" marcado por error.
+        (EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.EnTransito),
     ];
+
+    /// <summary>El catálogo de tipos de incidencia con los seis de sistema, igual que el script de la base.</summary>
+    public static void SembrarTiposIncidencia(SistemaEnviosDbContext db) =>
+        db.TiposIncidencia.AddRange(TiposIncidencia.DeSistema.Select(x => new TipoIncidencia
+        {
+            Codigo = x.Codigo, Nombre = x.Nombre, Ambito = x.Ambito, Activo = true, Sistema = true
+        }));
 
     public static SistemaEnviosDbContext CrearContexto() => new(
         new DbContextOptionsBuilder<SistemaEnviosDbContext>()
@@ -85,6 +94,7 @@ internal sealed class EscenarioCustodia
         var tipoEquipo = new TipoEquipo { Nombre = "Laptop", Activo = true };
         db.AddRange(estados.Values);
         db.AddRange(filial, tecnologia, interno, privado, chofer, otro, tipoEquipo);
+        SembrarTiposIncidencia(db);
         await db.SaveChangesAsync();
 
         db.TransicionesEstadoEnvio.AddRange(Transiciones.Select(x => new TransicionEstadoEnvio

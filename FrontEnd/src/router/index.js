@@ -112,6 +112,20 @@ const routes = [
         meta: { permission: "envios.consultar" },
       },
       {
+        // Qué pasó con la custodia: escaneos, confirmaciones, alertas. El chofer no entra (modulos.js).
+        path: "custodia/monitor",
+        name: "custodia-monitor",
+        component: () => import("@/views/custodia/MonitorCustodia.vue"),
+        meta: { permission: "envios.consultar", title: "Monitor de custodia" },
+      },
+      {
+        // Lo que va en camino: problemas que reportan los choferes y cambios de chofer.
+        path: "transportacion/en-ruta",
+        name: "transportacion-en-ruta",
+        component: () => import("@/views/transportacion/TransportacionEnRuta.vue"),
+        meta: { permission: "transportes.gestionar" },
+      },
+      {
         path: "transportacion/operaciones",
         name: "transportacion-operations",
         component: () => import("@/views/transportacion/TransportacionView.vue"),
@@ -141,11 +155,14 @@ const routes = [
         meta: { permission: "equipos.gestionar" },
       },
       {
-        path: "tecnologia/notificaciones",
-        name: "tecnologia-notifications",
+        // Una sola bandeja para todos los perfiles: el servidor decide qué avisos le tocan a
+        // cada uno. La ruta vieja de Tecnología redirige aquí para no romper enlaces guardados.
+        path: "notificaciones",
+        name: "notificaciones",
         component: () => import("@/views/tecnologia/TecnologiaNotificaciones.vue"),
         meta: { permission: "envios.consultar" },
       },
+      { path: "tecnologia/notificaciones", redirect: "/notificaciones" },
       // Una sola pantalla de recepción para las dos direcciones del flujo: el backend ya
       // distingue por dirección qué estados admiten recibir y verificar.
       {
@@ -224,6 +241,12 @@ const routes = [
         meta: { permission: "catalogos.administrar", title: "Filiales" },
       },
       {
+        // Los tiempos de alertas pasaron al módulo de Configuración. Se conserva la ruta vieja
+        // para no romper enlaces guardados.
+        path: "catalogos/parametros",
+        redirect: { name: "administracion-configuracion", query: { seccion: "alertas" } },
+      },
+      {
         // Filiales es el único catálogo con pantalla; el resto de secciones que existían
         // llevaban al "módulo en construcción". Cualquier otra URL bajo /catalogos aterriza
         // aquí en vez de mostrar una pantalla vacía.
@@ -231,10 +254,16 @@ const routes = [
         redirect: { name: "catalogos-filiales" },
       },
       {
+        // Solo el perfil Global llega aquí: ningún otro perfil tiene /administracion entre sus
+        // rutas (config/modulos.js), y el backend lo vuelve a exigir en cada cambio.
+        path: "administracion/configuracion",
+        name: "administracion-configuracion",
+        component: () => import("@/views/administracion/ConfiguracionView.vue"),
+        meta: { permission: "envios.consultar", title: "Configuración" },
+      },
+      {
         path: "administracion/:section?",
-        name: "administracion",
-        component: PlaceholderView,
-        meta: { permission: "catalogos.administrar", title: "Administración" },
+        redirect: { name: "administracion-configuracion" },
       },
       {
         path: "perfil",
@@ -270,6 +299,12 @@ const routes = [
         meta: { permission: "transportes.chofer" },
       },
       {
+        path: "envios/:id(\\d+)/problema",
+        name: "chofer-problema",
+        component: () => import("@/views/chofer/ChoferReportarProblema.vue"),
+        meta: { permission: "transportes.chofer" },
+      },
+      {
         path: "entrega/:token",
         name: "chofer-entrega",
         component: () => import("@/views/chofer/ChoferEntrega.vue"),
@@ -284,27 +319,17 @@ const routes = [
     component: { template: '<div class="page-loading">Entrando…</div>' },
   },
 ];
-// Dos bandejas en vez de una: mezclar "el chofer recibió el equipo" con "el envío llegó" se
-// prestaba a confusión, porque son momentos distintos del mismo traslado. Comparten componente
-// porque el trabajo es idéntico; lo que cambia es qué se confirma.
+// "Recepción del chofer": lo entregado a un chofer que aún no confirma; Transportación puede
+// confirmar en su nombre. La bandeja de llegadas se retiró en la Fase 7: el chofer da el envío
+// por entregado en la sede desde su teléfono.
 routes
   .find((route) => route.component === AppLayout)
-  ?.children.push(
-    {
-      path: "transportacion/recepcion-chofer",
-      name: "transportacion-custodia",
-      component: () => import("@/views/transportacion/TransportacionBandeja.vue"),
-      props: { modo: "custodia" },
-      meta: { permission: "transportes.confirmar" },
-    },
-    {
-      path: "transportacion/llegadas",
-      name: "transportacion-llegadas",
-      component: () => import("@/views/transportacion/TransportacionBandeja.vue"),
-      props: { modo: "llegada" },
-      meta: { permission: "transportes.confirmar" },
-    },
-  );
+  ?.children.push({
+    path: "transportacion/recepcion-chofer",
+    name: "transportacion-custodia",
+    component: () => import("@/views/transportacion/TransportacionBandeja.vue"),
+    meta: { permission: "transportes.confirmar" },
+  });
 const router = createRouter({
   history: createWebHistory(),
   routes,

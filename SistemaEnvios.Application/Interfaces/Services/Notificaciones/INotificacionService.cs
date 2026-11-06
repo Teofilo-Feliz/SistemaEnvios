@@ -5,4 +5,7 @@ namespace SistemaEnvios.Application.Interfaces.Services;
 public interface INotificacionService
 {
     Task<Result<PaginaResponse<NotificacionResponse>>> ListarAsync(ConsultarNotificacionesRequest request,CancellationToken ct=default);
+
+    /// <summary>La campana del usuario: qué avisos le tocan lo decide su perfil, no el navegador.</summary>
+    Task<Result<PaginaResponse<NotificacionResponse>>> ListarMiasAsync(ConsultarMisNotificacionesRequest request, CancellationToken ct = default);
 }

@@ -10,4 +10,9 @@ public sealed class NotificacionesController(INotificacionService service):Contr
 {
     [HttpGet][Authorize(Policy=PermissionNames.EnviosConsultar)] public async Task<IActionResult> Listar([FromQuery]
     ConsultarNotificacionesRequest request,CancellationToken ct=default)=>(await service.ListarAsync(request,ct)).ToActionResult(this);
+
+    /// <summary>La campana: los avisos que le tocan al perfil del usuario.</summary>
+    [HttpGet("mias")][Authorize(Policy=PermissionNames.EnviosConsultar)]
+    public async Task<IActionResult> Mias([FromQuery] ConsultarMisNotificacionesRequest request, CancellationToken ct = default) =>
+        (await service.ListarMiasAsync(request, ct)).ToActionResult(this);
 }

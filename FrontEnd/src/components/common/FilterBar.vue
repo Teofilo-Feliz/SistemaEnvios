@@ -3,7 +3,7 @@ import { RotateCcw, Search, SlidersHorizontal } from "lucide-vue-next";
 defineProps({ modelValue: Object, locations: { type: Array, default: () => [] } });
 defineEmits(["update:modelValue", "apply", "clear"]);
 const statuses = [
-  { value: "ENTREGADO_TRANSPORTACION", label: "Entregado a Transportación" },
+  { value: "ENTREGADO_CHOFER", label: "Entregado al chofer" },
   { value: "EN_TRANSITO", label: "En tránsito" },
   { value: "ESPERA_TECNOLOGIA", label: "Pendiente tecnología" },
   { value: "INCIDENCIA_TRANSPORTACION", label: "Con incidencia" },

@@ -65,6 +65,70 @@ public sealed class EntregasAChofer(SistemaEnviosDbContext db)
     }
 
     /// <summary>
+    /// El chofer pasa a tener el envío: ENTREGADO_CHOFER → RECIBIDO_CHOFER → EN_TRANSITO, la
+    /// asignación queda confirmada y el transporte también. La usan la confirmación del chofer, la
+    /// manual y el retiro declarado, que solo difieren en quién da fe. No guarda ni registra el
+    /// evento: eso lo hace quien llama, con su tipo.
+    /// </summary>
+    /// <remarks>Requiere <c>a.Envio.EstadoEnvio</c> y <c>a.ChoferInterno</c> cargados.</remarks>
+    public static async Task<SistemaEnvios.Application.Common.Result> AplicarConfirmacionAsync(
+        SistemaEnviosDbContext db, MaquinaEstados maquina, AsignacionChofer a, TipoConfirmacionChoferEnum tipo,
+        string observacionRecibido, Guid usuarioId, DateTime fecha, CancellationToken ct)
+    {
+        var chofer = a.ChoferInterno;
+        var recibido = await maquina.AplicarAsync(a.Envio, Domain.Constants.EstadoEnvioCodigos.RecibidoPorChofer,
+            usuarioId, fecha, observacionRecibido, ct);
+        if (recibido.IsFailure) return recibido;
+        var enRuta = await maquina.AplicarAsync(a.Envio, Domain.Constants.EstadoEnvioCodigos.EnTransito,
+            usuarioId, fecha, $"En tránsito con el chofer {chofer.NombreCompleto}.", ct);
+        if (enRuta.IsFailure) return enRuta;
+
+        a.Resultado = ResultadoAsignacionChoferEnum.Confirmada;
+        a.TipoConfirmacion = tipo;
+        a.FechaConfirmacion = fecha;
+        var interno = await db.TransportesInternos.SingleAsync(x => x.TransporteId == a.TransporteId, ct);
+        interno.FechaEntregaTransportacion ??= a.FechaEntrega;
+        interno.EntregaConfirmada = true;
+        interno.FechaConfirmacionEntrega = fecha;
+        interno.UsuarioConfirmacionId = usuarioId;
+        // En un cambio de chofer en ruta, el transporte pasa al nuevo recién ahora: hasta que
+        // confirmara, el que respondía era el anterior.
+        if (a.EntregadoPorChoferInternoId is not null)
+        {
+            interno.ChoferInternoId = a.ChoferInternoId;
+            interno.NombreChoferAlMomento = chofer.NombreCompleto;
+            interno.NumeroEmpleadoAlMomento = chofer.NumeroEmpleado;
+            // Y el anterior deja de responder justo ahora, no cuando Transportación hizo el cambio.
+            var anterior = await db.AsignacionesChofer
+                .Where(x => x.EnvioId == a.EnvioId && x.ChoferInternoId == a.EntregadoPorChoferInternoId
+                    && x.Resultado == ResultadoAsignacionChoferEnum.Reemplazada && x.FechaFin == null)
+                .OrderByDescending(x => x.AsignacionChoferId)
+                .FirstOrDefaultAsync(ct);
+            if (anterior is not null) anterior.FechaFin = fecha;
+        }
+        return SistemaEnvios.Application.Common.Result.Success();
+    }
+
+    /// <summary>
+    /// En un cambio de chofer en ruta que no se concretó (el nuevo rechazó o su QR venció), el
+    /// envío lo sigue teniendo el anterior: su asignación vuelve a estar activa. No guarda, y debe
+    /// llamarse después de guardar la asignación del nuevo ya inactiva (índice único).
+    /// </summary>
+    public static async Task ReactivarAnteriorAsync(
+        SistemaEnviosDbContext db, int envioId, int choferAnteriorId, CancellationToken ct)
+    {
+        var anterior = await db.AsignacionesChofer
+            .Where(x => x.EnvioId == envioId && x.ChoferInternoId == choferAnteriorId
+                && x.Resultado == ResultadoAsignacionChoferEnum.Reemplazada)
+            .OrderByDescending(x => x.AsignacionChoferId)
+            .FirstOrDefaultAsync(ct);
+        if (anterior is null) return;
+        anterior.Activa = true;
+        anterior.Resultado = ResultadoAsignacionChoferEnum.Confirmada;
+        anterior.FechaFin = null;
+    }
+
+    /// <summary>
     /// Para cambios que deben guardarse en dos pasos dentro de una transacción. El índice único
     /// "una asignación activa por envío" se comprueba fila por fila, así que la vieja tiene que
     /// quedar inactiva en la base antes de insertar la nueva. Va dentro de la estrategia de

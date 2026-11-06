@@ -8,11 +8,10 @@ public interface ITransporteService
     Task<Result<int>> CrearAsync(CrearTransporteRequest request, CancellationToken cancellationToken = default);
     Task<Result<TransporteResponse>> ObtenerPorEnvioAsync(int envioId, CancellationToken cancellationToken = default);
 
-    /// <summary>Envíos entregados a Transportación cuyo chofer aún no confirmó que los recibió.</summary>
+    /// <summary>
+    /// "Recepción del chofer": envíos entregados a un chofer que todavía no confirmó con el QR.
+    /// Desde ahí Transportación puede confirmar en su nombre (confirmación manual).
+    /// </summary>
     Task<Result<PaginaResponse<BandejaTransportacionResponse>>> ListarPendientesDeCustodiaAsync(ParametrosPaginaSimple request, CancellationToken cancellationToken = default);
-
-    /// <summary>Envíos que ya salieron a ruta y esperan que se confirme su llegada.</summary>
-    Task<Result<PaginaResponse<BandejaTransportacionResponse>>> ListarPendientesDeLlegadaAsync(ParametrosPaginaSimple request, CancellationToken cancellationToken = default);
     Task<Result> ActualizarAsync(ActualizarTransporteRequest request, CancellationToken cancellationToken = default);
-    Task<Result> ConfirmarAsync(int transporteId, CancellationToken cancellationToken = default);
 }

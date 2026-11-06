@@ -1,4 +1,12 @@
-import { Boxes, Building2, ClipboardCheck, PackageSearch, Settings, Truck } from "lucide-vue-next";
+import {
+  Boxes,
+  Building2,
+  ClipboardCheck,
+  PackageSearch,
+  Settings,
+  ShieldCheck,
+  Truck,
+} from "lucide-vue-next";
 
 /**
  * El menú lateral: los módulos y sus pantallas.
@@ -41,7 +49,11 @@ export const GRUPOS = [
         to: "/transportacion/recepcion-chofer",
         permission: "transportes.confirmar",
       },
-      { label: "Llegadas", to: "/transportacion/llegadas", permission: "transportes.confirmar" },
+      {
+        label: "Envíos en ruta",
+        to: "/transportacion/en-ruta",
+        permission: "transportes.gestionar",
+      },
       { label: "Operaciones", to: "/transportacion/operaciones" },
       {
         label: "Asignar transporte a envío",
@@ -60,7 +72,7 @@ export const GRUPOS = [
     label: "Tecnología",
     icon: ClipboardCheck,
     items: [
-      { label: "Notificaciones", to: "/tecnologia/notificaciones" },
+      { label: "Notificaciones", to: "/notificaciones" },
       {
         label: "Nuevo envío a filial",
         to: "/tecnologia/envios/nuevo",
@@ -80,6 +92,13 @@ export const GRUPOS = [
       },
       { label: "Incidencias", to: "/incidencias" },
     ],
+  },
+  {
+    // Un grupo propio y no una entrada en cada módulo: Global ve todos los grupos y la vería tres veces.
+    key: "custodia",
+    label: "Custodia",
+    icon: ShieldCheck,
+    items: [{ label: "Monitor de custodia", to: "/custodia/monitor" }],
   },
   {
     key: "filial",
@@ -102,15 +121,13 @@ export const GRUPOS = [
     items: [{ label: "Filiales", to: "/catalogos/filiales" }],
   },
   {
+    // Solo lo ve el perfil Global: ningún otro perfil tiene el grupo "admin" en config/modulos.js.
+    // Antes lo ocultaba un permiso que no existía (canViewAudit) y no lo veía nadie. Auditoría e
+    // Integraciones se quitaron: llevaban a la pantalla de "módulo en construcción".
     key: "admin",
     label: "Administración",
     icon: Settings,
-    permission: "canViewAudit",
-    items: [
-      { label: "Configuración", to: "/administracion/configuracion" },
-      { label: "Auditoría", to: "/administracion/auditoria" },
-      { label: "Integraciones", to: "/administracion/integraciones" },
-    ],
+    items: [{ label: "Configuración", to: "/administracion/configuracion" }],
   },
 ];
 

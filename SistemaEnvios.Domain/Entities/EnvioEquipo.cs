@@ -26,6 +26,28 @@ public class EnvioEquipo : AuditoriaEntitie
         public DateTime? FechaCierreCaso { get; set; }
         public string? MotivoCierreCaso { get; set; }
 
+        /// <summary>
+        /// El ticket entró sin consultar GLPI porque la validación estaba apagada. Se quita al
+        /// revalidarlo desde Configuración.
+        /// </summary>
+        public bool TicketSinValidar { get; set; }
+
+        /// <summary>Quién y cuándo validó contra GLPI un ticket que había entrado sin validar.</summary>
+        public DateTime? FechaValidacionTicket { get; set; }
+        public Guid? UsuarioValidacionTicketId { get; set; }
+
+        /// <summary>Por qué GLPI rechazó el último intento de revalidar el ticket; null si no lo rechazó.</summary>
+        public string? MotivoRechazoTicket { get; set; }
+
+        /// <summary>
+        /// Última vez que se preguntó a GLPI por este ticket (a mano o el proceso automático). Con un
+        /// rechazo vigente, el proceso solo vuelve a preguntar una vez al día.
+        /// </summary>
+        public DateTime? FechaRevisionTicket { get; set; }
+
+        /// <summary>Cuándo se avisó del rechazo en la campana: se avisa una sola vez por ticket.</summary>
+        public DateTime? FechaAvisoRechazoTicket { get; set; }
+
         public Envio Envio { get; set; } = null!;
         public Equipo Equipo { get; set; } = null!;
         public EnvioEquipo? Origen { get; set; }

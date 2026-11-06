@@ -1,28 +1,31 @@
 <script setup>
 /**
- * Transportación confirma dos cosas distintas y en momentos distintos. Estaban en una sola
- * pantalla y se prestaba a confusión, así que ahora son dos bandejas con la misma mecánica:
+ * "Recepción del chofer": lo entregado a un chofer que todavía no confirmó con el QR, sea la
+ * filial en la ida, Transportación en la vuelta o un cambio de chofer.
  *
- *   custodia  el chofer recibió el equipo y sale a ruta   → el envío pasa a En tránsito
- *   llegada   el envío llegó a Transportación             → Tecnología puede retirarlo
+ * Lo normal es que el chofer confirme desde su teléfono y el envío desaparezca de aquí solo. Si
+ * no puede (sin batería, sin datos, sin usuario), Transportación confirma en su nombre con un
+ * motivo: queda como confirmación manual en la línea de tiempo.
  *
- * Comparten componente porque el trabajo es idéntico; lo que cambia es qué se confirma.
+ * Antes esta pantalla confirmaba el flujo anterior (ENTREGADO_TRANSPORTACION) y tenía una
+ * segunda bandeja de llegadas; las dos se retiraron en la Fase 7: ahora el chofer confirma y él
+ * da el envío por entregado en la sede.
  */
-import { computed, onMounted, ref, watch } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import Swal from "sweetalert2";
 import { RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
 import BaseTable from "@/components/common/BaseTable.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import { transporteService } from "@/services/transporteService";
-import { envioService } from "@/services/envioService";
+import { custodiaService } from "@/services/custodiaService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
-import { confirmAction, notifyNotificationsChanged } from "@/utils/confirm";
+import { escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
-
-const props = defineProps({ modo: { type: String, required: true } });
+import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
 
 const router = useRouter();
 const ui = useUiStore();
@@ -32,31 +35,6 @@ const page = ref(1);
 const pageSize = 10;
 const totalItems = ref(0);
 
-const TEXTOS = {
-  custodia: {
-    titulo: "Recepción del chofer",
-    subtitulo: "Envíos entregados a Transportación que esperan la confirmación del chofer",
-    tabla: "Pendientes de que el chofer confirme",
-    vacio: "Ningún envío espera confirmación del chofer.",
-    accion: "Confirmar que el chofer recibió",
-    dialogo: (numero) =>
-      `¿Confirmas que el chofer recibió el envío ${numero}? El envío pasará a En tránsito.`,
-    exito: "Recepción del chofer confirmada. El envío salió a ruta.",
-  },
-  llegada: {
-    titulo: "Llegada a Transportación",
-    subtitulo: "Envíos en ruta que esperan la confirmación de su llegada",
-    tabla: "Pendientes de confirmar llegada",
-    vacio: "Ningún envío está pendiente de confirmar llegada.",
-    accion: "Confirmar llegada",
-    dialogo: (numero) =>
-      `¿Confirmas que el envío ${numero} llegó a Transportación? Tecnología recibirá el aviso para retirarlo.`,
-    exito: "Llegada confirmada. Tecnología recibió el aviso.",
-  },
-};
-
-const texto = computed(() => TEXTOS[props.modo]);
-
 const columns = [
   { key: "number", label: "Envío" },
   { key: "route", label: "Recorrido" },
@@ -65,79 +43,99 @@ const columns = [
   { key: "since", label: "Entregado" },
 ];
 
+// Una consulta vieja (el sondeo) que responde tarde no repinta lo que trajo una más nueva.
+let consulta = 0;
+// El error se avisa una vez, no en cada sondeo mientras dure la caída.
+let errorAvisado = false;
+
 async function load() {
-  loading.value = true;
+  const numero = ++consulta;
   try {
-    const consulta =
-      props.modo === "custodia"
-        ? transporteService.pendingCustody
-        : transporteService.pendingArrival;
-    const pagina = await consulta({ page: page.value, pageSize });
+    const pagina = await transporteService.pendingCustody({ page: page.value, pageSize });
+    if (numero !== consulta) return;
+    errorAvisado = false;
+    // Se confirmó el último de una página que no es la primera: volver a la anterior en vez de
+    // mostrar "ninguno" con otros esperando.
+    if (!filas(pagina).length && page.value > 1) {
+      page.value -= 1;
+      return;
+    }
     totalItems.value = aPagina(pagina).totalItems;
     rows.value = filas(pagina).map((item) => ({
-      id: item.transporteId,
+      id: item.envioId,
       envioId: item.envioId,
-      transporteId: item.transporteId,
       number: item.numeroEnvio,
       route: `${item.ubicacionOrigen} → ${item.ubicacionDestino}`,
       driver: `${item.nombreChofer} · ${item.numeroEmpleadoChofer}`,
       type: item.nombreTipoTransporte,
       since: item.fechaEntrega ? new Date(item.fechaEntrega).toLocaleString("es-DO") : "—",
       canConfirm: true,
-      confirmTitle: texto.value.accion,
+      confirmTitle: "Confirmar en nombre del chofer",
     }));
   } catch (error) {
-    ui.notify(error.userMessage || "No fue posible cargar la bandeja.", "error");
+    if (numero === consulta && !errorAvisado) {
+      errorAvisado = true;
+      ui.notify(error.userMessage || "No fue posible cargar la bandeja.", "error");
+    }
   } finally {
     loading.value = false;
   }
 }
 
 async function confirmar(row) {
-  const aceptado = await confirmAction({
-    title: texto.value.accion,
-    text: texto.value.dialogo(row.number),
-    confirmText: texto.value.accion,
+  const { isConfirmed, value } = await Swal.fire({
+    title: "Confirmar en nombre del chofer",
+    html: `<p>${escapeHtml(row.number)} · ${escapeHtml(row.driver)}</p>
+      <p>Úsalo solo si el chofer no puede confirmar desde su teléfono. Desde ahora él responde por los equipos.</p>`,
+    input: "textarea",
+    inputPlaceholder: "¿Por qué no confirmó él? Ej.: se le descargó el teléfono",
+    inputAttributes: { maxlength: "2000" },
+    showCancelButton: true,
+    cancelButtonText: "Cancelar",
+    confirmButtonText: "Confirmar recepción",
+    reverseButtons: true,
+    confirmButtonColor: "#3d5f70",
+    cancelButtonColor: "#6b7c87",
+    inputValidator: (v) => (v?.trim() ? undefined : "Escribe el motivo."),
   });
-  if (!aceptado) return;
+  if (!isConfirmed) return;
   try {
-    if (props.modo === "custodia") {
-      await transporteService.confirm(row.transporteId);
-    } else {
-      await envioService.confirmTransportArrival(row.envioId);
-      notifyNotificationsChanged();
-    }
-    ui.notify(texto.value.exito, "success");
-    await load();
+    await custodiaService.confirmarManual(row.envioId, value.trim());
+    ui.notify("Recepción confirmada en nombre del chofer. El envío salió a ruta.", "success");
+    notifyNotificationsChanged();
   } catch (error) {
-    ui.notify(error.userMessage || "No fue posible completar la confirmación.", "error");
+    ui.notify(error.userMessage || "No fue posible confirmar la recepción.", "error");
+  } finally {
+    await load();
   }
 }
 
 onMounted(load);
 // Al volver a esta pestaña los datos pueden haber cambiado en otra máquina.
 useRefrescoAlVolver(load);
-watch(page, load);
-// Las dos bandejas comparten componente: al cambiar de una a otra hay que volver a empezar.
-watch(
-  () => props.modo,
-  () => {
-    page.value = 1;
-    load();
-  },
-);
+// Los choferes confirman desde su teléfono: la lista se vacía sola mientras se mira.
+useConsultaPeriodica(load, 30000);
+watch(page, () => {
+  loading.value = true;
+  load();
+});
 </script>
 
 <template>
   <div>
-    <PageHeader :title="texto.titulo" :subtitle="texto.subtitulo">
+    <PageHeader
+      title="Recepción del chofer"
+      subtitle="Envíos entregados a un chofer que todavía no confirma con el QR"
+    >
       <button class="btn btn-ghost" :disabled="loading" @click="load">
         <RefreshCw :size="15" /> Actualizar
       </button>
     </PageHeader>
-    <BaseCard :title="texto.tabla" :padded="false">
+    <BaseCard title="Esperando la confirmación del chofer" :padded="false">
       <div v-if="loading" class="page-loading">Cargando…</div>
-      <div v-else-if="!rows.length" class="empty-state">{{ texto.vacio }}</div>
+      <div v-else-if="!rows.length" class="empty-state">
+        Ningún envío espera la confirmación de un chofer.
+      </div>
       <BaseTable
         v-else
         :columns="columns"

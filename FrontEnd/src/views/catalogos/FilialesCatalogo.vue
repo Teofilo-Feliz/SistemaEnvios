@@ -7,7 +7,7 @@ import Pagination from "@/components/common/Pagination.vue";
 import { catalogoService } from "@/services/catalogoService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
-import { confirmAction } from "@/utils/confirm";
+import { confirmAction, escapeHtml } from "@/utils/confirm";
 
 // En la base la tabla se llama Ubicaciones y aqui se les dice filiales: son lo mismo. La
 // pantalla lista todos los centros, incluido Tecnologia, que es el otro extremo de cada envio.
@@ -127,7 +127,7 @@ async function guardar() {
 async function alternar(centro) {
   const deshabilitando = centro.activo;
   const confirmado = await confirmAction({
-    title: `${deshabilitando ? "Deshabilitar" : "Habilitar"} ${centro.nombre}`,
+    title: `${deshabilitando ? "Deshabilitar" : "Habilitar"} ${escapeHtml(centro.nombre)}`,
     html: deshabilitando
       ? "<p>Dejará de ofrecerse como origen o destino en envíos nuevos. Los envíos que ya lo referencian no se tocan.</p>"
       : "<p>Volverá a estar disponible para envíos nuevos.</p>",

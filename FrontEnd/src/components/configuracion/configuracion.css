@@ -1,0 +1,363 @@
+/*
+ * Estilos compartidos del módulo de Configuración. Prefijo cfg- para no chocar con el resto.
+ * Paleta de LogiTrack: --primary (pizarra), --ink, --muted, --border. Verde = encendido,
+ * ámbar = algo apagado o pendiente que merece atención.
+ */
+.cfg {
+  --cfg-on: #2f7d5b;
+  --cfg-on-bg: #e7f4ed;
+  --cfg-warn: #93600d;
+  --cfg-warn-bg: #fff4dc;
+  --cfg-warn-line: #f0d49a;
+  --cfg-soft: #f3f6f8;
+}
+
+/* ───── Distribución: lista de secciones + panel ───── */
+.cfg-layout {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.cfg-nav {
+  position: sticky;
+  top: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.cfg-nav-item {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 10px;
+  align-items: start;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+.cfg-nav-item:hover {
+  background: var(--cfg-soft);
+}
+.cfg-nav-item.is-active {
+  background: #e8eff3;
+}
+.cfg-nav-item:focus-visible {
+  outline: 3px solid #8fadbb;
+  outline-offset: -3px;
+}
+.cfg-nav-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--cfg-soft);
+  color: var(--primary);
+}
+.cfg-nav-item.is-active .cfg-nav-icon {
+  background: var(--primary);
+  color: #fff;
+}
+.cfg-nav-text strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cfg-nav-text small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.cfg-nav-text .cfg-pill {
+  margin-top: 6px;
+}
+
+/* ───── Encabezado de cada sección ───── */
+.cfg-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.cfg-panel-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #22323c;
+}
+.cfg-panel-head p {
+  margin: 4px 0 0;
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* ───── Bloques ───── */
+.cfg-block {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.cfg-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.cfg-block-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #22323c;
+}
+.cfg-block-head p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cfg-block-body {
+  padding: 18px;
+}
+
+/* Fila de ajuste: texto a la izquierda, control a la derecha. */
+.cfg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px 18px;
+}
+.cfg-row + .cfg-row {
+  border-top: 1px solid var(--border);
+}
+.cfg-row-text {
+  min-width: 0;
+}
+.cfg-row-text strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #22323c;
+}
+.cfg-row-text p {
+  margin: 3px 0 0;
+  max-width: 64ch;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.cfg-row-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+/* Interruptor principal (GLPI, transporte privado). */
+.cfg-hero {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 18px;
+  align-items: center;
+  padding: 20px 22px;
+  border-left: 4px solid var(--cfg-on);
+}
+.cfg-hero.is-off {
+  border-left-color: #b7791f;
+  background: linear-gradient(90deg, var(--cfg-warn-bg), #fff 55%);
+}
+.cfg-hero h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #22323c;
+}
+.cfg-hero p {
+  margin: 6px 0 0;
+  max-width: 64ch;
+  color: #4c5d68;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.cfg-hero-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cfg-hero-state span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cfg-on);
+}
+.cfg-hero.is-off .cfg-hero-state span {
+  color: var(--cfg-warn);
+}
+
+/* Etiqueta de estado. */
+.cfg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.cfg-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cfg-pill.on {
+  background: var(--cfg-on-bg);
+  color: var(--cfg-on);
+}
+.cfg-pill.off {
+  background: #edf0f3;
+  color: #5f6c78;
+}
+.cfg-pill.warn {
+  background: var(--cfg-warn-bg);
+  color: var(--cfg-warn);
+}
+
+/* Lista de elementos (tipos, tickets). */
+.cfg-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cfg-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+}
+.cfg-item + .cfg-item {
+  border-top: 1px solid var(--border);
+}
+.cfg-item.is-inactive .cfg-item-name {
+  color: var(--muted);
+}
+.cfg-item-main {
+  flex: 1;
+  min-width: 0;
+}
+.cfg-item-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #22323c;
+}
+.cfg-item-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cfg-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+.cfg-icon-btn:hover {
+  background: var(--cfg-soft);
+  color: var(--primary);
+}
+.cfg-icon-btn:focus-visible {
+  outline: 3px solid #8fadbb;
+}
+
+/* Alta en línea. */
+.cfg-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 18px;
+  background: var(--cfg-soft);
+  border-bottom: 1px solid var(--border);
+}
+.cfg-add .form-control {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+/* Vacío y carga. */
+.cfg-empty {
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cfg-empty strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+}
+
+/* Aviso dentro de una sección. */
+.cfg-note {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--cfg-warn-line);
+  border-radius: 10px;
+  background: var(--cfg-warn-bg);
+  color: var(--cfg-warn);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.cfg-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+@media (max-width: 960px) {
+  .cfg-layout {
+    grid-template-columns: 1fr;
+  }
+  .cfg-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+  .cfg-nav-item {
+    width: auto;
+    min-width: 200px;
+  }
+}
+@media (max-width: 640px) {
+  .cfg-row,
+  .cfg-hero {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .cfg-nav-text small {
+    display: none;
+  }
+  .cfg-nav-item {
+    min-width: 160px;
+  }
+}

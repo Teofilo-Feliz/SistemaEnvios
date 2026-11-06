@@ -10,7 +10,7 @@
  */
 import { computed, reactive, ref, watch } from "vue";
 import ModalCard from "@/components/common/ModalCard.vue";
-import { glpiService } from "@/services/glpiService";
+import { AVISO_GLPI_CAIDO, glpiNoResponde, glpiService } from "@/services/glpiService";
 import { filtrarCodigoActivo } from "@/utils/documento";
 import { avisar, escapeHtml } from "@/utils/confirm";
 
@@ -203,11 +203,11 @@ async function buscarEquipo() {
       : `Datos de la mesa de ayuda${equipo.nombre ? ` (${equipo.nombre})` : ""}: no se editan.`;
   } catch (error) {
     // GLPI caído no bloquea: se deja escribir a mano, igual que en el resto del sistema.
-    if (error.response?.status === 502) {
+    if (glpiNoResponde(error)) {
       // Con GLPI caído no se puede traer nada, pero tampoco se le puede cerrar el paso a quien
       // necesita corregir un ticket. Se da por buscado y el aviso pide escribir los datos.
       ticketBuscado.value = ticket;
-      avisoTicket.value = "La mesa de ayuda no responde. Escriba los datos del equipo.";
+      avisoTicket.value = AVISO_GLPI_CAIDO;
       return;
     }
     errors.ticket = error.userMessage || "No se pudo consultar el ticket en la mesa de ayuda.";

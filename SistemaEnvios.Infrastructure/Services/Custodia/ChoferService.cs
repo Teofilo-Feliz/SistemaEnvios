@@ -34,7 +34,7 @@ public sealed class ChoferService(
 
         await RegistrarUsuarioChoferAsync(usuarioId, ct);
         var chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Activo, ct);
-        if (chofer is null) return Result<MisEnviosResponse>.Success(new MisEnviosResponse(false, [], []));
+        if (chofer is null) return Result<MisEnviosResponse>.Success(new MisEnviosResponse(false, [], [], [], []));
 
         var asignaciones = await db.AsignacionesChofer.AsNoTracking()
             .Include(x => x.Envio).ThenInclude(x => x.UbicacionOrigen)
@@ -71,7 +71,48 @@ public sealed class ChoferService(
                 .ToList()))
             .ToList();
 
-        return Result<MisEnviosResponse>.Success(new MisEnviosResponse(true, porConfirmar, grupos));
+        var confirmadas = asignaciones
+            .Where(x => x.Resultado == ResultadoAsignacionChoferEnum.Confirmada && x.TipoConfirmacion == TipoConfirmacionChoferEnum.Declarada)
+            .Select(x => x.AsignacionChoferId).ToList();
+        var reconocidas = await db.EventosCustodia.AsNoTracking()
+            .Where(x => x.AsignacionChoferId != null && confirmadas.Contains(x.AsignacionChoferId.Value)
+                && x.Tipo == TiposEventoCustodia.Confirmacion)
+            .Select(x => x.AsignacionChoferId!.Value).ToListAsync(ct);
+        var porReconocer = asignaciones
+            .Where(x => confirmadas.Contains(x.AsignacionChoferId) && !reconocidas.Contains(x.AsignacionChoferId))
+            .Select(x => x.EnvioId).ToList();
+
+        // Transportación se lo pasó a otro chofer y ese chofer aún no confirma: responde éste.
+        var esperando = await db.AsignacionesChofer.AsNoTracking()
+            .Where(x => x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Pendiente
+                && x.EntregadoPorChoferInternoId == chofer.ChoferInternoId)
+            .OrderBy(x => x.FechaEntrega)
+            .Select(x => new EnvioEsperandoChofer(x.EnvioId, x.Envio.NumeroEnvio, x.Envio.UbicacionDestino.Nombre,
+                x.ChoferInterno.NombreCompleto, x.FechaEntrega))
+            .ToListAsync(ct);
+
+        return Result<MisEnviosResponse>.Success(new MisEnviosResponse(true, porConfirmar, grupos, porReconocer, esperando));
+    }
+
+    public async Task<Result> ReconocerRetiroDeclaradoAsync(int envioId, DatosDispositivo dispositivo, CancellationToken ct = default)
+    {
+        if (usuario.UserId is not Guid usuarioId)
+            return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+        var asignacion = await db.AsignacionesChofer.Include(x => x.ChoferInterno).FirstOrDefaultAsync(
+            x => x.EnvioId == envioId && x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Confirmada
+                && x.TipoConfirmacion == TipoConfirmacionChoferEnum.Declarada, ct);
+        // De lo que no es suyo no se dice nada: igual que si no existiera.
+        if (asignacion is null || asignacion.ChoferInterno.UsuarioId != usuarioId)
+            return Result.Failure("No tienes una custodia declarada pendiente de reconocer en ese envío.", ErrorType.NotFound);
+
+        var yaReconocida = await db.EventosCustodia.AnyAsync(
+            x => x.AsignacionChoferId == asignacion.AsignacionChoferId && x.Tipo == TiposEventoCustodia.Confirmacion, ct);
+        if (yaReconocida) return Result.Success();
+
+        registro.Registrar(envioId, TiposEventoCustodia.Confirmacion, usuarioId, Ahora(), asignacion.AsignacionChoferId,
+            asignacion.ChoferInternoId, dispositivo, "El chofer reconoce la custodia declarada por quien entregó.");
+        await unitOfWork.SaveChangesAsync(ct);
+        return Result.Success();
     }
 
     /// <summary>República Dominicana no tiene horario de verano: siempre UTC−4.</summary>
@@ -111,25 +152,43 @@ public sealed class ChoferService(
         // quien entrega, y de eso dependen la alerta de 15 minutos y el retiro declarado.
         // Y solo mientras la entrega espera al chofer: reabrir una ya confirmada o rechazada no es
         // escanear nada, y contarlo ensuciaría el monitor de custodia.
-        if (escaneado && asignacion.Activa && asignacion.Resultado == ResultadoAsignacionChoferEnum.Pendiente)
+        // Un segundo intento si la revisión automática (alerta o vencimiento) tocó la asignación en
+        // el mismo instante: el escaneo no puede terminar en un error del servidor.
+        for (var intento = 0; escaneado && asignacion.Activa && asignacion.Resultado == ResultadoAsignacionChoferEnum.Pendiente; intento++)
         {
             var fecha = Ahora();
             asignacion.FechaPrimerEscaneo ??= fecha;
             registro.Registrar(asignacion.EnvioId, TiposEventoCustodia.Escaneo, usuario.UserId, fecha,
                 asignacion.AsignacionChoferId, asignacion.ChoferInternoId, dispositivo);
-            await unitOfWork.SaveChangesAsync(ct);
+            try
+            {
+                await unitOfWork.SaveChangesAsync(ct);
+                break;
+            }
+            catch (DbUpdateConcurrencyException) when (intento == 0)
+            {
+                db.ChangeTracker.Clear();
+                (asignacion, error) = await BuscarPropiaAsync(token, dispositivo, ct);
+                if (asignacion is null) return Result<EntregaParaChoferResponse>.Failure(error!.Error!, error.ErrorType);
+            }
         }
 
-        var equipos = await db.EnvioEquipos.AsNoTracking()
-            .Where(x => x.EnvioId == asignacion.EnvioId)
+        // Un QR ya usado (confirmado, rechazado, vencido o reasignado) solo dice cómo quedó: no
+        // vuelve a mostrar los equipos, porque ya no hay nada que verificar con él.
+        var vigente = asignacion.Activa && asignacion.Resultado == ResultadoAsignacionChoferEnum.Pendiente;
+        var equipos = !vigente ? [] : await PorVerificar(asignacion.EnvioId).AsNoTracking()
             .OrderBy(x => x.EnvioEquipoId)
             .Select(x => new EquipoParaVerificar(x.EnvioEquipoId, x.Equipo.CodigoActivo, x.Equipo.NumeroSerie,
                 x.Equipo.TipoEquipo.Nombre, x.Equipo.Marca, x.Equipo.Modelo))
             .ToListAsync(ct);
         var envio = asignacion.Envio;
+        var anterior = asignacion.EntregadoPorChoferInternoId is int anteriorId
+            ? await db.ChoferesInternos.AsNoTracking().Where(x => x.ChoferInternoId == anteriorId)
+                .Select(x => x.NombreCompleto).FirstOrDefaultAsync(ct)
+            : null;
         return Result<EntregaParaChoferResponse>.Success(new EntregaParaChoferResponse(
             asignacion.TokenQr, envio.EnvioId, envio.NumeroEnvio, envio.UbicacionOrigen.Nombre,
-            envio.UbicacionDestino.Nombre, asignacion.Resultado, equipos));
+            envio.UbicacionDestino.Nombre, asignacion.Resultado, equipos, anterior));
     }
 
     public async Task<Result> ConfirmarEntregaAsync(
@@ -143,36 +202,50 @@ public sealed class ChoferService(
         var pendiente = VerificarPendiente(asignacion);
         if (pendiente.IsFailure) return pendiente;
 
-        var delEnvio = await db.EnvioEquipos.Where(x => x.EnvioId == asignacion.EnvioId).Select(x => x.EnvioEquipoId).ToListAsync(ct);
-        if (!delEnvio.ToHashSet().SetEquals(request.EnvioEquipoIds))
-            return Result.Failure("Debes verificar todos los equipos del envío.", ErrorType.Validation);
+        // Solo en un cambio de chofer en ruta puede faltar algo: el chofer nuevo recibe en la
+        // carretera lo que traía el anterior. En cualquier otra entrega, si falta un equipo no se
+        // confirma: se rechaza, y el envío vuelve a quien lo entregó.
+        var faltantes = (request.EnvioEquipoIdsFaltantes ?? []).Distinct().ToList();
+        if (faltantes.Count > 0 && asignacion.EntregadoPorChoferInternoId is null)
+            return Result.Failure("Solo en un cambio de chofer se puede confirmar con faltantes.", ErrorType.Validation);
+        if (request.EnvioEquipoIds.Intersect(faltantes).Any())
+            return Result.Failure("Un equipo no puede estar verificado y faltante a la vez.", ErrorType.Validation);
+
+        var delEnvio = await PorVerificar(asignacion.EnvioId).Select(x => x.EnvioEquipoId).ToListAsync(ct);
+        if (!delEnvio.ToHashSet().SetEquals(request.EnvioEquipoIds.Concat(faltantes)))
+            return Result.Failure(faltantes.Count > 0
+                ? "Indica por cada equipo si lo tienes o si falta."
+                : "Debes verificar todos los equipos del envío.", ErrorType.Validation);
 
         var usuarioId = usuario.UserId!.Value;
         var fecha = Ahora();
-        var envio = asignacion.Envio;
-        var chofer = asignacion.ChoferInterno.NombreCompleto;
-        var recibido = await maquina.AplicarAsync(envio, EstadoEnvioCodigos.RecibidoPorChofer, usuarioId, fecha,
-            $"El chofer {chofer} verificó y confirmó los {delEnvio.Count} equipos.", ct);
-        if (recibido.IsFailure) return recibido;
-        var enRuta = await maquina.AplicarAsync(envio, EstadoEnvioCodigos.EnTransito, usuarioId, fecha,
-            $"En tránsito con el chofer {chofer}.", ct);
-        if (enRuta.IsFailure) return enRuta;
-
-        asignacion.Resultado = ResultadoAsignacionChoferEnum.Confirmada;
-        asignacion.TipoConfirmacion = TipoConfirmacionChoferEnum.Chofer;
-        asignacion.FechaConfirmacion = fecha;
-        var interno = await db.TransportesInternos.SingleAsync(x => x.TransporteId == asignacion.TransporteId, ct);
-        interno.FechaEntregaTransportacion ??= asignacion.FechaEntrega;
-        interno.EntregaConfirmada = true;
-        interno.FechaConfirmacionEntrega = fecha;
-        interno.UsuarioConfirmacionId = usuarioId;
-        // En un cambio de chofer en ruta, el transporte pasa al nuevo recién ahora: hasta que
-        // confirmara, el que respondía era el anterior.
-        if (asignacion.EntregadoPorChoferInternoId is not null)
+        var nombre = asignacion.ChoferInterno.NombreCompleto;
+        var confirmada = await EntregasAChofer.AplicarConfirmacionAsync(db, maquina, asignacion, TipoConfirmacionChoferEnum.Chofer,
+            faltantes.Count == 0
+                ? $"El chofer {nombre} verificó y confirmó los {delEnvio.Count} equipos."
+                : $"El chofer {nombre} confirmó {delEnvio.Count - faltantes.Count} de {delEnvio.Count} equipos; faltan {faltantes.Count}.",
+            usuarioId, fecha, ct);
+        if (confirmada.IsFailure) return confirmada;
+        if (faltantes.Count > 0)
         {
-            interno.ChoferInternoId = asignacion.ChoferInternoId;
-            interno.NombreChoferAlMomento = asignacion.ChoferInterno.NombreCompleto;
-            interno.NumeroEmpleadoAlMomento = asignacion.ChoferInterno.NumeroEmpleado;
+            var anterior = await db.ChoferesInternos.AsNoTracking()
+                .Where(x => x.ChoferInternoId == asignacion.EntregadoPorChoferInternoId)
+                .Select(x => x.NombreCompleto).SingleAsync(ct);
+            var nombres = await db.EnvioEquipos.AsNoTracking().Where(x => faltantes.Contains(x.EnvioEquipoId))
+                .Select(x => x.Equipo.CodigoActivo ?? x.Equipo.NumeroSerie ?? "#" + x.EnvioEquipoId).ToListAsync(ct);
+            db.Notificaciones.Add(AvisosDeCustodia.FaltanteEnCambio(asignacion.EnvioId, asignacion.Envio.NumeroEnvio,
+                nombre, anterior, string.Join(", ", nombres), fecha));
+            // Del equipo, no del tramo (CK_Incidencias_UnSoloAlcance); el tramo lo lleva el envío.
+            foreach (var equipo in faltantes)
+                db.Incidencias.Add(new Incidencia
+                {
+                    EnvioId = asignacion.EnvioId,
+                    EnvioEquipoId = equipo,
+                    Tipo = TiposIncidencia.Faltante,
+                    Descripcion = $"Faltante detectado en el cambio de chofer. Último responsable: {anterior}.",
+                    FechaCreacion = fecha,
+                    UsuarioCreacionId = usuarioId
+                });
         }
         registro.Registrar(asignacion.EnvioId, TiposEventoCustodia.Confirmacion, usuarioId, fecha,
             asignacion.AsignacionChoferId, asignacion.ChoferInternoId, ConUbicacion(dispositivo, request.Latitud, request.Longitud));
@@ -302,6 +375,45 @@ public sealed class ChoferService(
         return aplicado.IsFailure ? aplicado : await GuardarAsync(ct);
     }
 
+    public async Task<Result<IReadOnlyList<EquipoParaVerificar>>> ListarEquiposDeMiEnvioAsync(int envioId, CancellationToken ct = default)
+    {
+        if (usuario.UserId is not Guid usuarioId)
+            return Result<IReadOnlyList<EquipoParaVerificar>>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+        var suyo = await db.AsignacionesChofer.AsNoTracking().AnyAsync(x => x.EnvioId == envioId && x.Activa
+            && x.Resultado == ResultadoAsignacionChoferEnum.Confirmada && x.ChoferInterno.UsuarioId == usuarioId, ct);
+        if (!suyo)
+            return Result<IReadOnlyList<EquipoParaVerificar>>.Failure("El envío no existe o no está a tu cargo.", ErrorType.NotFound);
+        var equipos = await PorVerificar(envioId).AsNoTracking()
+            .OrderBy(x => x.EnvioEquipoId)
+            .Select(x => new EquipoParaVerificar(x.EnvioEquipoId, x.Equipo.CodigoActivo, x.Equipo.NumeroSerie,
+                x.Equipo.TipoEquipo.Nombre, x.Equipo.Marca, x.Equipo.Modelo))
+            .ToListAsync(ct);
+        return Result<IReadOnlyList<EquipoParaVerificar>>.Success(equipos);
+    }
+
+    public async Task<Result> ReportarIncidenciaAsync(
+        int envioId, ReportarIncidenciaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
+    {
+        if (usuario.UserId is not Guid usuarioId)
+            return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+        if (request.Latitud is < -90m or > 90m || request.Longitud is < -180m or > 180m)
+            return Result.Failure("La ubicación no es válida.", ErrorType.Validation);
+
+        // Solo lo que el chofer tiene a su cargo; lo ajeno responde como si no existiera.
+        var activa = await db.AsignacionesChofer
+            .Include(x => x.ChoferInterno)
+            .Include(x => x.Envio).ThenInclude(x => x.EstadoEnvio)
+            .FirstOrDefaultAsync(x => x.EnvioId == envioId && x.Activa
+                && x.Resultado == ResultadoAsignacionChoferEnum.Confirmada
+                && x.ChoferInterno.UsuarioId == usuarioId && x.ChoferInterno.Activo, ct);
+        if (activa is null) return Result.Failure("El envío no existe o no está a tu cargo.", ErrorType.NotFound);
+
+        var reportado = await IncidenciaEnRuta.ReportarAsync(db, maquina, registro, activa.Envio, activa, request,
+            usuarioId, Ahora(), ConUbicacion(dispositivo, request.Latitud, request.Longitud),
+            $"el chofer {activa.ChoferInterno.NombreCompleto}", ct);
+        return reportado.IsFailure ? reportado : await GuardarAsync(ct);
+    }
+
     /// <summary>
     /// El envío vuelve al estado desde el que se entregó y la entrega queda rechazada. No guarda.
     /// </summary>
@@ -356,15 +468,12 @@ public sealed class ChoferService(
                 if (aplicado.IsFailure) throw new OperacionRevertida(aplicado);
                 await db.SaveChangesAsync(ct);
 
-                var anterior = await db.AsignacionesChofer
-                    .Where(x => x.EnvioId == asignacion.EnvioId && x.ChoferInternoId == choferAnteriorId
-                        && x.Resultado == ResultadoAsignacionChoferEnum.Reemplazada)
-                    .OrderByDescending(x => x.AsignacionChoferId)
-                    .FirstOrDefaultAsync(ct);
-                if (anterior is null) return;
-                anterior.Activa = true;
-                anterior.Resultado = ResultadoAsignacionChoferEnum.Confirmada;
-                anterior.FechaFin = null;
+                await EntregasAChofer.ReactivarAnteriorAsync(db, asignacion.EnvioId, choferAnteriorId, ct);
+                // Transportación tiene que volver a decidir: sin aviso, solo se enteraba mirando.
+                var anterior = await db.ChoferesInternos.AsNoTracking().Where(x => x.ChoferInternoId == choferAnteriorId)
+                    .Select(x => x.NombreCompleto).SingleAsync(ct);
+                db.Notificaciones.Add(AvisosDeCustodia.CambioRechazado(asignacion.EnvioId, asignacion.Envio.NumeroEnvio,
+                    asignacion.ChoferInterno.NombreCompleto, anterior, motivo, Ahora()));
                 await db.SaveChangesAsync(ct);
             }, ct);
             return Result.Success();
@@ -374,7 +483,11 @@ public sealed class ChoferService(
             db.ChangeTracker.Clear();
             return revertida.Resultado;
         }
-        catch (DbUpdateException)
+        // Solo un choque real (otra operación cambió la entrega, o el índice de asignación activa)
+        // significa "ya fue procesada". Cualquier otro error de la base no puede decirle al chofer
+        // que su rechazo quedó, porque no quedó.
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException
+            || (ex.InnerException as Microsoft.Data.SqlClient.SqlException)?.Number is 2601 or 2627)
         {
             db.ChangeTracker.Clear();
             return Result.Failure(YaProcesada, ErrorType.Conflict);
@@ -470,7 +583,9 @@ public sealed class ChoferService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            return Result.Failure(YaProcesada, ErrorType.Conflict);
+            // No se sabe si otro la procesó o si solo la tocó la revisión automática (una alerta):
+            // decir "ya procesada" podría hacerle creer al chofer que confirmó cuando no.
+            return Result.Failure("La entrega cambió mientras guardabas. Actualiza para ver cómo quedó e intenta de nuevo.", ErrorType.Conflict);
         }
     }
 
@@ -478,6 +593,13 @@ public sealed class ChoferService(
         d with { Latitud = latitud ?? d.Latitud, Longitud = longitud ?? d.Longitud };
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// Los equipos del envío que el chofer tiene que verificar: los que ya quedaron reportados como
+    /// faltantes no se le piden otra vez (no los tiene nadie; están a nombre de quien los perdió).
+    /// </summary>
+    private IQueryable<EnvioEquipo> PorVerificar(int envioId) => db.EnvioEquipos.Where(x => x.EnvioId == envioId
+        && !db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante));
 
     private static string Recortar(string valor, int largo) => valor.Length <= largo ? valor : valor[..largo];
 }

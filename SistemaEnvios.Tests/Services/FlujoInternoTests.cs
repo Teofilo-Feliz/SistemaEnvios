@@ -17,28 +17,13 @@ namespace SistemaEnvios.Tests.Services;
 
 /// <summary>
 /// Flujo interno (transportación institucional) de los envíos entregados con el flujo anterior:
-///   ENTREGADO_TRANSPORTACION -> EN_TRANSITO -> RECIBIDO_TRANSPORTACION -> RECIBIDO_TECNOLOGIA
+///   EN_TRANSITO -> RECIBIDO_TRANSPORTACION -> RECIBIDO_TECNOLOGIA (sale a ruta cuando el chofer confirma)
 /// La entrega nueva al chofer (EN_FILIAL -> ENTREGADO_CHOFER) se prueba en Custodia/EntregaChoferServiceTests.
 /// El flujo privado no cambia y conserva ESPERA_TECNOLOGIA y EN_REVISION.
 /// </summary>
 public sealed class FlujoInternoTests
 {
     private static readonly Guid UsuarioId = Guid.Parse("4a9c1b70-3e52-4d18-9f6a-8b2c7d0e1f34");
-
-    [Fact]
-    public async Task ConfirmarTransporte_LlevaDeEntregadoATransito()
-    {
-        await using var db = CrearContexto();
-        var (envio, estados) = await SembrarInternoAsync(db, EstadoEnvioCodigos.EntregadoATransportacion);
-        var transporte = await db.Transportes.Include(x => x.Interno).FirstAsync();
-        transporte.Interno!.FechaEntregaTransportacion = DateTime.UtcNow;
-        await db.SaveChangesAsync();
-
-        var resultado = await Transportes(db).ConfirmarAsync(transporte.TransporteId);
-
-        Assert.True(resultado.IsSuccess, resultado.Error);
-        Assert.Equal(estados[EstadoEnvioCodigos.EnTransito].EstadoEnvioId, envio.EstadoEnvioId);
-    }
 
     [Fact]
     public async Task LlegadaTecnologia_Interno_TerminaEnRecibidoPorTransportacion()
@@ -84,15 +69,6 @@ public sealed class FlujoInternoTests
     {
         var usuario = Usuario();
         return new EstadoEnvioService(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario));
-    }
-
-    private static TransporteService Transportes(SistemaEnviosDbContext db)
-    {
-        var usuario = Usuario();
-        return new TransporteService(
-            db, new UnitOfWork(db),
-            new CrearTransporteRequestValidator(), new ActualizarTransporteRequestValidator(),
-            usuario, AlcanceDePrueba.Crear(db, usuario));
     }
 
     private static IUserContext Usuario() => FakeUserContext.Global(UsuarioId);

@@ -1,0 +1,233 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using SistemaEnvios.Application.Interfaces.Services;
+using SistemaEnvios.Domain.Constants;
+using SistemaEnvios.Domain.Entities;
+using SistemaEnvios.Domain.Enums;
+using SistemaEnvios.Infrastructure.Persistence;
+
+namespace SistemaEnvios.Infrastructure.Services.Custodia;
+
+/// <summary>Lo que hizo una revisión. Errores cuenta las asignaciones que no se pudieron procesar.</summary>
+public sealed record ResultadoRevisionCustodia(int AlertasEscaneo, int QrVencidos, int AlertasRecepcion, int Errores)
+{
+    public bool HuboActividad => AlertasEscaneo + QrVencidos + AlertasRecepcion + Errores > 0;
+}
+
+/// <summary>
+/// Revisa las entregas a chofer que se quedaron a medias: el chofer escaneó y no confirma (alerta),
+/// nadie escaneó el QR (vence y el envío vuelve a quien lo entregó), o el chofer dejó el envío en
+/// la filial y la filial no lo verifica (alerta). Los tiempos se leen de ParametrosSistema en cada
+/// revisión, así que un cambio del superadministrador vale desde la siguiente.
+/// </summary>
+/// <remarks>
+/// Cada asignación se procesa y se guarda por separado, partiendo de cero (se vuelve a leer y a
+/// comprobar): un error en una no detiene a las demás, y si otra instancia del API la procesó
+/// entretanto, el RowVersion lo detecta y aquí simplemente se omite. Las alertas no son
+/// notificaciones: se marcan en la asignación (una sola vez) y se muestran como alertas abiertas.
+/// </remarks>
+public sealed class ProcesadorAlertasCustodia(
+    SistemaEnviosDbContext db,
+    IParametrosSistemaService parametros,
+    MaquinaEstados maquina,
+    RegistroCustodia registro,
+    TimeProvider reloj,
+    ILogger<ProcesadorAlertasCustodia> log)
+{
+    private enum Desenlace { Hecho, Omitido }
+
+    public async Task<ResultadoRevisionCustodia> RevisarAsync(CancellationToken ct)
+    {
+        var minEscaneo = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.MinAlertaEscaneo, ct);
+        var horasVencimiento = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasVencimientoQr, ct);
+        var horasRecepcion = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasAlertaRecepcionFilial, ct);
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var limiteEscaneo = ahora.AddMinutes(-minEscaneo);
+        var limiteVencimiento = ahora.AddHours(-horasVencimiento);
+        var limiteRecepcion = ahora.AddHours(-horasRecepcion);
+        var errores = 0;
+
+        var porAlertarEscaneo = await db.AsignacionesChofer.AsNoTracking()
+            .Where(x => x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Pendiente
+                && x.FechaPrimerEscaneo != null && x.FechaPrimerEscaneo <= limiteEscaneo && x.FechaAlertaEscaneo == null)
+            .Select(x => x.AsignacionChoferId).ToListAsync(ct);
+        var alertasEscaneo = 0;
+        foreach (var id in porAlertarEscaneo)
+        {
+            var r = await ProcesarAsync(id, "alerta de escaneo", () => AlertarEscaneoAsync(id, limiteEscaneo, ahora, ct), ct);
+            if (r is null) errores++; else if (r == Desenlace.Hecho) alertasEscaneo++;
+        }
+
+        // Un QR escaneado no vence nunca por tiempo: el chofer estuvo ahí, y lo que falta es que
+        // confirme (para eso está la alerta de escaneo y, si hace falta, el retiro declarado).
+        var porVencer = await db.AsignacionesChofer.AsNoTracking()
+            .Where(x => x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Pendiente
+                && x.FechaPrimerEscaneo == null && x.FechaEntrega <= limiteVencimiento
+                // Las que creó la migración de la Fase 7 (entregadas con el flujo anterior): los
+                // equipos ya salieron de la filial, así que "volver a EN_FILIAL" sería falso. Se
+                // quedan en "Recepción del chofer" hasta que él o Transportación confirmen.
+                && x.EntregadoPorUsuarioId != UsuarioSistema.Id)
+            .Select(x => x.AsignacionChoferId).ToListAsync(ct);
+        var vencidos = 0;
+        foreach (var id in porVencer)
+        {
+            var r = await ProcesarAsync(id, "vencimiento del QR",
+                () => VencerAsync(id, limiteVencimiento, horasVencimiento, ahora, ct), ct);
+            if (r is null) errores++; else if (r == Desenlace.Hecho) vencidos++;
+        }
+
+        var porAlertarRecepcion = await db.AsignacionesChofer.AsNoTracking()
+            .Where(x => x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Confirmada
+                && x.FechaEntregaDestino != null && x.FechaEntregaDestino <= limiteRecepcion && x.FechaAlertaRecepcion == null
+                && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial)
+            .Select(x => x.AsignacionChoferId).ToListAsync(ct);
+        var alertasRecepcion = 0;
+        foreach (var id in porAlertarRecepcion)
+        {
+            var r = await ProcesarAsync(id, "alerta de recepción", () => AlertarRecepcionAsync(id, limiteRecepcion, ahora, ct), ct);
+            if (r is null) errores++; else if (r == Desenlace.Hecho) alertasRecepcion++;
+        }
+
+        db.ChangeTracker.Clear();
+        return new ResultadoRevisionCustodia(alertasEscaneo, vencidos, alertasRecepcion, errores);
+    }
+
+    /// <returns>El desenlace, o null si falló (queda en el registro y se sigue con las demás).</returns>
+    private async Task<Desenlace?> ProcesarAsync(int asignacionId, string que, Func<Task<Desenlace>> trabajo, CancellationToken ct)
+    {
+        try
+        {
+            db.ChangeTracker.Clear();
+            return await trabajo();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Otra instancia (o el chofer, o quien entregó) la cambió entretanto: ya no es de aquí.
+            return Desenlace.Omitido;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Falló la {Que} de la asignación de chofer {AsignacionId}.", que, asignacionId);
+            return null;
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private async Task<Desenlace> AlertarEscaneoAsync(int asignacionId, DateTime limite, DateTime ahora, CancellationToken ct)
+    {
+        var a = await db.AsignacionesChofer.Include(x => x.Envio).Include(x => x.ChoferInterno)
+            .SingleAsync(x => x.AsignacionChoferId == asignacionId, ct);
+        if (!a.Activa || a.Resultado != ResultadoAsignacionChoferEnum.Pendiente
+            || a.FechaPrimerEscaneo is null || a.FechaPrimerEscaneo > limite || a.FechaAlertaEscaneo is not null)
+            return Desenlace.Omitido;
+
+        a.FechaAlertaEscaneo = ahora;
+        registro.Registrar(a.EnvioId, TiposEventoCustodia.AlertaEscaneoSinConfirmar, null, ahora, a.AsignacionChoferId,
+            a.ChoferInternoId, observaciones: "El chofer escaneó el QR y no ha confirmado los equipos.");
+        var minutos = (int)Math.Round((ahora - a.FechaPrimerEscaneo.Value).TotalMinutes);
+        // En un cambio de chofer en el camino responde el chofer anterior, y el asunto es solo de
+        // Transportación: la filial no entregó nada.
+        var anterior = a.EntregadoPorChoferInternoId is int anteriorId
+            ? await db.ChoferesInternos.AsNoTracking().Where(x => x.ChoferInternoId == anteriorId).Select(x => x.NombreCompleto).SingleAsync(ct)
+            : null;
+        var responde = anterior is null ? "responde quien entregó" : $"sigue respondiendo el chofer {anterior}";
+        db.Notificaciones.AddRange(AvisosDeCustodia.AFilialYTransportacion(a.EnvioId, AvisosDeCustodia.TipoEscaneoSinConfirmar,
+                "Chofer sin confirmar",
+                $"El chofer {a.ChoferInterno.NombreCompleto} escaneó el QR de {a.Envio.NumeroEnvio} hace {minutos} min y no ha confirmado los equipos. Hasta que confirme, {responde}.",
+                ahora)
+            .Where(n => anterior is null || n.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion));
+        await db.SaveChangesAsync(ct);
+        return Desenlace.Hecho;
+    }
+
+    private async Task<Desenlace> AlertarRecepcionAsync(int asignacionId, DateTime limite, DateTime ahora, CancellationToken ct)
+    {
+        var a = await db.AsignacionesChofer.Include(x => x.Envio).ThenInclude(x => x.EstadoEnvio)
+            .Include(x => x.Envio).ThenInclude(x => x.UbicacionDestino).Include(x => x.ChoferInterno)
+            .SingleAsync(x => x.AsignacionChoferId == asignacionId, ct);
+        if (!a.Activa || a.Resultado != ResultadoAsignacionChoferEnum.Confirmada || a.FechaEntregaDestino is null
+            || a.FechaEntregaDestino > limite || a.FechaAlertaRecepcion is not null
+            || a.Envio.EstadoEnvio.Codigo != EstadoEnvioCodigos.PendienteRecepcionFilial)
+            return Desenlace.Omitido;
+
+        a.FechaAlertaRecepcion = ahora;
+        registro.Registrar(a.EnvioId, TiposEventoCustodia.AlertaRecepcionPendiente, null, ahora, a.AsignacionChoferId,
+            a.ChoferInternoId, observaciones: "El chofer entregó en la filial y la filial no ha verificado los equipos.");
+        var horas = (int)Math.Floor((ahora - a.FechaEntregaDestino.Value).TotalHours);
+        db.Notificaciones.AddRange(AvisosDeCustodia.AFilialYTransportacion(a.EnvioId, AvisosDeCustodia.TipoRecepcionPendiente,
+            "Recepción pendiente",
+            $"El chofer {a.ChoferInterno.NombreCompleto} entregó {a.Envio.NumeroEnvio} en {a.Envio.UbicacionDestino.Nombre} hace {horas} h y la filial no ha verificado los equipos.",
+            ahora));
+        await db.SaveChangesAsync(ct);
+        return Desenlace.Hecho;
+    }
+
+    /// <summary>
+    /// El QR nunca se escaneó: el envío vuelve al estado desde el que se entregó. En un cambio de
+    /// chofer en ruta, además, el envío sigue con el chofer anterior (su asignación se reactiva).
+    /// </summary>
+    /// <remarks>
+    /// Dos guardados en una transacción, por el índice único de asignación activa: la del chofer
+    /// nuevo tiene que quedar inactiva antes de reactivar la del anterior.
+    /// </remarks>
+    private async Task<Desenlace> VencerAsync(int asignacionId, DateTime limite, int horas, DateTime ahora, CancellationToken ct)
+    {
+        var desenlace = Desenlace.Omitido;
+        await EntregasAChofer.EnTransaccionAsync(db, async () =>
+        {
+            db.ChangeTracker.Clear();
+            desenlace = Desenlace.Omitido;
+            var a = await db.AsignacionesChofer
+                .Include(x => x.Envio).ThenInclude(x => x.EstadoEnvio)
+                .Include(x => x.Envio).ThenInclude(x => x.UbicacionOrigen)
+                .Include(x => x.ChoferInterno)
+                .SingleAsync(x => x.AsignacionChoferId == asignacionId, ct);
+            if (!a.Activa || a.Resultado != ResultadoAsignacionChoferEnum.Pendiente
+                || a.FechaPrimerEscaneo is not null || a.FechaEntrega > limite)
+                return;
+
+            var observacion = $"QR vencido: el chofer no lo escaneó en {horas} horas.";
+            var origen = await db.EstadosEnvio.AsNoTracking().SingleAsync(x => x.EstadoEnvioId == a.EstadoOrigenId, ct);
+            var vuelta = await maquina.AplicarAsync(a.Envio, origen.Codigo, UsuarioSistema.Id, ahora, observacion, ct);
+            if (vuelta.IsFailure) throw new InvalidOperationException(vuelta.Error);
+
+            a.Resultado = ResultadoAsignacionChoferEnum.Vencida;
+            a.Activa = false;
+            a.FechaFin = ahora;
+            a.Motivo = observacion;
+            var interno = await db.TransportesInternos.SingleAsync(x => x.TransporteId == a.TransporteId, ct);
+            if (!interno.EntregaConfirmada) interno.FechaEntregaTransportacion = null;
+            registro.Registrar(a.EnvioId, TiposEventoCustodia.QrVencido, null, ahora, a.AsignacionChoferId,
+                a.ChoferInternoId, observaciones: observacion);
+            var adonde = origen.Codigo switch
+            {
+                EstadoEnvioCodigos.EnFilial => $"El envío volvió a la filial {a.Envio.UbicacionOrigen.Nombre}.",
+                EstadoEnvioCodigos.EnTransportacion => "El envío volvió a Transportación.",
+                _ => "El envío sigue con el chofer anterior; Transportación decide cómo continúa."
+            };
+            // En un cambio de chofer en el camino el envío no pasa por la filial: el aviso es solo
+            // para Transportación, que es quien decide cómo sigue.
+            db.Notificaciones.AddRange(AvisosDeCustodia.AFilialYTransportacion(a.EnvioId, AvisosDeCustodia.TipoQrVencido,
+                    "QR vencido",
+                    $"El QR de {a.Envio.NumeroEnvio} venció: el chofer {a.ChoferInterno.NombreCompleto} no lo escaneó en {horas} horas. {adonde}",
+                    ahora)
+                .Where(n => a.EntregadoPorChoferInternoId is null || n.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion));
+            await db.SaveChangesAsync(ct);
+
+            if (a.EntregadoPorChoferInternoId is int anterior)
+            {
+                await EntregasAChofer.ReactivarAnteriorAsync(db, a.EnvioId, anterior, ct);
+                await db.SaveChangesAsync(ct);
+            }
+            desenlace = Desenlace.Hecho;
+        }, ct);
+        return desenlace;
+    }
+}

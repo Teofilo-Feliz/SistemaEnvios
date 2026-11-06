@@ -45,7 +45,7 @@ public sealed class NotificacionesPendientesTests
     private static NotificacionService Servicio(SistemaEnviosDbContext db)
     {
         var u = FakeUserContext.Global(UsuarioId);
-        return new NotificacionService(db, u);
+        return new NotificacionService(db, u, AlcanceDePrueba.Crear(db, u));
     }
 
     private static async Task<SistemaEnviosDbContext> SembrarAsync()

@@ -6,11 +6,24 @@ namespace SistemaEnvios.Application.DTOs.Custodia;
 /// <param name="Vinculado">False si su usuario aún no está vinculado a un chofer: no ve nada.</param>
 /// <param name="PorConfirmar">Entregas que le hicieron y todavía no confirma.</param>
 /// <param name="Grupos">Lo que tiene a su cargo, agrupado por dónde lo va a entregar.</param>
+/// <param name="CustodiaDeclaradaPorReconocer">
+/// Envíos que quien entregó declaró que se llevó sin confirmar: el chofer debe reconocerlos o
+/// reportar un faltante.
+/// </param>
+/// <param name="EsperandoOtroChofer">
+/// Envíos que Transportación le pasó a otro chofer y ese chofer aún no confirma: mientras tanto
+/// sigue respondiendo por ellos.
+/// </param>
 /// <remarks>Solo lo vigente. Lo que ya terminó está en el historial del chofer.</remarks>
 public sealed record MisEnviosResponse(
     bool Vinculado,
     IReadOnlyList<EntregaPendienteChofer> PorConfirmar,
-    IReadOnlyList<GrupoDestinoChofer> Grupos);
+    IReadOnlyList<GrupoDestinoChofer> Grupos,
+    IReadOnlyList<int> CustodiaDeclaradaPorReconocer,
+    IReadOnlyList<EnvioEsperandoChofer> EsperandoOtroChofer);
+
+/// <summary>Un envío del chofer que espera a que el chofer nuevo lo confirme.</summary>
+public sealed record EnvioEsperandoChofer(int EnvioId, string NumeroEnvio, string Destino, string ChoferNuevo, DateTime Desde);
 
 /// <summary>
 /// Una entrega que ya terminó para el chofer: la entregó en destino, la rechazó, pasó a otro
@@ -33,17 +46,27 @@ public sealed record EnvioChoferItem(
     int EnvioId, string NumeroEnvio, string Origen, string Destino, int CantidadEquipos, string EstadoCodigo);
 
 /// <summary>Lo que ve el chofer al escanear el QR.</summary>
+/// <param name="ChoferAnterior">
+/// En un cambio de chofer en ruta, quién traía el envío. Solo ahí puede marcar equipos que faltan.
+/// </param>
 public sealed record EntregaParaChoferResponse(
     Guid TokenQr, int EnvioId, string NumeroEnvio, string Origen, string Destino,
-    ResultadoAsignacionChoferEnum Resultado, IReadOnlyList<EquipoParaVerificar> Equipos);
+    ResultadoAsignacionChoferEnum Resultado, IReadOnlyList<EquipoParaVerificar> Equipos,
+    string? ChoferAnterior = null);
 
 public sealed record EquipoParaVerificar(
     int EnvioEquipoId, string? CodigoActivo, string? NumeroSerie, string TipoEquipo, string Marca, string Modelo);
 
 public sealed class ConfirmarEntregaRequest
 {
-    /// <summary>Los equipos que el chofer marcó; tienen que ser exactamente los del envío.</summary>
+    /// <summary>Los equipos que el chofer marcó; junto con los faltantes, tienen que ser exactamente los del envío.</summary>
     public IReadOnlyList<int> EnvioEquipoIds { get; init; } = [];
+
+    /// <summary>
+    /// Solo en un cambio de chofer: los equipos que no le llegaron. Cada uno queda como incidencia
+    /// FALTANTE atribuida al chofer anterior.
+    /// </summary>
+    public IReadOnlyList<int> EnvioEquipoIdsFaltantes { get; init; } = [];
     public decimal? Latitud { get; init; }
     public decimal? Longitud { get; init; }
 }

@@ -24,6 +24,57 @@ public interface IEntregaChoferService
     /// </summary>
     Task<Result<EntregaChoferEstadoResponse>> CambiarChoferEnRutaAsync(int envioId, CambiarChoferEnRutaRequest request, CancellationToken ct = default);
 
+    /// <summary>Lo mismo para varios envíos a la vez, al mismo chofer nuevo. Todo o nada.</summary>
+    Task<Result<IReadOnlyList<EntregaChoferEstadoResponse>>> CambiarChoferEnLoteAsync(CambiarChoferEnLoteRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Transportación registra un problema en el camino (el chofer avisó por teléfono): EN_TRANSITO →
+    /// INCIDENCIA_TRANSPORTACION, con el mismo chofer. Luego decide: sigue, o cambia de chofer.
+    /// </summary>
+    Task<Result> ReportarIncidenciaEnRutaAsync(int envioId, ReportarIncidenciaRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Lo que va en camino con un chofer interno: en tránsito, con incidencia, o pasando a otro
+    /// chofer. Solo Transportación, Tecnología y Global.
+    /// </summary>
+    Task<Result<IReadOnlyList<EnvioEnRutaResponse>>> ListarEnRutaAsync(CancellationToken ct = default);
+
     /// <summary>Cierra la incidencia en ruta: el envío vuelve a EN_TRANSITO con el mismo chofer.</summary>
     Task<Result> ContinuarEnRutaAsync(int envioId, ContinuarEnRutaRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Quien entregó declara que el chofer se llevó el envío sin confirmar. Solo si el chofer escaneó
+    /// el QR (hay constancia de que estuvo ahí); el envío queda en tránsito con TipoConfirmacion
+    /// Declarada y el chofer ve un aviso para reconocerlo.
+    /// </summary>
+    Task<Result> DeclararRetiroAsync(int envioId, MotivoRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Transportación confirma en nombre del chofer (sin batería, sin datos, sin usuario). No exige
+    /// escaneo; queda el motivo.
+    /// </summary>
+    Task<Result> ConfirmarManualAsync(int envioId, MotivoRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Transportación recibió en la sede un envío que trae un chofer que no puede marcarlo desde
+    /// su teléfono (sin usuario, inactivo, sin batería). Cierra su custodia con el motivo y queda
+    /// a nombre de quien lo registró. Solo envíos en tránsito hacia Tecnología.
+    /// </summary>
+    Task<Result> RegistrarEntregaEnSedeAsync(int envioId, MotivoRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Transportación anula una entrega al chofer que quedó sin confirmar (el chofer escaneó y se
+    /// fue sin confirmar ni rechazar, o un cambio en ruta ya no hace falta). El envío vuelve al
+    /// estado de origen; en un cambio en ruta, al chofer anterior.
+    /// </summary>
+    Task<Result> AnularEntregaPendienteAsync(int envioId, MotivoRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Transportación deshace un "entregué en la filial" marcado por error: el envío vuelve a
+    /// estar en camino con el mismo chofer.
+    /// </summary>
+    Task<Result> DeshacerEntregaEnFilialAsync(int envioId, MotivoRequest request, CancellationToken ct = default);
+
+    /// <summary>Alertas marcadas por la revisión automática que siguen sin resolverse, en el alcance del usuario.</summary>
+    Task<Result<IReadOnlyList<AlertaCustodiaResponse>>> ListarAlertasAbiertasAsync(CancellationToken ct = default);
 }

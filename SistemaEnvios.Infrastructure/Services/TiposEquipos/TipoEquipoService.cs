@@ -7,7 +7,9 @@ using SistemaEnvios.Application.Interfaces.Repositories;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services;
 using SistemaEnvios.Domain.Entities;
+using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.TiposEquipos;
 
@@ -15,7 +17,8 @@ public sealed class TipoEquipoService(
     SistemaEnviosDbContext db,
     IUnitOfWork unitOfWork,
     IValidator<GuardarTipoEquipoRequest> validator,
-    IUserContext userContext) : ITipoEquipoService
+    IUserContext userContext,
+    IAlcanceEnvios alcance) : ITipoEquipoService
 {
     public async Task<Result<TipoEquipoResponse>> ObtenerAsync(int tipoEquipoId, CancellationToken cancellationToken = default)
     {
@@ -40,6 +43,8 @@ public sealed class TipoEquipoService(
 
     public async Task<Result<int>> CrearAsync(GuardarTipoEquipoRequest request, CancellationToken cancellationToken = default)
     {
+        var permitido = await SoloGlobal.VerificarAsync(alcance, cancellationToken);
+        if (permitido.IsFailure) return Result<int>.Failure(permitido.Error!, permitido.ErrorType);
         var validation = await validator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid) return Result<int>.Failure(validation.ToErrorMessage(), ErrorType.Validation);
         if (userContext.UserId is not Guid usuarioId) return Result<int>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
@@ -47,14 +52,18 @@ public sealed class TipoEquipoService(
         var nombre = request.Nombre.Trim();
         if (await db.TiposEquipo.AnyAsync(x => x.Nombre == nombre, cancellationToken)) return Result<int>.Failure("Ya existe un tipo de equipo con el nombre indicado.", ErrorType.Conflict);
 
-        var tipo = new TipoEquipo { Nombre = nombre, Activo = true, FechaCreacion = DateTime.UtcNow, UsuarioCreacionId = usuarioId };
+        var fecha = DateTime.UtcNow;
+        var tipo = new TipoEquipo { Nombre = nombre, Activo = true, FechaCreacion = fecha, UsuarioCreacionId = usuarioId };
         db.TiposEquipo.Add(tipo);
+        RegistroConfiguracion.Registrar(db, SeccionesConfiguracion.TiposEquipo, $"Tipo de equipo «{nombre}»", null, "Creado", usuarioId, fecha);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result<int>.Success(tipo.TipoEquipoId);
     }
 
     public async Task<Result> ActualizarAsync(GuardarTipoEquipoRequest request, CancellationToken cancellationToken = default)
     {
+        var permitido = await SoloGlobal.VerificarAsync(alcance, cancellationToken);
+        if (permitido.IsFailure) return permitido;
         var validation = await validator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid) return Result.Failure(validation.ToErrorMessage(), ErrorType.Validation);
         if (userContext.UserId is not Guid usuarioId) return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
@@ -63,6 +72,8 @@ public sealed class TipoEquipoService(
         if (tipo is null) return Result.Failure("El tipo de equipo no existe.", ErrorType.NotFound);
         var nombre = request.Nombre.Trim();
         if (await db.TiposEquipo.AnyAsync(x => x.TipoEquipoId != request.TipoEquipoId && x.Nombre == nombre, cancellationToken)) return Result.Failure("Ya existe un tipo de equipo con el nombre indicado.", ErrorType.Conflict);
+        if (tipo.Nombre == nombre) return Result.Success();
+        RegistroConfiguracion.Registrar(db, SeccionesConfiguracion.TiposEquipo, "Nombre de un tipo de equipo", tipo.Nombre, nombre, usuarioId, DateTime.UtcNow);
         tipo.Nombre = nombre;
         tipo.FechaModificacion = DateTime.UtcNow;
         tipo.UsuarioModificacionId = usuarioId;
@@ -70,12 +81,20 @@ public sealed class TipoEquipoService(
         return Result.Success();
     }
 
+    /// <remarks>
+    /// No se borra un tipo: hay equipos que lo referencian. Inactivo deja de ofrecerse al registrar
+    /// equipos nuevos; los existentes lo conservan.
+    /// </remarks>
     public async Task<Result> CambiarActivoAsync(int tipoEquipoId, bool activo, CancellationToken cancellationToken = default)
     {
+        var permitido = await SoloGlobal.VerificarAsync(alcance, cancellationToken);
+        if (permitido.IsFailure) return permitido;
         if (userContext.UserId is not Guid usuarioId) return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
         var tipo = await db.TiposEquipo.FindAsync([tipoEquipoId], cancellationToken);
         if (tipo is null) return Result.Failure("El tipo de equipo no existe.", ErrorType.NotFound);
         if (tipo.Activo == activo) return Result.Success();
+        RegistroConfiguracion.Registrar(db, SeccionesConfiguracion.TiposEquipo, $"Tipo de equipo «{tipo.Nombre}»",
+            RegistroConfiguracion.Activo(tipo.Activo), RegistroConfiguracion.Activo(activo), usuarioId, DateTime.UtcNow);
         tipo.Activo = activo;
         tipo.FechaModificacion = DateTime.UtcNow;
         tipo.UsuarioModificacionId = usuarioId;

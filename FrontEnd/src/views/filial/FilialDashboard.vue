@@ -12,6 +12,7 @@ import {
 } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
+import AlertasCustodia from "@/components/custodia/AlertasCustodia.vue";
 import StatCard from "@/components/dashboard/StatCard.vue";
 import { dashboardService } from "@/services/dashboardService";
 import { useUiStore } from "@/stores/uiStore";
@@ -124,6 +125,8 @@ useRefrescoAlVolver(load);
         <RefreshCw :size="15" /> Actualizar
       </button>
     </PageHeader>
+
+    <AlertasCustodia />
 
     <div v-if="loading" class="page-loading">Cargando el tablero…</div>
 

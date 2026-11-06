@@ -61,8 +61,7 @@ public sealed class GlpiClientTests
             BaseUrl = baseUrl,
             AppToken = "token-de-prueba",
             Username = "usuario",
-            Password = "clave",
-            TimeoutSeconds = 1
+            Password = "clave"
         });
 
         var servicios = new ServiceCollection();
@@ -77,6 +76,6 @@ public sealed class GlpiClientTests
         var http = proveedorHttp.CreateClient(GlpiSessionProvider.HttpClientName);
         // Caché nueva por cliente: si se compartiera, una prueba serviría la respuesta de otra.
         return new GlpiClient(
-            http, sesion, new MemoryCache(new MemoryCacheOptions()), NullLogger<GlpiClient>.Instance);
+            http, sesion, new MemoryCache(new MemoryCacheOptions()), NullLogger<GlpiClient>.Instance, new TiemposGlpiFijos(TiemposGlpi.PorOmision));
     }
 }

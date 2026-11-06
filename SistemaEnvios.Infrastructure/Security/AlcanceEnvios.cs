@@ -85,8 +85,12 @@ public sealed class AlcanceEnvios(
 
             // El chofer no tiene filial: lo suyo es lo que tiene asignado ahora mismo. Un usuario
             // con el rol pero sin ChoferInterno vinculado no ve nada.
+            // En un cambio de chofer en ruta, el anterior sigue respondiendo hasta que el nuevo
+            // confirme: mientras tanto también lo ve.
             PerfilAlcance.Chofer when usuario.UserId is Guid choferUsuarioId => query.Where(x =>
-                x.AsignacionesChofer.Any(a => a.Activa && a.ChoferInterno.UsuarioId == choferUsuarioId)),
+                x.AsignacionesChofer.Any(a => a.Activa && (a.ChoferInterno.UsuarioId == choferUsuarioId
+                    || (a.Resultado == ResultadoAsignacionChoferEnum.Pendiente
+                        && a.EntregadoPorChofer != null && a.EntregadoPorChofer.UsuarioId == choferUsuarioId)))),
 
             _ => query.Where(_ => false)
         };
@@ -193,7 +197,7 @@ public sealed class AlcanceEnvios(
         registro.LogWarning(
             "Perfil sin mapear: posición '{Posicion}'; roles {Roles}. Se aplicó el respaldo {Respaldo}, " +
             "así que este usuario aterriza en el módulo equivocado. El alcance solo lo concede un ROL: " +
-            "inserte el nombre exacto de uno de estos roles en dbo.PerfilesPorPosicion (Perfil: 1=Global, 2=Transportacion, 3=Filial, 4=Tecnologia).",
+            "inserte el nombre exacto de uno de estos roles en dbo.PerfilesPorPosicion (Perfil: 1=Global, 2=Transportacion, 3=Filial, 4=Tecnologia, 5=Chofer).",
             posicion, partesRoles, respaldo);
     }
 

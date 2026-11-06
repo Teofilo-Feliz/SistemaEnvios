@@ -52,7 +52,7 @@ const sources = computed(() => ({
 const stats = computed(() => [
   {
     title: "Pendientes de confirmación",
-    value: rows.value.filter((x) => x.status === "ENTREGADO_TRANSPORTACION").length,
+    value: rows.value.filter((x) => x.status === "ENTREGADO_CHOFER").length,
     icon: Clock3,
     tone: "amber",
   },
@@ -108,7 +108,7 @@ const filtered = computed(() =>
 // ya no hay una bandeja de "chofer asignado" esperando un despacho aparte.
 const otherRows = computed(() => filtered.value);
 const ETAPAS_TRANSPORTACION = [
-  "ENTREGADO_TRANSPORTACION",
+  "ENTREGADO_CHOFER",
   "EN_TRANSITO",
   "RECIBIDO_TRANSPORTACION",
   "INCIDENCIA_TRANSPORTACION",

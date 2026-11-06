@@ -12,6 +12,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.Envios;
 
@@ -50,9 +51,16 @@ public sealed class EnvioService(
         // llega a crearse a medias. Solo los nuevos; los heredados de un caso ya están fuera de
         // esta lista por construcción. En paralelo y con tope: en serie, tres tickets con GLPI
         // lento pasaban del minuto y el navegador abandonaba antes.
-        var enGlpi = await ticketsGlpi.ValidarVariosAsync([.. ticketsNuevos!], cancellationToken);
-        if (enGlpi.IsFailure)
-            return Result<EnvioResponse>.Failure(enGlpi.Error!, enGlpi.ErrorType);
+        //
+        // Con la validación apagada desde Configuración (GLPI caído) no se consulta: los tickets
+        // nuevos entran marcados como "sin validar" para revalidarlos cuando GLPI vuelva.
+        var glpiActiva = await ValidacionGlpi.EstaActivaAsync(db, cancellationToken);
+        if (glpiActiva)
+        {
+            var enGlpi = await ticketsGlpi.ValidarVariosAsync([.. ticketsNuevos!], cancellationToken);
+            if (enGlpi.IsFailure)
+                return Result<EnvioResponse>.Failure(enGlpi.Error!, enGlpi.ErrorType);
+        }
         if (userContext.UserId is not Guid usuarioId)
             return Result<EnvioResponse>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
         // Todo se arma en memoria y se guarda con un único SaveChanges, que ya es atómico.
@@ -100,6 +108,8 @@ public sealed class EnvioService(
                 EquipoId = item.EquipoId,
                 NumeroTicket = ticket,
                 EnvioEquipoOrigenId = caso?.EnvioEquipoAperturaId,
+                // El heredado de un caso ya se validó al abrirlo; solo el nuevo puede entrar sin validar.
+                TicketSinValidar = caso is null && !glpiActiva,
                 Observaciones = item.Observaciones?.Trim() ?? "Equipo asociado al envío.",
                 UsuarioSolicitanteId = usuarioId,
                 FechaCreacion = fechaAsociacion,

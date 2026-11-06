@@ -7,4 +7,5 @@ public sealed record IncidenciaResponse(
     int? TransporteId,
     string Descripcion,
     DateTime FechaCreacion,
-    Guid? UsuarioCreacionId);
+    Guid? UsuarioCreacionId,
+    string? Tipo = null);

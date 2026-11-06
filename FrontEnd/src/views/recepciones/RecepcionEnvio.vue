@@ -41,7 +41,8 @@ const sinDescripcion = computed(() => !shipment.value?.observaciones?.trim());
 const conIncidencia = computed(() => items.value.some((x) => x.estado === CON_INCIDENCIA));
 // Misma regla que VerificarEquipoRequestValidator: sin comentario no se documenta la incidencia.
 const sinComentario = computed(() =>
-  items.value.filter((x) => x.estado === CON_INCIDENCIA && !x.observaciones.trim()),
+  // Con incidencia siempre; y un faltante reportado que se da por conforme, también (el backend lo exige).
+  items.value.filter((x) => (x.estado === CON_INCIDENCIA || x.faltante) && !x.observaciones.trim()),
 );
 // Una recepción ya cerrada no se vuelve a completar. El backend lo rechaza con "La recepción ya
 // fue completada", pero para entonces el usuario ya pulsó y recibió un error por hacer algo que
@@ -87,8 +88,13 @@ async function load() {
           modelo: equipo.modelo,
           numeroSerie: equipo.numeroSerie,
           codigoActivo: equipo.codigoActivo,
-          estado: VERIFICADO,
-          observaciones: "",
+          // Reportado como faltante en un cambio de chofer: arranca con incidencia, para que un
+          // clic de rutina no lo dé por recibido. Si apareció, se cambia a Conforme explicándolo.
+          faltante: asociacion.reportadoFaltante === true,
+          estado: asociacion.reportadoFaltante ? CON_INCIDENCIA : VERIFICADO,
+          observaciones: asociacion.reportadoFaltante
+            ? "No llegó: se reportó como faltante en el camino."
+            : "",
         };
       }),
     );
@@ -223,6 +229,10 @@ onMounted(load);
                     {{ item.codigoActivo || "—" }}</small
                   >
                   <small v-if="item.notaEnvio" class="reception-note">{{ item.notaEnvio }}</small>
+                  <small v-if="item.faltante" class="reception-faltante"
+                    >Reportado como faltante en el camino. Si llegó, márcalo Conforme y explica cómo
+                    apareció.</small
+                  >
                 </div>
                 <div class="reception-choice">
                   <label :class="{ active: item.estado === VERIFICADO }">
@@ -235,8 +245,15 @@ onMounted(load);
                   </label>
                 </div>
               </div>
-              <div v-if="item.estado === CON_INCIDENCIA" class="reception-incident">
-                <label :for="`obs-${item.envioEquipoId}`">Descripción de la incidencia</label>
+              <div
+                v-if="item.estado === CON_INCIDENCIA || item.faltante"
+                class="reception-incident"
+              >
+                <label :for="`obs-${item.envioEquipoId}`">{{
+                  item.estado === CON_INCIDENCIA
+                    ? "Descripción de la incidencia"
+                    : "¿Cómo apareció? (obligatorio)"
+                }}</label>
                 <textarea
                   :id="`obs-${item.envioEquipoId}`"
                   v-model="item.observaciones"
@@ -359,6 +376,10 @@ onMounted(load);
 }
 .reception-note {
   font-style: italic;
+}
+.reception-faltante {
+  color: #8a1c22;
+  font-weight: 600;
 }
 .reception-choice {
   display: flex;

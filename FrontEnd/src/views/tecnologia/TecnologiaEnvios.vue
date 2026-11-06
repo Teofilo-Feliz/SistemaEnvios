@@ -151,7 +151,7 @@ watch(
 <template>
   <div v-if="vista">
     <PageHeader :title="vista.titulo" :subtitle="vista.subtitulo">
-      <RouterLink class="btn btn-ghost" to="/tecnologia/notificaciones">
+      <RouterLink class="btn btn-ghost" to="/notificaciones">
         <Bell :size="15" /> Notificaciones
         <strong v-if="notificationCount">{{ notificationCount }}</strong>
       </RouterLink>

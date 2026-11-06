@@ -9,6 +9,10 @@ using SistemaEnvios.Application.Security;
 
 namespace SistemaEnvios.Api.Controllers.Catalogos;
 
+/// <summary>
+/// Tipos de equipo. Leer es de quien consulta envíos; crear, renombrar y activar/desactivar es del
+/// perfil Global desde Configuración, verificado en el servicio.
+/// </summary>
 [ApiController]
 [Route("api/tipos-equipos")]
 public sealed class TiposEquiposController(ITipoEquipoService service) : ControllerBase
@@ -26,7 +30,7 @@ public sealed class TiposEquiposController(ITipoEquipoService service) : Control
         (await service.ObtenerAsync(tipoEquipoId, cancellationToken)).ToActionResult(this);
 
     [HttpPost]
-    [Authorize(Policy = PermissionNames.CatalogosAdministrar)]
+    [Authorize(Policy = PermissionNames.EnviosConsultar)] // Escribir: perfil Global, en el servicio.
     public async Task<IActionResult> Crear(
         [FromBody] GuardarTipoEquipoRequest request,
         CancellationToken cancellationToken)
@@ -36,7 +40,7 @@ public sealed class TiposEquiposController(ITipoEquipoService service) : Control
     }
 
     [HttpPut("{tipoEquipoId:int}")]
-    [Authorize(Policy = PermissionNames.CatalogosAdministrar)]
+    [Authorize(Policy = PermissionNames.EnviosConsultar)] // Escribir: perfil Global, en el servicio.
     public async Task<IActionResult> Actualizar(
         int tipoEquipoId,
         [FromBody] GuardarTipoEquipoRequest request,
@@ -51,7 +55,7 @@ public sealed class TiposEquiposController(ITipoEquipoService service) : Control
     }
 
     [HttpPatch("{tipoEquipoId:int}/activo")]
-    [Authorize(Policy = PermissionNames.CatalogosAdministrar)]
+    [Authorize(Policy = PermissionNames.EnviosConsultar)] // Escribir: perfil Global, en el servicio.
     public async Task<IActionResult> CambiarActivo(
         int tipoEquipoId,
         [FromBody] CambiarActivoRequest request,

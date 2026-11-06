@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -8,33 +8,84 @@ import { aPagina, filas } from "@/services/paginacion";
 import BaseCard from "@/components/common/BaseCard.vue";
 import BaseTable from "@/components/common/BaseTable.vue";
 import { notificacionService } from "@/services/notificacionService";
+import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 
+// Una sola pantalla para todos los perfiles: qué avisos entran lo decide el servidor por el
+// perfil. El Global (superadministrador) ve todos y es el único con filtros y con historial.
 const router = useRouter();
+const auth = useAuthStore();
 const ui = useUiStore();
 const loading = ref(true);
 const rows = ref([]);
 const page = ref(1);
 const pageSize = 10;
 const totalItems = ref(0);
-const columns = [
+
+const TIPOS = [
+  { valor: "", texto: "Todos los tipos" },
+  { valor: "ENVIO_DISPONIBLE_TECNOLOGIA", texto: "Envío listo para retirar (Tecnología)" },
+  { valor: "CUSTODIA_ESCANEO_SIN_CONFIRMAR", texto: "Chofer sin confirmar" },
+  { valor: "CUSTODIA_QR_VENCIDO", texto: "QR vencido" },
+  { valor: "CUSTODIA_RECEPCION_PENDIENTE", texto: "Recepción pendiente en filial" },
+  { valor: "CUSTODIA_INCIDENCIA_EN_RUTA", texto: "Problema en el camino / cambio rechazado" },
+  { valor: "CUSTODIA_FALTANTE_EN_CAMBIO", texto: "Faltan equipos tras un cambio de chofer" },
+  { valor: "GLPI_TICKET_RECHAZADO", texto: "Ticket rechazado por GLPI" },
+  { valor: "GLPI_RESPONDE", texto: "GLPI responde de nuevo" },
+];
+const tipo = ref("");
+const buscar = ref("");
+const incluirResueltas = ref(false);
+
+const titulo = computed(() =>
+  auth.perfilNombre === "Tecnologia" ? "Notificaciones de Tecnología" : "Notificaciones",
+);
+const subtitulo = computed(() => {
+  if (auth.esGlobal) return "Todos los avisos del sistema: Tecnología y custodia de los choferes";
+  if (auth.perfilNombre === "Tecnologia")
+    return "Avisos de envíos que Transportación ya recibió y están listos para retirar";
+  return "Alertas de custodia: chofer sin confirmar, QR vencido, recepción pendiente y problemas en el camino";
+});
+
+const columns = computed(() => [
   { key: "title", label: "Notificación" },
   { key: "message", label: "Mensaje" },
   { key: "shipment", label: "Envío" },
+  ...(auth.esGlobal ? [{ key: "destino", label: "Para" }] : []),
+  ...(auth.esGlobal && incluirResueltas.value ? [{ key: "estado", label: "Estado" }] : []),
   { key: "created", label: "Recibida" },
-];
+]);
+
+// Un aviso sin envío ("GLPI responde de nuevo") lleva a donde se actúa: Configuración.
+const verAviso = (row) =>
+  router.push(
+    row.envioId ? `/envios/${row.envioId}` : "/administracion/configuracion?seccion=glpi",
+  );
+const DESTINOS = {
+  TECNOLOGIA: "Tecnología",
+  TRANSPORTACION: "Filial y Transportación",
+  GLOBAL: "Administración",
+};
 
 async function load() {
   loading.value = true;
   try {
-    const pagina = await notificacionService.listTechnology({ page: page.value, pageSize });
+    const params = { page: page.value, pageSize };
+    if (auth.esGlobal) {
+      if (tipo.value) params.tipo = tipo.value;
+      if (buscar.value.trim()) params.buscar = buscar.value.trim();
+      if (incluirResueltas.value) params.incluirResueltas = true;
+    }
+    const pagina = await notificacionService.mias(params);
     totalItems.value = aPagina(pagina).totalItems;
     rows.value = filas(pagina).map((item) => ({
       id: item.notificacionId,
       envioId: item.envioId,
       title: item.titulo,
-      shipment: item.numeroEnvio,
+      shipment: item.numeroEnvio || "—",
+      destino: DESTINOS[item.destinatarioRol] || item.destinatarioRol,
+      estado: item.pendiente ? "Pendiente" : "Resuelta",
       created: new Date(item.fechaCreacion).toLocaleString("es-DO"),
       message: item.mensaje,
     }));
@@ -45,29 +96,44 @@ async function load() {
   }
 }
 
+function filtrar() {
+  if (page.value === 1) load();
+  else page.value = 1;
+}
+
 onMounted(load);
 // Al volver a esta pestaña los datos pueden haber cambiado en otra máquina.
 useRefrescoAlVolver(load);
 watch(page, load);
+watch([tipo, incluirResueltas], filtrar);
 </script>
 
 <template>
   <div>
-    <PageHeader
-      title="Notificaciones de Tecnología"
-      subtitle="Avisos de envíos que Transportación ya recibió y están listos para retirar"
-    >
+    <PageHeader :title="titulo" :subtitle="subtitulo">
       <button class="btn btn-ghost" :disabled="loading" @click="load">
         <RefreshCw :size="15" /> Actualizar
       </button>
     </PageHeader>
-    <BaseCard title="Avisos recibidos" :padded="false">
-      <BaseTable
-        :columns="columns"
-        :rows="rows"
-        :loading="loading"
-        @view="(row) => router.push(`/envios/${row.envioId}`)"
+    <div v-if="auth.esGlobal" class="simple-toolbar filtros-notificaciones">
+      <select v-model="tipo" class="form-control" aria-label="Tipo de notificación">
+        <option v-for="opcion in TIPOS" :key="opcion.valor" :value="opcion.valor">
+          {{ opcion.texto }}
+        </option>
+      </select>
+      <input
+        v-model="buscar"
+        class="form-control"
+        placeholder="Número de envío"
+        @keyup.enter="filtrar"
       />
+      <label class="incluir-resueltas">
+        <input v-model="incluirResueltas" type="checkbox" /> Incluir resueltas
+      </label>
+      <button class="btn btn-primary" :disabled="loading" @click="filtrar">Buscar</button>
+    </div>
+    <BaseCard :title="incluirResueltas ? 'Avisos' : 'Avisos pendientes'" :padded="false">
+      <BaseTable :columns="columns" :rows="rows" :loading="loading" @view="verAviso" />
       <Pagination
         :page="page"
         :total="totalItems"
@@ -77,3 +143,16 @@ watch(page, load);
     </BaseCard>
   </div>
 </template>
+
+<style scoped>
+.filtros-notificaciones {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.incluir-resueltas {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+</style>

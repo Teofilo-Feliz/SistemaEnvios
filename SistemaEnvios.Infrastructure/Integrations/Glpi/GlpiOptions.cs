@@ -23,8 +23,6 @@ public sealed class GlpiOptions
     /// </summary>
     public int SessionTtlMinutes { get; set; } = 45;
 
-    public int TimeoutSeconds { get; set; } = 15;
-
     /// <summary>
     /// GLPI resuelve rutas relativas contra apirest.php, así que la base tiene que terminar en
     /// barra: sin ella, <c>new Uri(base, "Ticket/1")</c> descarta el último segmento y la
@@ -59,8 +57,5 @@ public sealed class GlpiOptions
 
         if (SessionTtlMinutes is < 1 or > 240)
             throw new InvalidOperationException($"'{Seccion}:{nameof(SessionTtlMinutes)}' debe estar entre 1 y 240.");
-
-        if (TimeoutSeconds is < 1 or > 120)
-            throw new InvalidOperationException($"'{Seccion}:{nameof(TimeoutSeconds)}' debe estar entre 1 y 120.");
     }
 }

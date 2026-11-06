@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Swal from "sweetalert2";
 import {
@@ -10,6 +10,7 @@ import {
   Printer,
   RefreshCw,
   Route,
+  Undo2,
   UserRoundCog,
 } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -20,6 +21,7 @@ import BaseTable from "@/components/common/BaseTable.vue";
 import EquipoInfoCard from "@/components/equipos/EquipoInfoCard.vue";
 import ModalCard from "@/components/common/ModalCard.vue";
 import PanelEntregaChofer from "@/components/custodia/PanelEntregaChofer.vue";
+import LineaDeTiempoEnvio from "@/components/custodia/LineaDeTiempoEnvio.vue";
 import { envioService } from "@/services/envioService";
 import { custodiaService } from "@/services/custodiaService";
 import { equipoService } from "@/services/equipoService";
@@ -32,6 +34,7 @@ import { isInternalTransport, isPrivateTransport } from "@/utils/transport";
 import { etiquetaDocumento } from "@/utils/documento";
 import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { AMBITO_TRAMO, cargarTiposIncidencia, tiposActivos } from "@/utils/tiposIncidencia";
 
 const route = useRoute();
 const router = useRouter();
@@ -39,7 +42,6 @@ const ui = useUiStore();
 const auth = useAuthStore();
 const deliveryOpen = ref(false);
 const delivering = ref(false);
-const confirmingTransport = ref(false);
 const registeringArrival = ref(false);
 const cambiandoChofer = ref(false);
 const tab = ref("summary");
@@ -63,6 +65,7 @@ const tabs = [
   ["transport", "Transportación"],
   ["reception", "Recepción"],
   ["history", "Historial"],
+  ["linea", "Línea de tiempo"],
   ["incidents", "Incidencias"],
 ];
 const equipCols = [
@@ -135,7 +138,10 @@ const mappedEquipment = computed(() =>
       equipment: detalle ? `${detalle.marca} ${detalle.modelo}` : `Equipo #${x.equipoId}`,
       serial: detalle?.numeroSerie || "—",
       asset: detalle?.codigoActivo || "—",
-      ticket: x.numeroTicket || "—",
+      // Entró con la validación de GLPI apagada desde Configuración y aún no se revalidó.
+      ticket: x.ticketSinValidar
+        ? `${x.numeroTicket} · sin validar en GLPI`
+        : x.numeroTicket || "—",
       observations: x.observaciones || "—",
     };
   }),
@@ -224,32 +230,6 @@ async function load() {
     loading.value = false;
   }
 }
-async function confirmTransport() {
-  if (
-    !transport.value?.transporteId ||
-    stateCode(shipment.value?.estadoEnvioId) !== "ENTREGADO_TRANSPORTACION" ||
-    transport.value.entregaConfirmada
-  )
-    return;
-  if (
-    !(await confirmAction({
-      title: "Confirmar recepción en Transportación",
-      text: `¿Confirmas la recepción del envío ${shipment.value.numeroEnvio}? Pasará a En tránsito.`,
-      confirmText: "Confirmar recepción",
-    }))
-  )
-    return;
-  confirmingTransport.value = true;
-  try {
-    await transporteService.confirm(transport.value.transporteId);
-    ui.showToast("Transportación confirmada.", "success");
-    await load();
-  } catch (error) {
-    ui.showToast(error.userMessage || "No fue posible confirmar la transportación.", "error");
-  } finally {
-    confirmingTransport.value = false;
-  }
-}
 // Envío interno listo para salir: la filial lo entrega en la ida (EN_FILIAL) y Transportación
 // en la vuelta (EN_TRANSPORTACION, con el chofer ya asignado).
 const puedeEntregarAChofer = computed(() => {
@@ -303,12 +283,41 @@ const puedeContinuarEnRuta = computed(
     puedeCambiarChoferEnRuta.value &&
     stateCode(shipment.value?.estadoEnvioId) === "INCIDENCIA_TRANSPORTACION",
 );
-const tiposIncidenciaEnRuta = [
-  ["AVERIA", "Avería del vehículo"],
-  ["ACCIDENTE", "Accidente"],
-  ["SALUD", "Salud del chofer"],
-  ["OTRO", "Otro"],
-];
+// El chofer marcó "Entregué en la filial" por error (o en otra filial) y la filial aún no empezó
+// a recibir: Transportación lo deshace y el envío vuelve a estar en camino con él.
+const puedeDeshacerEntregaFilial = computed(
+  () =>
+    stateCode(shipment.value?.estadoEnvioId) === "PENDIENTE_RECEPCION_FILIAL" &&
+    auth.can("transportes.gestionar") &&
+    !auth.esFilial,
+);
+async function deshacerEntregaFilial() {
+  const { isConfirmed, value } = await Swal.fire({
+    title: "Deshacer entrega en la filial",
+    html: "<p>El envío vuelve a estar en camino con el mismo chofer. Úsalo si marcó la entrega por error o en otra filial.</p>",
+    input: "textarea",
+    inputPlaceholder: "¿Qué pasó? Ej.: lo marcó en la filial equivocada",
+    inputAttributes: { maxlength: "2000" },
+    showCancelButton: true,
+    confirmButtonText: "Deshacer entrega",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+    confirmButtonColor: "#3d5f70",
+    cancelButtonColor: "#6b7c87",
+    inputValidator: (v) => (v?.trim() ? undefined : "Escribe qué pasó."),
+  });
+  if (!isConfirmed) return;
+  cambiandoChofer.value = true;
+  try {
+    await custodiaService.deshacerEntregaFilial(route.params.id, value.trim());
+    ui.showToast("Entrega deshecha: el envío sigue en camino con el chofer.", "success");
+    await load();
+  } catch (error) {
+    ui.showToast(error.userMessage || "No fue posible deshacer la entrega.", "error");
+  } finally {
+    cambiandoChofer.value = false;
+  }
+}
 async function cambiarChoferEnRuta() {
   let choferes = [];
   try {
@@ -328,8 +337,16 @@ async function cambiarChoferEnRuta() {
         `<option value="${x.choferInternoId}">${escapeHtml(x.nombreCompleto)} (${escapeHtml(x.numeroEmpleado)})</option>`,
     )
     .join("");
-  const opcionesTipo = tiposIncidenciaEnRuta
-    .map(([valor, texto]) => `<option value="${valor}">${texto}</option>`)
+  try {
+    await cargarTiposIncidencia();
+  } catch (error) {
+    return ui.showToast(
+      error.userMessage || "No fue posible cargar los tipos de incidencia.",
+      "error",
+    );
+  }
+  const opcionesTipo = tiposActivos(AMBITO_TRAMO)
+    .map((t) => `<option value="${t.codigo}">${escapeHtml(t.nombre)}</option>`)
     .join("");
   const { isConfirmed, value } = await Swal.fire({
     title: "Cambiar chofer",
@@ -488,6 +505,14 @@ function printPage() {
   window.print();
 }
 onMounted(load);
+// Desde la campana se puede abrir otro envío estando en uno: la ruta cambia pero la pantalla se
+// reutiliza. Sin esto quedaban los datos del anterior y los botones actuaban sobre el nuevo.
+watch(
+  () => route.params.id,
+  (id, anterior) => {
+    if (id && id !== anterior) load();
+  },
+);
 // Al volver a esta pestaña los datos pueden haber cambiado en otra máquina.
 useRefrescoAlVolver(load);
 </script>
@@ -560,6 +585,13 @@ useRefrescoAlVolver(load);
         @click="cambiarChoferEnRuta"
       >
         <UserRoundCog :size="16" /> Cambiar chofer</button
+      ><button
+        v-if="puedeDeshacerEntregaFilial"
+        class="btn btn-secondary"
+        :disabled="cambiandoChofer"
+        @click="deshacerEntregaFilial"
+      >
+        <Undo2 :size="16" /> Deshacer entrega en filial</button
       ><button class="btn btn-ghost" @click="load">
         <RefreshCw :size="16" /> Actualizar
       </button></PageHeader
@@ -605,6 +637,7 @@ useRefrescoAlVolver(load);
       :envio-id="shipment.envioId"
       :equipos="equiposParaImprimir"
       :transporte="transport"
+      :hacia-filial="esEnvioHaciaFilial"
       @cambio="load"
     />
     <nav class="detail-tabs">
@@ -636,10 +669,17 @@ useRefrescoAlVolver(load);
       >
     </div>
     <BaseCard v-else-if="tab === 'equipment'" title="Equipos del envío" :padded="false"
-      ><BaseTable :columns="equipCols" :rows="mappedEquipment" @view="verEquipo"
+      ><p v-if="equipment.some((x) => x.ticketSinValidar)" class="aviso-ticket-sin-validar">
+        Hay tickets que entraron sin validar en GLPI (la validación estaba apagada). Se revalidan
+        desde Configuración.
+      </p>
+      <BaseTable :columns="equipCols" :rows="mappedEquipment" @view="verEquipo"
     /></BaseCard>
     <BaseCard v-else-if="tab === 'history'" title="Historial real del envío"
       ><ShipmentTimeline :events="events" @ver-incidencia="incidenciasAbiertas = true"
+    /></BaseCard>
+    <BaseCard v-else-if="tab === 'linea'" title="Línea de tiempo: estados y custodia"
+      ><LineaDeTiempoEnvio :envio-id="route.params.id"
     /></BaseCard>
     <BaseCard v-else-if="tab === 'transport'" title="Transportación"
       ><div v-if="transport">
@@ -679,18 +719,6 @@ useRefrescoAlVolver(load);
             <dd>{{ transport.documentoResponsable }}</dd>
           </div>
         </dl>
-        <button
-          v-if="
-            auth.can('transportes.confirmar') &&
-            stateCode(shipment.estadoEnvioId) === 'ENTREGADO_TRANSPORTACION' &&
-            !transport.entregaConfirmada
-          "
-          class="btn btn-primary"
-          :disabled="confirmingTransport"
-          @click="confirmTransport"
-        >
-          {{ confirmingTransport ? "Confirmando…" : "Confirmar transportación" }}
-        </button>
         <!--
           Solo el institucional. El privado se recibe desde Tecnología → Por recibir, que abre la
           pantalla de recepción y deja marcar cada equipo conforme o con incidencia. Aquí había un
@@ -860,5 +888,13 @@ useRefrescoAlVolver(load);
 <style scoped>
 .modal-link {
   font-size: 12.5px;
+}
+.aviso-ticket-sin-validar {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid #f3dcb0;
+  background: #fff7e6;
+  color: #8a5a00;
+  font-size: 12px;
 }
 </style>

@@ -8,9 +8,15 @@ import StatusBadge from "@/components/common/StatusBadge.vue";
 import { incidenciaService } from "@/services/incidenciaService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
+import {
+  cargarTiposIncidencia,
+  nombreTipoIncidencia,
+  todosLosTipos,
+} from "@/utils/tiposIncidencia";
 
 const ui = useUiStore();
 const filter = ref("");
+const tipo = ref("");
 const loading = ref(true);
 const rows = ref([]);
 const page = ref(1);
@@ -26,6 +32,7 @@ async function load() {
       page: page.value,
       pageSize,
       search: filter.value.trim() || undefined,
+      tipo: tipo.value || undefined,
     });
     rows.value = filas(pagina);
     totalItems.value = aPagina(pagina).totalItems;
@@ -43,8 +50,12 @@ function buscar() {
   load();
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  cargarTiposIncidencia().catch(() => {});
+});
 watch(page, load);
+watch(tipo, buscar);
 </script>
 
 <template>
@@ -64,6 +75,12 @@ watch(page, load);
         placeholder="Buscar por descripción o número de envío"
         @keyup.enter="buscar"
       />
+      <select v-model="tipo" class="form-control filtro-tipo" aria-label="Tipo de incidencia">
+        <option value="">Todos los tipos</option>
+        <option v-for="t in todosLosTipos()" :key="t.codigo" :value="t.codigo">
+          {{ t.nombre }}{{ t.activo ? "" : " (inactivo)" }}
+        </option>
+      </select>
       <button class="btn btn-primary" :disabled="loading" @click="buscar">Buscar</button>
     </div>
     <div v-if="loading" class="page-loading">Cargando incidencias…</div>
@@ -76,6 +93,7 @@ watch(page, load);
               >INC-{{ item.incidenciaId }} · Envío {{ item.numeroEnvio || item.envioId }}</strong
             >
             <span>Equipo asociado: {{ item.envioEquipoId || "General" }}</span>
+            <span v-if="item.tipo">Tipo: {{ nombreTipoIncidencia(item.tipo) }}</span>
           </div>
           <StatusBadge status="open" />
         </div>

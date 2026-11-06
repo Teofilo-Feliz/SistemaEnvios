@@ -78,9 +78,11 @@ public sealed class CustodiaEsquemaSqlServerTests
             CROSS JOIN (SELECT TOP (1) ChoferInternoId FROM dbo.ChoferesInternos) c
             CROSS JOIN (SELECT TOP (1) EstadoEnvioId FROM dbo.EstadosEnvio) e
             """, conexion, transaccion).ExecuteReaderAsync();
-        Skip.IfNot(await datos.ReadAsync(), "La base no tiene ningún transporte para probar.");
-        var (envio, transporte, chofer, estado) = (datos.GetInt32(0), datos.GetInt32(1), datos.GetInt32(2), datos.GetInt32(3));
+        // El lector se cierra antes de saltar: abierto, el rollback de la transacción falla.
+        var hay = await datos.ReadAsync();
+        var (envio, transporte, chofer, estado) = hay ? (datos.GetInt32(0), datos.GetInt32(1), datos.GetInt32(2), datos.GetInt32(3)) : default;
         await datos.CloseAsync();
+        Skip.IfNot(hay, "La base no tiene ningún transporte para probar.");
 
         const string insertar = """
             INSERT INTO dbo.AsignacionesChofer

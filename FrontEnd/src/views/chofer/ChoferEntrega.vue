@@ -42,9 +42,11 @@ const mensajeResultado = {
 async function cargar() {
   error.value = "";
   try {
-    // Las marcas de una carga anterior no valen: la lista de equipos pudo cambiar.
-    marcados.clear();
     const { data } = await choferService.abrirEntrega(token.value, route.query.desde);
+    // Se conservan las marcas de los equipos que siguen en la lista (si falló el envío, no hay
+    // que volver a marcarlos todos); las de equipos que ya no están se descartan.
+    const vigentes = new Set((data.equipos || []).map((x) => x.envioEquipoId));
+    for (const id of [...marcados]) if (!vigentes.has(id)) marcados.delete(id);
     entrega.value = data;
   } catch (e) {
     error.value = e.userMessage || "No fue posible abrir la entrega.";
@@ -58,11 +60,21 @@ function alternar(id) {
   else marcados.add(id);
 }
 
+// Solo en un cambio de chofer en ruta se puede confirmar con faltantes: el chofer nuevo recibe
+// en la carretera lo que traía el anterior, y lo que no le llegó queda a nombre de aquel.
+const esCambioDeChofer = computed(() => Boolean(entrega.value?.choferAnterior));
+const puedeConFaltantes = computed(
+  () => esCambioDeChofer.value && marcados.size > 0 && faltantes.value.length > 0,
+);
+
 async function confirmar() {
+  const conFaltantes = faltantes.value.length > 0;
   const ok = await confirmAction({
-    title: "Confirmar que tienes los equipos",
-    html: `<p>Desde este momento <strong>respondes tú</strong> por los ${entrega.value.equipos.length} equipo(s) del envío ${escapeHtml(entrega.value.numeroEnvio)}.</p>`,
-    confirmText: "Sí, los tengo",
+    title: conFaltantes ? "Confirmar con equipos faltantes" : "Confirmar que tienes los equipos",
+    html: conFaltantes
+      ? `<p>Recibes <strong>${marcados.size}</strong> de ${entrega.value.equipos.length} equipo(s) del envío ${escapeHtml(entrega.value.numeroEnvio)}.</p><p>Faltan: <strong>${faltantes.value.map((x) => escapeHtml(x.codigoActivo || x.numeroSerie)).join(", ")}</strong>. Quedarán reportados a nombre de ${escapeHtml(entrega.value.choferAnterior)}.</p>`
+      : `<p>Desde este momento <strong>respondes tú</strong> por los ${entrega.value.equipos.length} equipo(s) del envío ${escapeHtml(entrega.value.numeroEnvio)}.</p>`,
+    confirmText: conFaltantes ? "Sí, confirmo con faltantes" : "Sí, los tengo",
   });
   if (!ok) return;
   enviando.value = true;
@@ -70,6 +82,7 @@ async function confirmar() {
     const ubicacion = await obtenerUbicacion();
     await choferService.confirmar(token.value, {
       envioEquipoIds: [...marcados],
+      envioEquipoIdsFaltantes: conFaltantes ? faltantes.value.map((x) => x.envioEquipoId) : [],
       latitud: ubicacion?.latitud ?? null,
       longitud: ubicacion?.longitud ?? null,
     });
@@ -144,6 +157,11 @@ watch(token, () => {
       </template>
 
       <template v-else-if="!rechazando">
+        <p v-if="esCambioDeChofer" class="chofer-aviso info">
+          Transportación te pasó este envío; lo traía <strong>{{ entrega.choferAnterior }}</strong
+          >. Marca los equipos que recibes. Si falta alguno, puedes confirmar igual y quedará
+          reportado a su nombre.
+        </p>
         <div class="chofer-card">
           <h2>Verifica cada equipo ({{ marcados.size }}/{{ entrega.equipos.length }})</h2>
           <label
@@ -173,7 +191,17 @@ watch(token, () => {
         >
           <CheckCircle2 :size="20" /> Confirmo que tengo los equipos
         </button>
-        <p v-if="!todos" class="chofer-vacio">Marca todos los equipos para confirmar.</p>
+        <button
+          v-if="puedeConFaltantes"
+          type="button"
+          class="chofer-boton peligro"
+          style="margin-top: 10px"
+          :disabled="enviando"
+          @click="confirmar"
+        >
+          <CheckCircle2 :size="20" /> Confirmar con {{ faltantes.length }} faltante(s)
+        </button>
+        <p v-else-if="!todos" class="chofer-vacio">Marca todos los equipos para confirmar.</p>
         <button
           type="button"
           class="chofer-boton peligro"

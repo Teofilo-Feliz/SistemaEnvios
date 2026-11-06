@@ -62,16 +62,26 @@ export const MODULOS_POR_PERFIL = {
     inicio: "/tecnologia/pendientes",
     // Necesita /envios y /equipos porque desde sus propias pantallas se abre el detalle de un
     // envío y la ficha de un equipo; sin ellas los enlaces de su módulo mueren en /unauthorized.
-    rutas: ["/tecnologia", "/envios", "/equipos", "/incidencias", "/perfil", "/unauthorized"],
-    grupos: ["tecnologia", "envios", "equipos"],
+    rutas: [
+      "/tecnologia",
+      "/envios",
+      "/equipos",
+      "/incidencias",
+      "/custodia",
+      // La campana y "Ver todas" llevan aquí; sin esto el guardián lo devolvía al inicio.
+      "/notificaciones",
+      "/perfil",
+      "/unauthorized",
+    ],
+    grupos: ["tecnologia", "envios", "equipos", "custodia"],
   },
 
   Filial: {
     inicio: "/filial",
     // Crear y consultar envíos vive en /envios, pero es parte del trabajo de la filial: son
     // las entradas "Crear envío" y "Mis envíos" de su propio menú.
-    rutas: ["/filial", "/envios", "/perfil", "/unauthorized"],
-    grupos: ["filial"],
+    rutas: ["/filial", "/envios", "/custodia", "/notificaciones", "/perfil", "/unauthorized"],
+    grupos: ["filial", "custodia"],
   },
 
   // El chofer trabaja desde su flota, en una pantalla propia y sin menú. No ve envíos, equipos
@@ -85,8 +95,15 @@ export const MODULOS_POR_PERFIL = {
   Transportacion: {
     inicio: "/transportacion",
     // El detalle del envío se abre desde sus propias tablas, así que necesita /envios.
-    rutas: ["/transportacion", "/envios", "/perfil", "/unauthorized"],
-    grupos: ["transportacion"],
+    rutas: [
+      "/transportacion",
+      "/envios",
+      "/custodia",
+      "/notificaciones",
+      "/perfil",
+      "/unauthorized",
+    ],
+    grupos: ["transportacion", "custodia"],
   },
 };
 

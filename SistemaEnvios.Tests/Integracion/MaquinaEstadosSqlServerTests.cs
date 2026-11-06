@@ -17,15 +17,13 @@ public sealed class MaquinaEstadosSqlServerTests
     private static string? Cadena => Environment.GetEnvironmentVariable("SISTEMAENVIOS_TEST_SQL");
 
     /// <summary>
-    /// Interno filial → Tecnología. La entrega es al chofer con QR (bloque de custodia, abajo);
-    /// ENTREGADO_TRANSPORTACION → EN_TRANSITO sigue por los envíos del flujo anterior.
+    /// Interno filial → Tecnología. La entrega es al chofer con QR (bloque de custodia, abajo).
     /// </summary>
     public static TheoryData<string, string> Requeridas
     {
         get
         {
             var datos = new TheoryData<string, string>();
-            datos.Add(EstadoEnvioCodigos.EntregadoATransportacion, EstadoEnvioCodigos.EnTransito);
             datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.RecibidoPorTransportacion);
             datos.Add(EstadoEnvioCodigos.RecibidoPorTransportacion, EstadoEnvioCodigos.RecibidoPorTecnologia);
             // Privado: no pasa por Transportación y conserva espera y revisión.
@@ -56,6 +54,8 @@ public sealed class MaquinaEstadosSqlServerTests
             datos.Add(EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.PendienteRecepcionFilial);
             datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilial);
             datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilialConIncidencia);
+            // Deshacer un "entregué en la filial" marcado por error (Transportación).
+            datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.EnTransito);
             return datos;
         }
     }
@@ -80,6 +80,9 @@ public sealed class MaquinaEstadosSqlServerTests
             // Reemplazadas por la entrega al chofer con QR (20261106_CustodiaChofer_Activar.sql).
             datos.Add(EstadoEnvioCodigos.EnFilial, EstadoEnvioCodigos.EntregadoATransportacion);
             datos.Add(EstadoEnvioCodigos.EnTransportacion, EstadoEnvioCodigos.EnTransito);
+            // El flujo anterior, retirado al migrar los envíos en curso
+            // (20261106_CustodiaChofer_EnviosEnCurso.sql).
+            datos.Add(EstadoEnvioCodigos.EntregadoATransportacion, EstadoEnvioCodigos.EnTransito);
             return datos;
         }
     }

@@ -8,6 +8,8 @@ using SistemaEnvios.Application.Interfaces.Services;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Application.Interfaces.Security;
+using SistemaEnvios.Domain.Constants;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.Incidencias;
 
@@ -71,6 +73,22 @@ public sealed class IncidenciaService : IIncidenciaService
             }
         }
 
+        // La de un equipo exige un tipo activo "por equipo"; la general puede ir sin tipo, pero si lo
+        // trae tiene que estar activo en el catálogo.
+        string? tipo = null;
+        if (request.EnvioEquipoId.HasValue || !string.IsNullOrWhiteSpace(request.Tipo))
+        {
+            var ambito = request.EnvioEquipoId.HasValue ? AmbitosIncidencia.Equipo : null;
+            var catalogo = await CatalogoTiposIncidencia.BuscarActivoAsync(_db, request.Tipo, ambito, cancellationToken);
+            if (catalogo is null)
+                return Result<int>.Failure(
+                    request.EnvioEquipoId.HasValue
+                        ? "Seleccione el tipo de incidencia del equipo."
+                        : "El tipo de incidencia no existe o está inactivo.",
+                    ErrorType.Validation);
+            tipo = catalogo.Codigo;
+        }
+
         if (request.TransporteId.HasValue)
         {
             var transportePerteneceAlEnvio = await _db.Transportes.AnyAsync(
@@ -88,6 +106,7 @@ public sealed class IncidenciaService : IIncidenciaService
             EnvioId = request.EnvioId,
             EnvioEquipoId = request.EnvioEquipoId,
             TransporteId = request.TransporteId,
+            Tipo = tipo,
             Descripcion = request.Descripcion.Trim(),
             UsuarioCreacionId = usuarioId,
             FechaCreacion = DateTime.UtcNow
@@ -103,7 +122,7 @@ public sealed class IncidenciaService : IIncidenciaService
     {
         var incidencia = await _db.Incidencias.AsNoTracking().Where(x => x.IncidenciaId == incidenciaId)
             .Select(x => new IncidenciaResponse(x.IncidenciaId, x.EnvioId, x.EnvioEquipoId, x.TransporteId,
-                x.Descripcion, x.FechaCreacion, x.UsuarioCreacionId)).FirstOrDefaultAsync(cancellationToken);
+                x.Descripcion, x.FechaCreacion, x.UsuarioCreacionId, x.Tipo)).FirstOrDefaultAsync(cancellationToken);
         return incidencia is null ? Result<IncidenciaResponse>.Failure("La incidencia no existe.", ErrorType.NotFound) : Result<IncidenciaResponse>.Success(incidencia);
     }
 
@@ -118,7 +137,7 @@ public sealed class IncidenciaService : IIncidenciaService
         var pagina = await _db.Incidencias.AsNoTracking().Where(x => x.EnvioId == envioId)
             .OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.IncidenciaId)
             .PaginarAsync(request, x => new IncidenciaResponse(x.IncidenciaId, x.EnvioId, x.EnvioEquipoId, x.TransporteId,
-                x.Descripcion, x.FechaCreacion, x.UsuarioCreacionId), cancellationToken);
+                x.Descripcion, x.FechaCreacion, x.UsuarioCreacionId, x.Tipo), cancellationToken);
         return Result<PaginaResponse<IncidenciaResponse>>.Success(pagina);
     }
 
@@ -137,6 +156,11 @@ public sealed class IncidenciaService : IIncidenciaService
             .Where(x => enviosVisibles.Any(e => e.EnvioId == x.EnvioId));
 
         if (request.EnvioId.HasValue) query = query.Where(x => x.EnvioId == request.EnvioId);
+        if (!string.IsNullOrWhiteSpace(request.Tipo))
+        {
+            var tipo = request.Tipo.Trim();
+            query = query.Where(x => x.Tipo == tipo);
+        }
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var termino = request.Search.Trim();
@@ -145,7 +169,7 @@ public sealed class IncidenciaService : IIncidenciaService
 
         var pagina = await query.OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.IncidenciaId)
             .PaginarAsync(request, x => new IncidenciaListadoResponse(x.IncidenciaId, x.EnvioId, x.Envio.NumeroEnvio,
-                x.EnvioEquipoId, x.TransporteId, x.Descripcion, x.FechaCreacion, x.UsuarioCreacionId), cancellationToken);
+                x.EnvioEquipoId, x.TransporteId, x.Descripcion, x.FechaCreacion, x.UsuarioCreacionId, x.Tipo), cancellationToken);
         return Result<PaginaResponse<IncidenciaListadoResponse>>.Success(pagina);
     }
 }

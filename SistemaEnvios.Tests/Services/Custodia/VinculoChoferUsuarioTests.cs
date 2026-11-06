@@ -150,7 +150,7 @@ public sealed class VinculoChoferUsuarioTests
     }
 
     private static CatalogoTransporteService Servicio(SistemaEnviosDbContext db) =>
-        new(db, new UnitOfWork(db), FakeUserContext.Global(Admin));
+        new(db, new UnitOfWork(db), FakeUserContext.Global(Admin), AlcanceDePrueba.Crear(db, FakeUserContext.Global(Admin)));
 
     private static async Task<UsuarioReferencia> UsuarioChoferAsync(SistemaEnviosDbContext db, string nombre, Guid? id = null)
     {

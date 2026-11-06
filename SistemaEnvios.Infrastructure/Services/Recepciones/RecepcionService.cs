@@ -176,6 +176,13 @@ public sealed class RecepcionService(
         if (await db.RecepcionEquipos.AnyAsync(x => x.EnvioEquipoId == request.EnvioEquipoId, cancellationToken))
             return Result.Failure("El equipo ya fue verificado.", ErrorType.Conflict);
 
+        // Se reportó como faltante en el camino: darlo por conforme borra esa pérdida, así que no
+        // se acepta sin decir cómo apareció.
+        if (request.Estado == EstadoRecepcionEquipoEnum.Verificado
+            && string.IsNullOrWhiteSpace(request.Observaciones)
+            && await EsFaltanteReportadoAsync(request.EnvioEquipoId, cancellationToken))
+            return Result.Failure("Este equipo se reportó como faltante en el camino. Si llegó, explica cómo apareció; si no, márcalo con incidencia.", ErrorType.Validation);
+
         var fechaActual = DateTime.UtcNow;
         db.RecepcionEquipos.Add(new RecepcionEquipo
         {
@@ -342,8 +349,13 @@ public sealed class RecepcionService(
             UsuarioCreacionId = usuarioId
         });
 
+        // Un equipo reportado como faltante que tampoco llegó (con incidencia) no está en el destino:
+        // se queda donde se le vio por última vez.
         var equiposRecibidos = await db.EnvioEquipos
-            .Where(x => x.EnvioId == recepcion.EnvioId)
+            .Where(x => x.EnvioId == recepcion.EnvioId
+                && !(db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante)
+                     && db.RecepcionEquipos.Any(r => r.RecepcionId == recepcionId && r.EnvioEquipoId == x.EnvioEquipoId
+                         && r.EstadoRecepcionEquipo == EstadoRecepcionEquipoEnum.VerificadoConIncidencia)))
             .Select(x => x.Equipo)
             .ToListAsync(cancellationToken);
         foreach (var equipo in equiposRecibidos)
@@ -370,6 +382,9 @@ public sealed class RecepcionService(
         }
         return Result.Success();
     }
+
+    private Task<bool> EsFaltanteReportadoAsync(int envioEquipoId, CancellationToken ct) =>
+        db.Incidencias.AnyAsync(x => x.EnvioEquipoId == envioEquipoId && x.Tipo == TiposIncidencia.Faltante, ct);
 
     private static bool PermiteCrearRecepcion(
         DireccionEnvioEnum direccion,

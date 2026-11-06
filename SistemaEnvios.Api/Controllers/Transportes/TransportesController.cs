@@ -17,17 +17,11 @@ public sealed class TransportesController(ITransporteService service) : Controll
     public async Task<IActionResult> ObtenerPorEnvio(int envioId, CancellationToken cancellationToken) =>
         (await service.ObtenerPorEnvioAsync(envioId, cancellationToken)).ToActionResult(this);
 
-    /// <summary>Bandeja 1: el chofer todavía no ha confirmado que recibió el equipo.</summary>
+    /// <summary>"Recepción del chofer": entregado al chofer, que todavía no confirma con el QR.</summary>
     [HttpGet("pendientes-custodia")]
     [Authorize(Policy = PermissionNames.EnviosConsultar)]
     public async Task<IActionResult> PendientesDeCustodia([FromQuery] ParametrosPaginaSimple request, CancellationToken cancellationToken) =>
         (await service.ListarPendientesDeCustodiaAsync(request, cancellationToken)).ToActionResult(this);
-
-    /// <summary>Bandeja 2: el envío va en ruta y falta confirmar que llegó.</summary>
-    [HttpGet("pendientes-llegada")]
-    [Authorize(Policy = PermissionNames.EnviosConsultar)]
-    public async Task<IActionResult> PendientesDeLlegada([FromQuery] ParametrosPaginaSimple request, CancellationToken cancellationToken) =>
-        (await service.ListarPendientesDeLlegadaAsync(request, cancellationToken)).ToActionResult(this);
 
     [HttpPost]
     [Authorize(Policy = PermissionNames.TransportesGestionar)]
@@ -62,9 +56,4 @@ public sealed class TransportesController(ITransporteService service) : Controll
         };
         return (await service.ActualizarAsync(command, cancellationToken)).ToActionResult(this);
     }
-
-    [HttpPost("{transporteId:int}/confirmacion")]
-    [Authorize(Policy = PermissionNames.TransportesConfirmar)]
-    public async Task<IActionResult> Confirmar(int transporteId, CancellationToken cancellationToken) =>
-        (await service.ConfirmarAsync(transporteId, cancellationToken)).ToActionResult(this);
 }

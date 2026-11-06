@@ -5,29 +5,141 @@ using SistemaEnvios.Application.DTOs.Notificaciones;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services;
 using SistemaEnvios.Domain.Constants;
+using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 
 namespace SistemaEnvios.Infrastructure.Services.Notificaciones;
 
-public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext users) : INotificacionService
+public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext users, IAlcanceEnvios alcance) : INotificacionService
 {
     public async Task<Result<PaginaResponse<NotificacionResponse>>> ListarAsync(ConsultarNotificacionesRequest request, CancellationToken ct = default)
     {
-        var q = db.Notificaciones.AsNoTracking().Where(x => x.DestinatarioRol == request.Rol);
-        if (request.Rol.Equals("FILIAL", StringComparison.OrdinalIgnoreCase) && users.AffiliateId.HasValue)
-            q = q.Where(x => x.Envio.UbicacionDestino.FilialExternaId == users.AffiliateId.Value);
+        // Solo el listado de Tecnología se pide por rol. Los avisos de filial y de Transportación
+        // traen datos de cada filial: esos los reparte ListarMiasAsync según el perfil, porque un
+        // rol elegido por el navegador dejaría a cualquiera leer los de otra filial.
+        if (!request.Rol.Equals(AvisosDeCustodia.DestinoTecnologia, StringComparison.OrdinalIgnoreCase))
+            return Result<PaginaResponse<NotificacionResponse>>.Failure(
+                "Consulte sus notificaciones en /api/notificaciones/mias.", ErrorType.Forbidden);
+        // Y solo Tecnología (o Global): traen envíos de todas las filiales.
+        if (!(await alcance.ResolverPerfilAsync(ct)).EsTecnologia())
+            return Result<PaginaResponse<NotificacionResponse>>.Failure(
+                "Estos avisos son de Tecnología. Consulte los suyos en la campana.", ErrorType.Forbidden);
 
         // El aviso a Tecnología dice "hay un envío esperando en Transportación". En cuanto lo
         // retiran deja de ser cierto, así que desaparece solo. Eso es lo que sustituye al acuse
         // de lectura: el aviso lo cierra el trabajo hecho, no un botón de "ya lo vi".
-        if (request.Rol.Equals("TECNOLOGIA", StringComparison.OrdinalIgnoreCase))
-            q = q.Where(x => x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion);
+        var q = db.Notificaciones.AsNoTracking().Where(x =>
+            x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
+            && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion);
 
-        // Antes se cortaba con Take(100) fijo: el usuario no sabía que había más ni podía llegar
-        // a ellas. Ahora el corte es una página y el total dice cuántas quedan.
-        var pagina = await q.OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.NotificacionId)
-            .PaginarAsync(request, x => new NotificacionResponse(x.NotificacionId, x.EnvioId, x.Envio.NumeroEnvio, x.Tipo, x.Titulo, x.Mensaje, x.DestinatarioRol, x.FechaCreacion), ct);
-        return Result<PaginaResponse<NotificacionResponse>>.Success(pagina);
+        return Result<PaginaResponse<NotificacionResponse>>.Success(await PaginarAsync(q, request, ct));
     }
 
+    /// <summary>
+    /// La campana y la pantalla de notificaciones: el servidor decide qué le toca a cada perfil,
+    /// no el navegador.
+    /// - Global (el superadministrador): todo. Las alertas de custodia se guardan dos veces
+    ///   (filial y Transportación); le llega una sola, la de Transportación, que cubre todas las
+    ///   filiales. Es el único que puede pedir también las ya resueltas.
+    /// - Tecnología: solo el aviso de envíos esperando a ser retirados.
+    /// - Transportación: las alertas de custodia de todas las filiales.
+    /// - Filial: las alertas de custodia de sus envíos (los que salen de ella o van hacia ella).
+    /// </summary>
+    public async Task<Result<PaginaResponse<NotificacionResponse>>> ListarMiasAsync(
+        ConsultarMisNotificacionesRequest request, CancellationToken ct = default)
+    {
+        var perfil = await alcance.ResolverPerfilAsync(ct);
+        var filial = users.AffiliateId;
+        var q = db.Notificaciones.AsNoTracking();
+        q = perfil switch
+        {
+            PerfilAlcance.Global => q.Where(x => x.DestinatarioRol != AvisosDeCustodia.DestinoFilial),
+            PerfilAlcance.Tecnologia => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia),
+            PerfilAlcance.Transportacion => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion),
+            PerfilAlcance.Filial when filial.HasValue => q.Where(x =>
+                x.DestinatarioRol == AvisosDeCustodia.DestinoFilial
+                && (x.Envio!.UbicacionOrigen.FilialExternaId == filial || x.Envio!.UbicacionDestino.FilialExternaId == filial)),
+            _ => q.Where(_ => false)
+        };
+
+        var todas = perfil == PerfilAlcance.Global && request.IncluirResueltas;
+        if (!todas) q = Pendientes(q);
+
+        if (!string.IsNullOrWhiteSpace(request.Tipo))
+        {
+            var tipo = request.Tipo.Trim();
+            q = q.Where(x => x.Tipo == tipo);
+        }
+        if (!string.IsNullOrWhiteSpace(request.Buscar))
+        {
+            var buscar = request.Buscar.Trim();
+            q = q.Where(x => x.Envio != null && x.Envio.NumeroEnvio.Contains(buscar));
+        }
+
+        var pagina = await PaginarAsync(q, request, ct);
+        if (!todas) return Result<PaginaResponse<NotificacionResponse>>.Success(pagina);
+
+        // Con las resueltas mezcladas, cada fila dice si lo que avisaba sigue pendiente.
+        var ids = pagina.Items.Select(x => x.NotificacionId).ToList();
+        var pendientes = (await Pendientes(db.Notificaciones.AsNoTracking().Where(x => ids.Contains(x.NotificacionId)))
+            .Select(x => x.NotificacionId).ToListAsync(ct)).ToHashSet();
+        return Result<PaginaResponse<NotificacionResponse>>.Success(pagina with
+        {
+            Items = pagina.Items.Select(x => x with { Pendiente = pendientes.Contains(x.NotificacionId) }).ToList()
+        });
+    }
+
+    /// <summary>
+    /// Un aviso se cierra solo cuando deja de ser cierto; lo cierra el trabajo hecho, no un
+    /// "ya lo vi":
+    /// - a Tecnología, envío por retirar: cuando lo retiran de Transportación;
+    /// - escaneo sin confirmar: cuando el chofer confirma o rechaza, o se entrega a otro chofer;
+    /// - recepción pendiente: cuando la filial verifica los equipos;
+    /// - QR vencido: cuando se vuelve a entregar, o el envío sigue su camino;
+    /// - problema en el camino (o cambio de chofer rechazado): cuando Transportación decide;
+    /// - faltan equipos tras un cambio de chofer: cuando el envío llega;
+    /// - ticket rechazado por GLPI: cuando se valida o se corrige;
+    /// - GLPI responde de nuevo: cuando alguien enciende la validación.
+    /// </summary>
+    private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q) => q.Where(x =>
+        (x.Tipo == RevisionTicketGlpi.TipoAvisoRechazo
+            && x.Envio!.Equipos.Any(e => e.TicketSinValidar && e.MotivoRechazoTicket != null))
+        || (x.Tipo == RevisionTicketGlpi.TipoAvisoGlpiResponde
+            && db.ParametrosSistema.Any(p => p.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva && p.Valor == 0))
+        || (x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
+            && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion)
+        || (x.Tipo == AvisosDeCustodia.TipoEscaneoSinConfirmar
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer
+            && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion))
+        || (x.Tipo == AvisosDeCustodia.TipoRecepcionPendiente
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial)
+        // Problema en el camino: hasta que Transportación decide (sigue el mismo chofer o cambia).
+        // Cualquier cambio de estado posterior (sigue el mismo chofer, otro chofer) lo resuelve;
+        // así un aviso viejo no revive cuando el envío vuelve a tener una incidencia.
+        || (x.Tipo == AvisosDeCustodia.TipoIncidenciaEnRuta
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.IncidenciaEnTransportacion
+            && !x.Envio!.HistorialEstados.Any(h => h.Fecha > x.FechaCreacion))
+        // Faltan equipos tras un cambio de chofer: a la vista mientras el envío siga en camino.
+        || (x.Tipo == AvisosDeCustodia.TipoFaltanteEnCambio
+            && (x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransito
+                || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.IncidenciaEnTransportacion
+                || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer
+                || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorChofer))
+        || (x.Tipo == AvisosDeCustodia.TipoQrVencido
+            && (x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnFilial
+                || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransportacion
+                || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.IncidenciaEnTransportacion)
+            && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion)));
+
+    // Antes se cortaba con Take(100) fijo: el usuario no sabía que había más ni podía llegar a
+    // ellas. Ahora el corte es una página y el total dice cuántas quedan.
+    private static Task<PaginaResponse<NotificacionResponse>> PaginarAsync(
+        IQueryable<Notificacion> q, ParametrosPagina pagina, CancellationToken ct) =>
+        q.OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.NotificacionId)
+            .PaginarAsync(pagina, x => new NotificacionResponse(x.NotificacionId, x.EnvioId, x.Envio != null ? x.Envio.NumeroEnvio : null, x.Tipo,
+                x.Titulo, x.Mensaje, x.DestinatarioRol, x.FechaCreacion, true), ct);
 }

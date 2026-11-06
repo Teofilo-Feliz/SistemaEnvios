@@ -24,4 +24,9 @@ public sealed record EntregaChoferEstadoResponse(
     // Cuándo terminó la entrega (rechazo, vencimiento, reemplazo); null mientras sigue.
     DateTime? FechaFin = null,
     // Solo en un cambio de chofer en ruta: el chofer que tiene el envío hasta que el nuevo confirme.
-    int? EntregadoPorChoferInternoId = null);
+    int? EntregadoPorChoferInternoId = null,
+    // Quién dio fe de que el chofer tiene los equipos: él, Transportación (manual) o quien entregó (declarada).
+    TipoConfirmacionChoferEnum? TipoConfirmacion = null,
+    // Cuándo vence el QR si nadie lo escanea (HORAS_VENCIMIENTO_QR). Null si ya se escaneó —un QR
+    // escaneado no vence por tiempo— o si la entrega ya no está pendiente.
+    DateTime? FechaVencimiento = null);

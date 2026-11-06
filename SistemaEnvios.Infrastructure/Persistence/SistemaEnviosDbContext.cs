@@ -31,6 +31,8 @@ public class SistemaEnviosDbContext(DbContextOptions<SistemaEnviosDbContext> opt
     public DbSet<EventoCustodia> EventosCustodia => Set<EventoCustodia>();
     public DbSet<ParametroSistema> ParametrosSistema => Set<ParametroSistema>();
     public DbSet<ParametroSistemaHistorial> ParametrosSistemaHistorial => Set<ParametroSistemaHistorial>();
+    public DbSet<TipoIncidencia> TiposIncidencia => Set<TipoIncidencia>();
+    public DbSet<CambioConfiguracion> CambiosConfiguracion => Set<CambioConfiguracion>();
 
     /// <summary>
     /// Todo se guarda en UTC, pero SQL Server devuelve las fechas sin zona horaria. Sin esto el

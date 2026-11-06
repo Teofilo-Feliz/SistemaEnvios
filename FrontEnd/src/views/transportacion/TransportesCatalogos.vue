@@ -211,7 +211,10 @@ watch([typePage, driverPage], load);
                   isInternalTransport(item.estrategia) ? "Institucional" : "Directo a Tecnología"
                 }}</small
               ></span
-            ><button class="btn btn-secondary" @click="toggleType(item)">
+            ><!-- El privado es de Configuración: solo el perfil Global lo activa o desactiva. -->
+            <small v-if="item.codigo === 'PRIVADO'" class="nota-configuracion"
+              >{{ item.activo ? "Activo" : "Inactivo" }} · Se configura en Configuración</small
+            ><button v-else class="btn btn-secondary" @click="toggleType(item)">
               {{ item.activo ? "Deshabilitar" : "Habilitar" }}
             </button>
           </article>
@@ -266,6 +269,11 @@ watch([typePage, driverPage], load);
   </div>
 </template>
 <style scoped>
+.nota-configuracion {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
 .form-grid {
   display: grid;
   gap: 1rem;
