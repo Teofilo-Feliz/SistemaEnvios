@@ -48,7 +48,7 @@ const auth = useAuthStore();
 .chofer-nombre {
   flex: 1;
   text-align: right;
-  font-size: 13px;
+  font-size: 14px;
   opacity: 0.9;
   overflow: hidden;
   text-overflow: ellipsis;

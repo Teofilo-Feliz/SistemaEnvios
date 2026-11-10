@@ -271,7 +271,7 @@ watch([typePage, driverPage], load);
 <style scoped>
 .nota-configuracion {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .form-grid {

@@ -58,7 +58,7 @@ defineEmits(["ver-incidencia"]);
   color: #c1121f;
   border-radius: 4px;
   padding: 3px 9px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;

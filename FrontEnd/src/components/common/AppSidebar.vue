@@ -1,7 +1,8 @@
 <script setup>
 import { ref } from "vue";
 import { useRoute } from "vue-router";
-import logo from "@/assets/img/logitrack.webp";
+import logoIcono from "@/assets/img/rehabilitacion-icono.webp";
+import logoTexto from "@/assets/img/rehabilitacion-texto-blanco.png";
 import { ChevronDown, CircleGauge, X } from "lucide-vue-next";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
@@ -26,8 +27,10 @@ function active(to) {
 <template>
   <aside class="sidebar" :class="{ open: ui.mobileOpen }">
     <div class="sidebar-brand">
-      <div class="brand-mark"><img :src="logo" alt="LogiTrack" /></div>
-      <div class="brand-copy"><strong>LogiTrack</strong><span>Gestión tecnológica</span></div>
+      <!-- Ícono y nombre van separados: el nombre se usa en blanco sobre el azul del menú y,
+           con el menú colapsado, se oculta y queda solo el ícono. -->
+      <div class="brand-mark"><img :src="logoIcono" alt="" /></div>
+      <div class="brand-logo"><img :src="logoTexto" alt="Rehabilitación" /></div>
       <button class="icon-btn mobile-only" @click="ui.mobileOpen = false">
         <X :size="20" />
       </button>

@@ -275,7 +275,7 @@ watch(page, load);
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   color: #68758b;
 }
 .filial-acciones {
@@ -286,7 +286,7 @@ watch(page, load);
 }
 .filial-sin-mapear {
   color: #c7535b;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 </style>

@@ -204,11 +204,14 @@ onMounted(loadDashboard);
           <Maximize :size="15" /> Pantalla completa</button
         ><RouterLink class="btn btn-primary" to="/envios/nuevo">Nuevo envío</RouterLink></template
       ></PageHeader
-    ><DashboardTabs v-model="tab" />
-    <div class="dashboard-toolbar">
-      <DashboardSelector v-model="selected" /><span class="dashboard-toolbar-label"
-        >Vista {{ tab === "dashboard" ? "general" : tab }}</span
-      >
+    ><!-- Pestañas y selector comparten fila: antes el selector y su rótulo quedaban sueltos
+         debajo, separados de las pestañas que controlan la misma vista. -->
+    <div class="dashboard-nav">
+      <DashboardTabs v-model="tab" />
+      <label class="dashboard-toolbar">
+        <span class="dashboard-toolbar-label">Tablero</span>
+        <DashboardSelector v-model="selected" />
+      </label>
     </div>
     <div v-if="error" class="dashboard-alert">{{ error }}</div>
     <div class="dashboard-main-grid">
@@ -252,7 +255,7 @@ onMounted(loadDashboard);
           :loading="loading"
           :error="error"
           @retry="loadDashboard"
-          ><DashboardChart type="bar" :data="originChart" /></DashboardWidget
+          ><DashboardChart type="bar" etiquetas-largas :data="originChart" /></DashboardWidget
         ><DashboardWidget
           title="Equipos por tipo"
           :loading="loading"

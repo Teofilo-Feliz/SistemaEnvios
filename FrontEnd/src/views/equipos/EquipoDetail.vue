@@ -190,13 +190,13 @@ watch(viajesPage, loadViajes);
   text-decoration: underline;
 }
 .viaje-fecha {
-  font-size: 12px;
+  font-size: 13px;
   opacity: 0.7;
   white-space: nowrap;
 }
 .viaje-ruta {
   margin-top: 3px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .viaje-pie {
   margin-top: 7px;
@@ -212,7 +212,7 @@ watch(viajesPage, loadViajes);
   gap: 5px;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .viaje-estado {
@@ -235,7 +235,7 @@ watch(viajesPage, loadViajes);
 }
 .viaje-nota {
   margin: 7px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   opacity: 0.8;
 }
 </style>

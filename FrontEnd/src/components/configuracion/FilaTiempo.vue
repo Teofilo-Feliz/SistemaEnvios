@@ -134,7 +134,7 @@ async function guardar() {
 
 <style scoped>
 .meta {
-  font-size: 12px !important;
+  font-size: 13px !important;
 }
 .stepper {
   display: flex;
@@ -185,7 +185,7 @@ async function guardar() {
 .unidad {
   width: 60px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .acciones {
   display: flex;

@@ -182,7 +182,7 @@ onMounted(cargar);
   gap: 8px;
   padding: 0 14px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .tamano select {
@@ -213,7 +213,7 @@ onMounted(cargar);
   border-radius: 999px;
   background: #fff;
   color: #4c5d68;
-  font-size: 12px;
+  font-size: 13px;
 }
 .filtro:hover {
   border-color: #b3c6cf;
@@ -239,7 +239,7 @@ onMounted(cargar);
   margin: 0;
   padding: 14px 18px 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .dia h4::first-letter {
@@ -268,7 +268,7 @@ onMounted(cargar);
 }
 .que {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #22323c;
 }
@@ -278,7 +278,7 @@ onMounted(cargar);
   align-items: center;
   gap: 6px;
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .antes {
   color: var(--muted);
@@ -294,7 +294,7 @@ onMounted(cargar);
 }
 .cambio-quien {
   text-align: right;
-  font-size: 12px;
+  font-size: 13px;
 }
 .cambio-quien strong {
   display: block;

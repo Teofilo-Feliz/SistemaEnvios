@@ -887,7 +887,7 @@ useRefrescoAlVolver(load);
 
 <style scoped>
 .modal-link {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .aviso-ticket-sin-validar {
   margin: 0;
@@ -895,6 +895,6 @@ useRefrescoAlVolver(load);
   border-bottom: 1px solid #f3dcb0;
   background: #fff7e6;
   color: #8a5a00;
-  font-size: 12px;
+  font-size: 13px;
 }
 </style>

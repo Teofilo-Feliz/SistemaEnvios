@@ -478,6 +478,6 @@ onMounted(consultar);
 }
 .panel-dev code {
   word-break: break-all;
-  font-size: 12px;
+  font-size: 13px;
 }
 </style>

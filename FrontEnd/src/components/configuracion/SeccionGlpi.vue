@@ -346,7 +346,7 @@ onMounted(cargar);
   padding: 10px 18px;
   background: #fff4dc;
   color: #93600d;
-  font-size: 12.5px;
+  font-size: 13px;
   border-bottom: 1px solid #f0d49a;
 }
 .ticket {
@@ -357,7 +357,7 @@ onMounted(cargar);
   background: #f3f6f8;
   color: var(--primary);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14px;
   text-align: center;
 }
 .enlace {
@@ -373,6 +373,6 @@ onMounted(cargar);
   gap: 5px;
   margin-top: 5px;
   color: #b42318;
-  font-size: 12px;
+  font-size: 13px;
 }
 </style>

@@ -123,7 +123,7 @@ defineExpose({ cargar });
   color: #8a1c22;
 }
 .clase {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: #6b7c87;

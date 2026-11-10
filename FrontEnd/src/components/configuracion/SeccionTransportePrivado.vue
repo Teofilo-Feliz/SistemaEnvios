@@ -115,7 +115,7 @@ onMounted(cargar);
 
 <style scoped>
 .ultimo {
-  font-size: 12px !important;
+  font-size: 13px !important;
   color: var(--muted) !important;
 }
 .informativa {

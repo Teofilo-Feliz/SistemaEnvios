@@ -210,7 +210,7 @@ useRefrescoAlVolver(load);
 }
 .inventario-grid span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .inventario-nota {
   margin: 14px 0 0;

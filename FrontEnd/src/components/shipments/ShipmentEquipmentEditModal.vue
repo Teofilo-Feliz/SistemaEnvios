@@ -395,7 +395,7 @@ async function guardar() {
 .equipo-editar label {
   display: grid;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
 }
@@ -405,7 +405,7 @@ async function guardar() {
   border-radius: 8px;
   background: #f2f6fa;
   border: 1px solid var(--border);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--muted);
   font-weight: 400;

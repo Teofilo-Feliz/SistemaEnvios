@@ -388,7 +388,7 @@ useConsultaPeriodica(cargarIndicadores, 60000);
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   background: #eef1f4;
   color: #3d4b55;
@@ -410,7 +410,7 @@ useConsultaPeriodica(cargarIndicadores, 60000);
   align-items: center;
   gap: 3px;
   margin-left: 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .enlace {
   padding: 0;

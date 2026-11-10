@@ -54,7 +54,7 @@ useConsultaPeriodica(consultar, 120000);
   border-radius: 8px;
   background: #fff7e6;
   color: #8a5a00;
-  font-size: 12px;
+  font-size: 13px;
 }
 .aviso-glpi svg {
   flex: none;

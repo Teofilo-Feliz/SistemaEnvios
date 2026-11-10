@@ -95,7 +95,7 @@ const identificadores = computed(() => [
 }
 .equipo-placa span {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -114,7 +114,7 @@ const identificadores = computed(() => [
 .equipo-placa strong.ausente {
   color: var(--muted, #6b7c87);
   font-family: Inter, system-ui, sans-serif;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
   font-style: italic;
   letter-spacing: 0;
@@ -127,7 +127,7 @@ const identificadores = computed(() => [
   margin: 0;
 }
 dt {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -135,7 +135,7 @@ dt {
 }
 dd {
   margin: 3px 0 0;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   word-break: break-word;
 }
@@ -159,7 +159,7 @@ dd {
   flex: none;
 }
 .equipo-ubicacion span {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -167,13 +167,13 @@ dd {
 }
 .equipo-ubicacion strong {
   margin-left: auto;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   text-align: right;
 }
 
 .equipo-obs dd {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
   line-height: 1.6;
   white-space: pre-line;

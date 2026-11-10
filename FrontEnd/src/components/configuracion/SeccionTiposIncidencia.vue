@@ -216,7 +216,7 @@ onMounted(cargar);
 .grupo-cabecera p {
   margin: 2px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   max-width: 64ch;
 }
 .grupo-icono {
