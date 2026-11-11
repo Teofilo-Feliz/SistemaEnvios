@@ -50,7 +50,9 @@ public sealed class AlcanceServiciosTests
         var resultado = await new SistemaEnvios.Infrastructure.Services.Custodia.EntregaChoferService(
                 db, new UnitOfWork(db), usuario, alcance,
                 new SistemaEnvios.Infrastructure.Services.Custodia.MaquinaEstados(db),
-                new SistemaEnvios.Infrastructure.Services.Custodia.RegistroCustodia(db), TimeProvider.System)
+                new SistemaEnvios.Infrastructure.Services.Custodia.RegistroCustodia(db), TimeProvider.System,
+                new TransporteService(db, new UnitOfWork(db), new CrearTransporteRequestValidator(),
+                    new ActualizarTransporteRequestValidator(), usuario, alcance))
             .EntregarAsync(envio.EnvioId, new SistemaEnvios.Application.DTOs.Custodia.EntregarAChoferRequest());
 
         AssertFueraDeAlcance(resultado);

@@ -11,6 +11,13 @@ const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
 const token = computed(() => route.params.token);
+// Abierta desde una salida (varios envíos con el mismo chofer): al terminar se vuelve a la lista
+// de la salida para seguir con el siguiente envío, no a "Mis envíos".
+const volverA = computed(() =>
+  route.query.salida
+    ? { path: `/chofer/salida/${route.query.salida}`, query: { desde: "lista" } }
+    : "/chofer",
+);
 
 const cargando = ref(true);
 const enviando = ref(false);
@@ -87,7 +94,7 @@ async function confirmar() {
       longitud: ubicacion?.longitud ?? null,
     });
     ui.notify("Entrega confirmada. El envío está en tránsito contigo.", "success");
-    router.push("/chofer");
+    router.push(volverA.value);
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible confirmar la entrega.", "error");
     await cargar();
@@ -111,7 +118,7 @@ async function rechazar() {
       longitud: ubicacion?.longitud ?? null,
     });
     ui.notify("Entrega rechazada. Quien entregó verá tu motivo.", "success");
-    router.push("/chofer");
+    router.push(volverA.value);
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible rechazar la entrega.", "error");
     // Pudo haberse procesado o reasignado entretanto: se muestra cómo quedó.

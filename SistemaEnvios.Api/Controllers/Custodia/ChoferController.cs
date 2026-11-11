@@ -42,6 +42,11 @@ public sealed class ChoferController(IChoferService service, ITipoIncidenciaServ
     public async Task<IActionResult> Abrir(Guid token, [FromQuery] string? desde, CancellationToken ct) =>
         (await service.AbrirEntregaAsync(token, Dispositivo(), escaneado: desde != "lista", ct)).ToActionResult(this);
 
+    /// <summary>El QR de una salida: varios envíos entregados juntos. Cada uno se confirma con su token.</summary>
+    [HttpGet("salidas/{token:guid}")]
+    public async Task<IActionResult> AbrirSalida(Guid token, [FromQuery] string? desde, CancellationToken ct) =>
+        (await service.AbrirSalidaAsync(token, Dispositivo(), escaneado: desde != "lista", ct)).ToActionResult(this);
+
     [HttpPost("entregas/{token:guid}/confirmacion")]
     public async Task<IActionResult> Confirmar(Guid token, [FromBody] ConfirmarEntregaRequest request, CancellationToken ct) =>
         (await service.ConfirmarEntregaAsync(token, request, Dispositivo(), ct)).ToActionResult(this);

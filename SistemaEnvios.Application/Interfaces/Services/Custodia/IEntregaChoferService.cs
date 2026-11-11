@@ -14,6 +14,16 @@ public interface IEntregaChoferService
     /// </summary>
     Task<Result<EntregaChoferEstadoResponse>> EntregarAsync(int envioId, EntregarAChoferRequest request, CancellationToken ct = default);
 
+    /// <summary>
+    /// Transportación entrega varios envíos (1 a 15) al mismo chofer con un solo QR: registra el
+    /// transporte institucional de cada uno y lo entrega al chofer. Todo o nada. Después cada
+    /// envío se confirma o rechaza por separado.
+    /// </summary>
+    Task<Result<SalidaChoferResponse>> EntregarEnSalidaAsync(EntregarSalidaRequest request, CancellationToken ct = default);
+
+    /// <summary>Estado en vivo de cada entrega de la salida, para la pantalla que muestra su QR.</summary>
+    Task<Result<SalidaChoferResponse>> ObtenerSalidaAsync(Guid tokenSalida, CancellationToken ct = default);
+
     /// <summary>La última entrega del envío (activa o no), o null si nunca se entregó a un chofer.</summary>
     Task<Result<EntregaChoferEstadoResponse?>> ObtenerEstadoAsync(int envioId, CancellationToken ct = default);
 

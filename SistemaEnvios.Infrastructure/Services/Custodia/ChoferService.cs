@@ -191,6 +191,29 @@ public sealed class ChoferService(
             envio.UbicacionDestino.Nombre, asignacion.Resultado, equipos, anterior));
     }
 
+    public async Task<Result<SalidaParaChoferResponse>> AbrirSalidaAsync(
+        Guid tokenSalida, DatosDispositivo dispositivo, bool escaneado = true, CancellationToken ct = default)
+    {
+        // Cada entrega se abre con su propio token, como si se hubiera leído su QR: así el escaneo,
+        // el escaneo no autorizado y lo que se muestra quedan exactamente igual que con un envío.
+        var tokens = await db.AsignacionesChofer.AsNoTracking()
+            .Where(x => x.TokenSalida == tokenSalida)
+            .OrderBy(x => x.Envio.UbicacionDestino.Nombre).ThenBy(x => x.Envio.NumeroEnvio)
+            .Select(x => x.TokenQr)
+            .ToListAsync(ct);
+        if (tokens.Count == 0) return Result<SalidaParaChoferResponse>.Failure(NoEsTuya, ErrorType.NotFound);
+
+        var entregas = new List<EntregaParaChoferResponse>();
+        foreach (var token in tokens)
+        {
+            var abierta = await AbrirEntregaAsync(token, dispositivo, escaneado, ct);
+            if (abierta.IsFailure)
+                return Result<SalidaParaChoferResponse>.Failure(abierta.Error!, abierta.ErrorType);
+            entregas.Add(abierta.Value!);
+        }
+        return Result<SalidaParaChoferResponse>.Success(new SalidaParaChoferResponse(tokenSalida, entregas));
+    }
+
     public async Task<Result> ConfirmarEntregaAsync(
         Guid token, ConfirmarEntregaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
     {

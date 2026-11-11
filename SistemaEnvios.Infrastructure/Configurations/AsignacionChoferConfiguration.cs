@@ -24,6 +24,7 @@ public sealed class AsignacionChoferConfiguration : IEntityTypeConfiguration<Asi
         b.HasIndex(x => x.TokenQr).IsUnique();
         b.HasIndex(x => x.EnvioId).IsUnique().HasFilter("[Activa] = 1");
         b.HasIndex(x => new { x.ChoferInternoId, x.Activa });
+        b.HasIndex(x => x.TokenSalida).HasFilter("[TokenSalida] IS NOT NULL");
 
         // Solo Envio borra en cascada. Transporte también cuelga de Envio en cascada, y SQL Server
         // no admite dos caminos de cascada hacia la misma tabla.

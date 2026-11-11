@@ -43,6 +43,9 @@ function alEscribirActivo(evento) {
 
 const avisoInventario = computed(() => {
   if (!props.origenEsTecnologia || (props.registeredEquipment || []).length) return "";
+  // La lista ya no trae lo agregado al envío: vacía puede significar que ya está todo aquí.
+  if (props.nombreFilialDestino && (props.equipments || []).length)
+    return `Los equipos de ${props.nombreFilialDestino} que esperaban ya están en este envío.`;
   return props.nombreFilialDestino
     ? `Tecnología no tiene equipos de ${props.nombreFilialDestino} esperando.`
     : "Elige la filial destino para ver sus equipos.";

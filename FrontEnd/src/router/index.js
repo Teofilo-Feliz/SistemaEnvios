@@ -310,6 +310,13 @@ const routes = [
         component: () => import("@/views/chofer/ChoferEntrega.vue"),
         meta: { permission: "transportes.chofer" },
       },
+      {
+        // QR de una salida: varios envíos que Transportación le entregó juntos.
+        path: "salida/:token",
+        name: "chofer-salida",
+        component: () => import("@/views/chofer/ChoferSalida.vue"),
+        meta: { permission: "transportes.chofer" },
+      },
     ],
   },
   // Igual que la raíz: una URL inexistente aterriza y el guard decide con el perfil ya cargado.

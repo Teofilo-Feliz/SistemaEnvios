@@ -17,36 +17,44 @@ public sealed class ValidadorTicketGlpi(
     /// </summary>
     private static readonly TimeSpan Presupuesto = TimeSpan.FromSeconds(10);
 
-    public async Task<Result> ValidarVariosAsync(
+    public async Task<Result<IReadOnlySet<string>>> ValidarVariosAsync(
         IReadOnlyCollection<string> numerosTicket, CancellationToken ct = default)
     {
-        if (numerosTicket is null || numerosTicket.Count == 0) return Result.Success();
+        if (numerosTicket is null || numerosTicket.Count == 0)
+            return Result<IReadOnlySet<string>>.Success(new HashSet<string>());
 
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limite.CancelAfter(Presupuesto);
 
+        var tickets = numerosTicket.ToArray();
         try
         {
-            var resultados = await Task.WhenAll(
-                numerosTicket.Select(x => ValidarAsync(x, limite.Token)));
-            return Array.Find(resultados, x => x.IsFailure) ?? Result.Success();
+            var resultados = await Task.WhenAll(tickets.Select(x => ValidarAsync(x, limite.Token)));
+            var rechazo = Array.Find(resultados, x => x.IsFailure);
+            if (rechazo is not null)
+                return Result<IReadOnlySet<string>>.Failure(rechazo.Error!, rechazo.ErrorType);
+
+            return Result<IReadOnlySet<string>>.Success(new HashSet<string>(
+                tickets.Where((_, i) => !resultados[i].Value).Select(x => x.Trim()), StringComparer.Ordinal));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             // Se agotó el presupuesto, no lo canceló quien llamó. Misma política que una caída de
             // GLPI: se deja pasar y queda el aviso, porque bloquear aquí pararía la operación de
-            // todas las filiales por una mesa de ayuda lenta.
+            // todas las filiales por una mesa de ayuda lenta. Se pierde cuáles alcanzaron a
+            // responder, así que van todos como sin verificar: la revalidación los confirma luego.
             logger.LogWarning(
                 "La comprobación de {Cuantos} ticket(s) contra GLPI superó los {Segundos}s. Se dejan pasar sin validar.",
-                numerosTicket.Count, Presupuesto.TotalSeconds);
-            return Result.Success();
+                tickets.Length, Presupuesto.TotalSeconds);
+            return Result<IReadOnlySet<string>>.Success(
+                new HashSet<string>(tickets.Select(x => x.Trim()), StringComparer.Ordinal));
         }
     }
 
-    public Task<Result> ValidarAsync(string numeroTicket, CancellationToken ct = default) =>
+    public Task<Result<bool>> ValidarAsync(string numeroTicket, CancellationToken ct = default) =>
         ComprobarAsync(numeroTicket, numeroSerie: null, ct);
 
-    public Task<Result> ValidarParaEquipoAsync(
+    public Task<Result<bool>> ValidarParaEquipoAsync(
         string numeroTicket, string? numeroSerie, CancellationToken ct = default) =>
         ComprobarAsync(numeroTicket, numeroSerie, ct);
 
@@ -60,14 +68,14 @@ public sealed class ValidadorTicketGlpi(
     /// <paramref name="numeroSerie"/> nulo significa que no hay con qué comparar, así que la
     /// comprobación de coherencia se salta y no se gasta la segunda llamada.
     /// </remarks>
-    private async Task<Result> ComprobarAsync(
+    private async Task<Result<bool>> ComprobarAsync(
         string numeroTicket, string? numeroSerie, CancellationToken ct)
     {
         var ticket = numeroTicket?.Trim();
         // El formato ya lo cubren los validadores de cada request; esto es la red de abajo, para
         // que un llamador nuevo no termine pidiéndole a GLPI un id que no es un número.
         if (!NumeroTicket.EsValido(ticket))
-            return Result.Failure(NumeroTicket.MensajeFormato, ErrorType.Validation);
+            return Result<bool>.Failure(NumeroTicket.MensajeFormato, ErrorType.Validation);
 
         // El campo admite hasta 50 dígitos pero un id de GLPI es un entero: un número más largo
         // no puede existir allá. Se trata como los demás fallos de la integración —se deja pasar
@@ -77,7 +85,7 @@ public sealed class ValidadorTicketGlpi(
             logger.LogWarning(
                 "El ticket {Ticket} no cabe en un id de GLPI, así que no se pudo verificar. Se deja pasar.",
                 ticket);
-            return Result.Success();
+            return NoVerificado;
         }
 
         var consulta = await glpi.ObtenerTicketAsync(id, ct);
@@ -91,12 +99,12 @@ public sealed class ValidadorTicketGlpi(
             logger.LogWarning(
                 "No se pudo verificar el ticket {Ticket} contra GLPI ({Motivo}). Se deja pasar sin validar.",
                 id, consulta.Error);
-            return Result.Success();
+            return NoVerificado;
         }
 
         var enGlpi = consulta.Value!;
         if (!enGlpi.Existe)
-            return Result.Failure($"El ticket {id} no existe en la mesa de ayuda.", ErrorType.Validation);
+            return Result<bool>.Failure($"El ticket {id} no existe en la mesa de ayuda.", ErrorType.Validation);
 
         // Antes que el conteo de equipos: un ticket cerrado no se arregla separando activos, y
         // decirle a la persona que reparta los equipos cuando el problema es el estado la manda
@@ -106,7 +114,7 @@ public sealed class ValidadorTicketGlpi(
             logger.LogInformation(
                 "Se rechazó el ticket {Ticket}: en GLPI está en estado {Estado}.", id, enGlpi.Estado);
 
-            return Result.Failure(EstadoTicketGlpi.Mensaje(id, enGlpi.Estado), ErrorType.Validation);
+            return Result<bool>.Failure(EstadoTicketGlpi.Mensaje(id, enGlpi.Estado), ErrorType.Validation);
         }
 
         if (!enGlpi.EsUsable)
@@ -117,7 +125,7 @@ public sealed class ValidadorTicketGlpi(
                 "Se rechazó el ticket {Ticket}: tiene {Cuantos} equipos asociados en GLPI.",
                 id, enGlpi.Equipos.Count);
 
-            return Result.Failure(
+            return Result<bool>.Failure(
                 $"El ticket {id} tiene {enGlpi.Equipos.Count} equipos asociados en la mesa de ayuda " +
                 "y un ticket solo puede traer uno. Separe los equipos en tickets distintos en GLPI " +
                 "y vuelva a intentarlo.",
@@ -125,32 +133,42 @@ public sealed class ValidadorTicketGlpi(
         }
 
         if (string.IsNullOrWhiteSpace(numeroSerie) || enGlpi.EquipoUnico is not { } referencia)
-            return Result.Success();
+            return Verificado;
 
         return await CoincideConElEquipoAsync(id, referencia, numeroSerie, ct);
     }
+
+    /// <summary>GLPI respondió y el ticket sirve.</summary>
+    private static Result<bool> Verificado => Result<bool>.Success(true);
+
+    /// <summary>Se deja pasar sin haber podido consultarlo: quien lo guarda lo marca sin validar.</summary>
+    private static Result<bool> NoVerificado => Result<bool>.Success(false);
 
     /// <summary>
     /// Que el ticket sea de ESTE equipo y no de otro. Solo rechaza la contradicción demostrada:
     /// si no se puede comparar, pasa.
     /// </summary>
-    private async Task<Result> CoincideConElEquipoAsync(
+    /// <remarks>
+    /// El ticket ya quedó confirmado en GLPI antes de llegar aquí (existe, en curso, un equipo),
+    /// así que no poder leer el activo no lo deja sin verificar: lo que se exige al validar es eso.
+    /// </remarks>
+    private async Task<Result<bool>> CoincideConElEquipoAsync(
         int id, ItemDeTicketGlpi referencia, string numeroSerie, CancellationToken ct)
     {
         var equipo = await glpi.ObtenerEquipoAsync(referencia.ItemType, referencia.ItemsId, ct);
-        if (equipo.IsFailure) return Result.Success();
+        if (equipo.IsFailure) return Verificado;
 
         var serialEnGlpi = equipo.Value?.Serial;
-        if (string.IsNullOrWhiteSpace(serialEnGlpi)) return Result.Success();
+        if (string.IsNullOrWhiteSpace(serialEnGlpi)) return Verificado;
 
         if (string.Equals(serialEnGlpi.Trim(), numeroSerie.Trim(), StringComparison.OrdinalIgnoreCase))
-            return Result.Success();
+            return Verificado;
 
         logger.LogInformation(
             "Se rechazó el ticket {Ticket} para el equipo con serial {Serie}: en GLPI es del serial {Otro}.",
             id, numeroSerie, serialEnGlpi);
 
-        return Result.Failure(
+        return Result<bool>.Failure(
             $"El ticket {id} es de otro equipo en la mesa de ayuda, serial {serialEnGlpi}. " +
             "Un ticket solo puede traer un equipo.",
             ErrorType.Validation);

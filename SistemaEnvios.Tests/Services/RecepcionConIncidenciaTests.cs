@@ -73,6 +73,34 @@ public sealed class RecepcionConIncidenciaTests
         Assert.Null(apertura.FechaCierreCaso);
     }
 
+    /// <summary>
+    /// Sin la transición configurada la recepción no se cierra, y el mensaje tiene que decir qué
+    /// paso falta. "El estado actual no permite completar" no decía nada: los equipos se dejaban
+    /// marcar, el botón fallaba, y nadie sabía que el problema estaba en la configuración del
+    /// flujo y no en el envío.
+    /// </summary>
+    [Fact]
+    public async Task SinLaTransicionConfiguradaElMensajeNombraElPasoQueFalta()
+    {
+        await using var db = await SembrarAsync();
+        var e = Datos(db);
+        foreach (var t in db.TransicionesEstadoEnvio) t.Activo = false;
+        await db.SaveChangesAsync();
+
+        var servicio = Servicio(db);
+        var recepcionId = (await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = e.EnvioId })).Value;
+        await servicio.VerificarEquipoAsync(new VerificarEquipoRequest
+        {
+            RecepcionId = recepcionId, EnvioEquipoId = e.EnvioEquipoId, Estado = EstadoRecepcionEquipoEnum.Verificado
+        });
+        var resultado = await servicio.CompletarAsync(recepcionId);
+
+        Assert.True(resultado.IsFailure);
+        Assert.Contains("En tránsito", resultado.Error);
+        Assert.Contains("Recibido en filial", resultado.Error);
+        Assert.Contains("administrador", resultado.Error);
+    }
+
     // ---------- apoyo ----------
 
     private sealed record Contexto(int EnvioId, int EnvioEquipoId, Dictionary<string, EstadoEnvio> Estados);

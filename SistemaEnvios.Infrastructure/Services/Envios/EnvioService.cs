@@ -54,12 +54,16 @@ public sealed class EnvioService(
         //
         // Con la validación apagada desde Configuración (GLPI caído) no se consulta: los tickets
         // nuevos entran marcados como "sin validar" para revalidarlos cuando GLPI vuelva.
+        //
+        // Encendida pero sin respuesta de GLPI pasa lo mismo ticket a ticket: entran, pero marcados.
         var glpiActiva = await ValidacionGlpi.EstaActivaAsync(db, cancellationToken);
+        IReadOnlySet<string> sinVerificar = new HashSet<string>();
         if (glpiActiva)
         {
             var enGlpi = await ticketsGlpi.ValidarVariosAsync([.. ticketsNuevos!], cancellationToken);
             if (enGlpi.IsFailure)
                 return Result<EnvioResponse>.Failure(enGlpi.Error!, enGlpi.ErrorType);
+            sinVerificar = enGlpi.Value!;
         }
         if (userContext.UserId is not Guid usuarioId)
             return Result<EnvioResponse>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
@@ -109,7 +113,7 @@ public sealed class EnvioService(
                 NumeroTicket = ticket,
                 EnvioEquipoOrigenId = caso?.EnvioEquipoAperturaId,
                 // El heredado de un caso ya se validó al abrirlo; solo el nuevo puede entrar sin validar.
-                TicketSinValidar = caso is null && !glpiActiva,
+                TicketSinValidar = caso is null && (!glpiActiva || sinVerificar.Contains(ticket)),
                 Observaciones = item.Observaciones?.Trim() ?? "Equipo asociado al envío.",
                 UsuarioSolicitanteId = usuarioId,
                 FechaCreacion = fechaAsociacion,

@@ -4,4 +4,6 @@ export const recepcionService = {
   verify: (id, payload) =>
     api.post(`/recepciones/${id}/equipos/verificacion`, { recepcionId: id, ...payload }),
   complete: (id) => api.post(`/recepciones/${id}/finalizacion`),
+  // Varios envíos a la vez, todos conformes. Devuelve { recibidos, omitidos: [{ envioId, numeroEnvio, motivo }] }.
+  receiveBatch: (envioIds) => api.post("/recepciones/lote", { envioIds }),
 };

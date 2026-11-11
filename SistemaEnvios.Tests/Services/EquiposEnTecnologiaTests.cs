@@ -142,6 +142,68 @@ public sealed class EquiposEnTecnologiaTests
         Assert.Equal(["TEC-SANTIAGO"], Seriales(resultado.Value!.Items));
     }
 
+    /// <summary>
+    /// Un equipo que ya va de vuelta a su filial con el chofer no está en Tecnología, aunque su
+    /// ubicación en la base se mueva recién al recibirlo. Antes seguía saliendo en el desplegable
+    /// y se podía intentar meterlo en otro envío mientras viajaba.
+    /// </summary>
+    [Theory]
+    [InlineData(EstadoEnvioCodigos.EnTransportacion)]
+    [InlineData(EstadoEnvioCodigos.EnTransito)]
+    public async Task UnEquipoQueYaSalioEnOtroEnvioNoAparece(string codigoEstado)
+    {
+        await using var db = await SembrarAsync();
+        await ReservarEnEnvioHaciaFilialAsync(db, "TEC-SANTIAGO", codigoEstado);
+
+        var resultado = await Servicio(db).ListarEquiposEnTecnologiaAsync(new ConsultarEquiposEnTecnologiaRequest());
+
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        Assert.Equal(["TEC-AZUA"], Seriales(resultado.Value!.Items));
+    }
+
+    /// <summary>
+    /// Mientras el envío se prepara el equipo sigue físicamente en Tecnología, y la edición de ese
+    /// envío necesita encontrarlo en la lista para mostrar su marca y modelo.
+    /// </summary>
+    [Fact]
+    public async Task UnEquipoEnUnEnvioQueAunSePreparaSigueApareciendo()
+    {
+        await using var db = await SembrarAsync();
+        await ReservarEnEnvioHaciaFilialAsync(db, "TEC-SANTIAGO", EstadoEnvioCodigos.EnPreparacionTecnologia);
+
+        var resultado = await Servicio(db).ListarEquiposEnTecnologiaAsync(new ConsultarEquiposEnTecnologiaRequest());
+
+        Assert.Equal(["TEC-AZUA", "TEC-SANTIAGO"], Seriales(resultado.Value!.Items));
+    }
+
+    private static async Task ReservarEnEnvioHaciaFilialAsync(SistemaEnviosDbContext db, string serie, string codigoEstado)
+    {
+        var equipo = db.Equipos.Single(x => x.NumeroSerie == serie);
+        var estado = new EstadoEnvio { Codigo = codigoEstado, Nombre = codigoEstado, Activo = true };
+        db.EstadosEnvio.Add(estado);
+        await db.SaveChangesAsync();
+
+        var envio = new Envio
+        {
+            NumeroEnvio = $"ENV-VUELTA-{serie}",
+            UbicacionOrigenId = Ubicacion(db, "Tecnología"),
+            UbicacionDestinoId = Ubicacion(db, "Santiago"),
+            EstadoEnvioId = estado.EstadoEnvioId,
+            Direccion = DireccionEnvioEnum.HaciaFilial,
+            UsuarioSolicitanteId = UsuarioId
+        };
+        db.Envios.Add(envio);
+        await db.SaveChangesAsync();
+        db.ReservasEquipoEnvio.Add(new ReservaEquipoEnvio
+        {
+            EquipoId = equipo.EquipoId,
+            EnvioId = envio.EnvioId,
+            FechaReserva = DateTime.UtcNow,
+            UsuarioId = UsuarioId
+        });
+        await db.SaveChangesAsync();
+    }
+
     private static string[] Seriales(IEnumerable<EquipoEnTecnologiaResponse> items) =>
         [.. items.Select(x => x.NumeroSerie ?? string.Empty).Order()];
 

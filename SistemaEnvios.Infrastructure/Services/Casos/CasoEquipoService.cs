@@ -7,6 +7,7 @@ using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Equipos;
 
 namespace SistemaEnvios.Infrastructure.Services.Casos;
 
@@ -181,10 +182,14 @@ public sealed class CasoEquipoService(
                 "Solo Tecnología puede consultar el inventario de la sede para armar un envío.",
                 ErrorType.Forbidden);
 
+        // La ubicación se mueve al recibir, no al salir: el que ya va con el chofer hacia su
+        // filial sigue "en Tecnología" en la base, pero no está aquí y no se puede volver a enviar.
+        var presentes = db.Equipos.SoloLosPresentes(db);
         var query = db.EnvioEquipos.AsNoTracking()
             .Where(x => x.EnvioEquipoOrigenId == null
                         && x.FechaCierreCaso == null
-                        && x.Equipo.UbicacionActual.Tipo == TipoUbicacionEnum.Tecnologia);
+                        && x.Equipo.UbicacionActual.Tipo == TipoUbicacionEnum.Tecnologia
+                        && presentes.Any(e => e.EquipoId == x.EquipoId));
 
         if (request.FilialId is int filial)
             query = query.Where(x => (x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia

@@ -90,8 +90,29 @@ const item = reactive({
 // Cubre tanto elegir del combo como escribir un serial que coincide con un equipo existente.
 watch(
   () => item.existingId,
-  (equipoId) => heredarTicket(equipoId ? Number(equipoId) : null),
+  (equipoId, anterior) => {
+    if (anterior && !equipoId) soltarEquipoAnterior();
+    heredarTicket(equipoId ? Number(equipoId) : null);
+  },
 );
+
+/**
+ * Pasar a "Registrar equipo nuevo" deja el formulario limpio.
+ *
+ * Antes solo se vaciaba la selección: tipo, marca, modelo y serial del equipo anterior seguían
+ * ahí, y con ese serial lookup()/ensure() volvían a reconocerlo, así que elegir "nuevo" no servía
+ * para nada. El ticket heredado era del caso de ese equipo y también se va; el que escribió la
+ * persona se queda, porque es el del equipo que viene a registrar.
+ *
+ * Elegir otro equipo del combo no pasa por aquí: fill() pisa los datos y heredarTicket() el
+ * ticket. Corre antes que heredarTicket(), que es quien apaga ticketHeredado.
+ */
+function soltarEquipoAnterior() {
+  if (item.equipoDeGlpi) return;
+  if (item.ticketHeredado) item.ticket = "";
+  for (const campo of ["typeId", "brand", "model", "serial", "assetCode"]) item[campo] = "";
+  Object.keys(itemErrors).forEach((k) => (itemErrors[k] = ""));
+}
 const itemErrors = reactive({
   typeId: "",
   brand: "",
@@ -122,11 +143,16 @@ const destinationLocations = computed(() =>
 );
 // Doble red: el servidor ya devuelve solo los del origen, y esto descarta cualquiera que
 // quede en memoria de una selección anterior.
-const availableEquipment = computed(() =>
-  form.originId
-    ? registeredEquipment.value.filter((x) => Number(x.ubicacionActualId) === Number(form.originId))
-    : [],
-);
+//
+// Lo que ya va en este envío tampoco se ofrece: elegirlo otra vez solo llevaba a la alerta de
+// duplicado. Al quitarlo del envío vuelve a aparecer, porque sale de form.equipment.
+const availableEquipment = computed(() => {
+  if (!form.originId) return [];
+  const yaEnElEnvio = new Set(form.equipment.map((x) => Number(x.existingId)));
+  return registeredEquipment.value.filter(
+    (x) => Number(x.ubicacionActualId) === Number(form.originId) && !yaEnElEnvio.has(Number(x.equipoId)),
+  );
+});
 
 /**
  * El destino lo mueven dos manos y hay que distinguirlas.

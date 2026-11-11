@@ -79,12 +79,14 @@ public sealed class EnvioEquipoService(
             return Result<int>.Failure("El número de ticket ya fue utilizado para abrir otro caso.", ErrorType.Conflict);
 
         // Solo se consulta a GLPI el ticket que escribió el usuario; el heredado ya viene del caso.
-        // Con la validación apagada desde Configuración no se consulta y el ticket queda marcado.
+        // Con la validación apagada desde Configuración no se consulta y el ticket queda marcado;
+        // encendida pero sin respuesta de GLPI, entra igual y también queda marcado.
         var sinValidar = caso is null && !await ValidacionGlpi.EstaActivaAsync(db, cancellationToken);
         if (caso is null && !sinValidar)
         {
             var enGlpi = await ticketsGlpi.ValidarAsync(numeroTicket, cancellationToken);
             if (enGlpi.IsFailure) return Result<int>.Failure(enGlpi.Error!, enGlpi.ErrorType);
+            sinValidar = !enGlpi.Value;
         }
 
         var perteneceAEnvioActivo = await db.ReservasEquipoEnvio.AnyAsync(
@@ -216,7 +218,10 @@ public sealed class EnvioEquipoService(
             // el ticket de otra máquina y la fila quedaba mintiendo sobre a qué caso pertenece.
             //
             // Con la validación apagada desde Configuración no se consulta: un ticket nuevo queda
-            // marcado "sin validar"; si no cambió, conserva la marca que ya tenía.
+            // marcado "sin validar"; si no cambió, conserva la marca que ya tenía. Lo mismo cuando
+            // está encendida pero GLPI no responde: dejar pasar no es validar, y antes esta rama
+            // le quitaba la marca y le ponía fecha de validación sin haber consultado nada.
+            var verificado = false;
             if (await ValidacionGlpi.EstaActivaAsync(db, cancellationToken))
             {
                 var equipo = await db.Equipos.AsNoTracking()
@@ -224,6 +229,11 @@ public sealed class EnvioEquipoService(
                 var ticketEnGlpi = await ticketsGlpi.ValidarParaEquipoAsync(
                     ticket, equipo?.NumeroSerie, cancellationToken);
                 if (ticketEnGlpi.IsFailure) return ticketEnGlpi;
+                verificado = ticketEnGlpi.Value;
+            }
+
+            if (verificado)
+            {
                 if (detalle.TicketSinValidar)
                 {
                     detalle.TicketSinValidar = false;

@@ -134,6 +134,63 @@ public sealed class ModuloConfiguracionTests
         Assert.False((await db.EnvioEquipos.SingleAsync()).TicketSinValidar);
     }
 
+    /// <summary>
+    /// Encendida pero sin respuesta de GLPI: el equipo entra (política de no bloquear) y queda
+    /// marcado, igual que con la validación apagada. Antes entraba como si GLPI lo hubiera visto.
+    /// </summary>
+    [Fact]
+    public async Task GlpiEncendidaSinResponder_ElEquipoEntraMarcado()
+    {
+        await using var db = await ContextoAsync();
+        var (envio, equipo) = await EnvioEnFilialAsync(db);
+
+        var r = await EnvioEquipos(db, ValidadorTicketDePrueba.QueNoResponde()).AgregarAsync(new AgregarEquipoEnvioRequest
+        {
+            EnvioId = envio.EnvioId, EquipoId = equipo.EquipoId, NumeroTicket = "123456", Observaciones = "Pantalla rota"
+        });
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.True((await db.EnvioEquipos.SingleAsync()).TicketSinValidar);
+    }
+
+    /// <summary>
+    /// Editar la fila con GLPI sin responder no puede darla por validada. Antes le quitaba la
+    /// marca y le ponía fecha y usuario de validación sin que nadie hubiera consultado nada.
+    /// </summary>
+    [Fact]
+    public async Task EditarConGlpiSinResponder_NoQuitaLaMarca()
+    {
+        await using var db = await ContextoAsync();
+        var (_, fila) = await EquipoEnEnvioAsync(db, sinValidar: true, ticket: "777");
+
+        var r = await EnvioEquipos(db, ValidadorTicketDePrueba.QueNoResponde()).ActualizarAsync(new ActualizarEnvioEquipoRequest
+        {
+            EnvioEquipoId = fila.EnvioEquipoId, NumeroTicket = "777", Observaciones = "Nota corregida"
+        });
+
+        Assert.True(r.IsSuccess, r.Error);
+        var guardada = await db.EnvioEquipos.SingleAsync();
+        Assert.True(guardada.TicketSinValidar);
+        Assert.Null(guardada.FechaValidacionTicket);
+    }
+
+    [Fact]
+    public async Task CambiarElTicketConGlpiSinResponder_LoDejaMarcado()
+    {
+        await using var db = await ContextoAsync();
+        var (_, fila) = await EquipoEnEnvioAsync(db, sinValidar: false, ticket: "777");
+
+        var r = await EnvioEquipos(db, ValidadorTicketDePrueba.QueNoResponde()).ActualizarAsync(new ActualizarEnvioEquipoRequest
+        {
+            EnvioEquipoId = fila.EnvioEquipoId, NumeroTicket = "888", Observaciones = "Ticket corregido"
+        });
+
+        Assert.True(r.IsSuccess, r.Error);
+        var guardada = await db.EnvioEquipos.SingleAsync();
+        Assert.Equal("888", guardada.NumeroTicket);
+        Assert.True(guardada.TicketSinValidar);
+    }
+
     [Fact]
     public async Task Revalidar_ConGlpiApagada_NoSePuede()
     {

@@ -11,6 +11,9 @@ export const choferService = {
   // desde: "lista" cuando se abre desde "Mis envíos": no cuenta como escaneo del QR.
   abrirEntrega: (token, desde) =>
     api.get(`/chofer/entregas/${token}`, { params: desde ? { desde } : {} }),
+  /** El QR de una salida: varios envíos entregados juntos. Cada uno se confirma con su token. */
+  abrirSalida: (token, desde) =>
+    api.get(`/chofer/salidas/${token}`, { params: desde ? { desde } : {} }),
   confirmar: (token, payload) => api.post(`/chofer/entregas/${token}/confirmacion`, payload),
   rechazar: (token, payload) => api.post(`/chofer/entregas/${token}/rechazo`, payload),
   /** Llegó a la sede: entrega en Transportación, de un toque, lo que trae hacia Tecnología. */
@@ -32,18 +35,25 @@ export function urlDeEntrega(token) {
   return `${window.location.origin}/chofer/entrega/${token}`;
 }
 
-const RUTA_ENTREGA =
-  /^\/chofer\/entrega\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+/** La URL del QR de una salida (varios envíos con el mismo chofer). */
+export function urlDeSalida(token) {
+  return `${window.location.origin}/chofer/salida/${token}`;
+}
+
+const RUTA_QR =
+  /^\/chofer\/(entrega|salida)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 /**
- * El token de un QR leído, solo si es una entrega de este mismo LogiTrack. Cualquier otro
- * contenido (otra web, texto suelto) devuelve null: el escáner no navega a lugares ajenos.
+ * La ruta de un QR leído (entrega de un envío o salida de varios), solo si es de este mismo
+ * LogiTrack. Cualquier otro contenido (otra web, texto suelto) devuelve null: el escáner no
+ * navega a lugares ajenos.
  */
-export function tokenDeQr(texto) {
+export function rutaDeQr(texto) {
   try {
     const url = new URL(String(texto).trim());
     if (url.origin !== window.location.origin) return null;
-    return url.pathname.match(RUTA_ENTREGA)?.[1] ?? null;
+    const partes = url.pathname.match(RUTA_QR);
+    return partes ? `/chofer/${partes[1].toLowerCase()}/${partes[2]}` : null;
   } catch {
     return null;
   }

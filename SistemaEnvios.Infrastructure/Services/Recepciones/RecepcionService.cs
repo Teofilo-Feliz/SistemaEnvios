@@ -293,8 +293,15 @@ public sealed class RecepcionService(
             x => x.EstadoOrigenId == recepcion.Envio.EstadoEnvioId &&
                  x.EstadoDestinoId == estadoFinal.EstadoEnvioId && x.Activo,
             cancellationToken);
+        // Si llegó hasta aquí, el estado ya admitió verificar los equipos: lo que falta es el paso
+        // en la configuración del flujo (TransicionesEstadoEnvio), no algo del envío. Se nombra,
+        // porque "el estado no lo permite" mandaba a buscar el problema en el sitio equivocado.
         if (!transicionPermitida)
-            return Result.Failure("El estado actual del envío no permite completar la recepción.", ErrorType.Conflict);
+            return Result.Failure(
+                $"El flujo no tiene configurado el paso de \"{recepcion.Envio.EstadoEnvio.Nombre}\" a " +
+                $"\"{estadoFinal.Nombre}\", así que la recepción no se puede completar. " +
+                "Avise al administrador del sistema.",
+                ErrorType.Conflict);
 
         var fechaActual = DateTime.UtcNow;
         recepcion.EstadoRecepcion = conIncidencia
@@ -381,6 +388,124 @@ public sealed class RecepcionService(
                 ErrorType.Conflict);
         }
         return Result.Success();
+    }
+
+    public async Task<Result<RecepcionLoteResponse>> RecibirLoteAsync(
+        RecibirLoteRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = (request.EnvioIds ?? []).Distinct().ToList();
+        if (ids.Count == 0)
+            return Result<RecepcionLoteResponse>.Failure("Indique al menos un envío.", ErrorType.Validation);
+        if (ids.Count > RecibirLoteRequest.MaximoEnvios)
+            return Result<RecepcionLoteResponse>.Failure(
+                $"Se pueden recibir hasta {RecibirLoteRequest.MaximoEnvios} envíos por lote.", ErrorType.Validation);
+        if (userContext.UserId is null)
+            return Result<RecepcionLoteResponse>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+
+        var envios = await db.Envios.AsNoTracking()
+            .Where(x => ids.Contains(x.EnvioId))
+            .Select(x => new { x.EnvioId, x.NumeroEnvio, x.Direccion })
+            .ToDictionaryAsync(x => x.EnvioId, cancellationToken);
+
+        var recibidos = new List<int>();
+        var omitidos = new List<EnvioOmitidoLoteResponse>();
+        foreach (var envioId in ids)
+        {
+            if (!envios.TryGetValue(envioId, out var envio))
+            {
+                omitidos.Add(new(envioId, null, "El envío no existe."));
+                continue;
+            }
+
+            var motivo = await MotivoParaNoRecibirEnLoteAsync(envio.EnvioId, envio.Direccion, cancellationToken)
+                         ?? await RecibirConformeAsync(envio.EnvioId, cancellationToken);
+            if (motivo is null) recibidos.Add(envio.EnvioId);
+            else omitidos.Add(new(envio.EnvioId, envio.NumeroEnvio, motivo));
+        }
+
+        return Result<RecepcionLoteResponse>.Success(new RecepcionLoteResponse(recibidos, omitidos));
+    }
+
+    /// <summary>
+    /// Lo que saca a un envío del lote antes de tocarlo. El lote da todo por conforme, así que
+    /// cualquier cosa que alguien haya reportado —un faltante en el camino, un daño anotado, un
+    /// equipo ya marcado con incidencia en una recepción empezada— exige mirarlo en su pantalla.
+    /// </summary>
+    private async Task<string?> MotivoParaNoRecibirEnLoteAsync(int envioId, DireccionEnvioEnum direccion, CancellationToken ct)
+    {
+        if (direccion != DireccionEnvioEnum.HaciaTecnologia)
+            return "En lote solo se reciben envíos que llegan a Tecnología.";
+
+        if (await db.Incidencias.AnyAsync(x => x.EnvioId == envioId, ct))
+            return "Tiene incidencias reportadas: recíbalo en su pantalla, equipo por equipo.";
+
+        var recepcion = await db.Recepciones.AsNoTracking()
+            .Where(x => x.EnvioId == envioId)
+            .Select(x => new { x.RecepcionId, x.EstadoRecepcion })
+            .FirstOrDefaultAsync(ct);
+        if (recepcion is null) return null;
+
+        if (recepcion.EstadoRecepcion is EstadoRecepcionEnum.Completada or EstadoRecepcionEnum.CompletadaConIncidencia)
+            return "La recepción ya fue completada.";
+
+        if (await db.RecepcionEquipos.AnyAsync(x => x.RecepcionId == recepcion.RecepcionId
+                && x.EstadoRecepcionEquipo == EstadoRecepcionEquipoEnum.VerificadoConIncidencia, ct))
+            return "Su recepción ya tiene equipos marcados con incidencia: complétela en su pantalla.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// Recibe un envío entero como conforme, por los mismos pasos que la pantalla de recepción
+    /// (crear, verificar cada equipo, completar), para que valgan las mismas reglas. Va en una
+    /// transacción: si un paso falla, el envío queda como estaba y no con media recepción hecha.
+    /// Devuelve el motivo del fallo, o null si se recibió.
+    /// </summary>
+    private async Task<string?> RecibirConformeAsync(int envioId, CancellationToken ct)
+    {
+        try
+        {
+            await Custodia.EntregasAChofer.EnTransaccionAsync(db, async () =>
+            {
+                var recepcionId = await db.Recepciones
+                    .Where(x => x.EnvioId == envioId)
+                    .Select(x => (int?)x.RecepcionId)
+                    .FirstOrDefaultAsync(ct);
+                if (recepcionId is null)
+                {
+                    var creada = await CrearAsync(new CrearRecepcionRequest { EnvioId = envioId }, ct);
+                    if (creada.IsFailure) throw new Custodia.OperacionRevertida(Result.Failure(creada.Error!, creada.ErrorType));
+                    recepcionId = creada.Value;
+                }
+
+                var pendientes = await db.EnvioEquipos
+                    .Where(x => x.EnvioId == envioId
+                        && !db.RecepcionEquipos.Any(r => r.RecepcionId == recepcionId && r.EnvioEquipoId == x.EnvioEquipoId))
+                    .Select(x => x.EnvioEquipoId)
+                    .ToListAsync(ct);
+                foreach (var envioEquipoId in pendientes)
+                {
+                    var verificado = await VerificarEquipoAsync(new VerificarEquipoRequest
+                    {
+                        RecepcionId = recepcionId.Value,
+                        EnvioEquipoId = envioEquipoId,
+                        Estado = EstadoRecepcionEquipoEnum.Verificado
+                    }, ct);
+                    if (verificado.IsFailure) throw new Custodia.OperacionRevertida(verificado);
+                }
+
+                var completada = await CompletarAsync(recepcionId.Value, ct);
+                if (completada.IsFailure) throw new Custodia.OperacionRevertida(completada);
+            }, ct);
+            return null;
+        }
+        catch (Custodia.OperacionRevertida revertida)
+        {
+            // Lo que quedó sin guardar de este envío no debe colarse en el guardado del siguiente.
+            db.ChangeTracker.Clear();
+            return revertida.Resultado.Error;
+        }
     }
 
     private Task<bool> EsFaltanteReportadoAsync(int envioEquipoId, CancellationToken ct) =>

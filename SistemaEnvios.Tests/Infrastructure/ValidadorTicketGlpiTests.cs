@@ -89,6 +89,53 @@ public sealed class ValidadorTicketGlpiTests
         var resultado = await validador.ValidarAsync("25000");
 
         Assert.True(resultado.IsSuccess);
+        // Deja pasar, pero dice que no verificó: sin esto el ticket entraba como si GLPI lo
+        // hubiera confirmado y nunca llegaba a la revalidación.
+        Assert.False(resultado.Value);
+    }
+
+    [Fact]
+    public async Task UnTicketQueGlpiConfirmaQuedaVerificado()
+    {
+        var validador = Validador(ConEquipos(("Computer", 657)));
+
+        Assert.True((await validador.ValidarAsync("25000")).Value);
+    }
+
+    /// <summary>Un número que no cabe en un id de GLPI no se pudo consultar: pasa sin verificar.</summary>
+    [Fact]
+    public async Task UnTicketQueNoCabeEnUnIdDeGlpiPasaSinVerificar()
+    {
+        var validador = new ValidadorTicketGlpi(new GlpiQueFalla(), NullLogger<ValidadorTicketGlpi>.Instance);
+
+        var resultado = await validador.ValidarAsync("99999999999");
+
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        Assert.False(resultado.Value);
+    }
+
+    [Fact]
+    public async Task ValidarVarios_ConGlpiCaidoDevuelveLosTicketsSinVerificar()
+    {
+        var validador = new ValidadorTicketGlpi(
+            new GlpiFalso(Result<TicketGlpi>.Failure("GLPI no responde.", ErrorType.ExternalService)),
+            NullLogger<ValidadorTicketGlpi>.Instance);
+
+        var resultado = await validador.ValidarVariosAsync(["25000", "30261"]);
+
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        Assert.Equal(["25000", "30261"], resultado.Value!.Order());
+    }
+
+    [Fact]
+    public async Task ValidarVarios_ConGlpiRespondiendoNoDejaNadaSinVerificar()
+    {
+        var validador = Validador(ConEquipos(("Computer", 657)));
+
+        var resultado = await validador.ValidarVariosAsync(["25000", "30261"]);
+
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        Assert.Empty(resultado.Value!);
     }
 
     /// <summary>

@@ -24,11 +24,16 @@ public interface IValidadorTicketGlpi
     /// <remarks>
     /// Un ticket sin equipos SÍ pasa: es el caso de quien abre el ticket y todavía no le colgó el
     /// activo, y la persona escribe marca, modelo y serial a mano.
+    ///
+    /// El valor del éxito dice si GLPI lo confirmó (true) o si se dejó pasar sin poder consultarlo
+    /// (false). Quien guarda el ticket lo usa para marcarlo "sin validar": dejar pasar no es
+    /// validar, y sin la marca la revalidación nunca lo revisa.
     /// </remarks>
-    Task<Result> ValidarAsync(string numeroTicket, CancellationToken ct = default);
+    Task<Result<bool>> ValidarAsync(string numeroTicket, CancellationToken ct = default);
 
     /// <summary>
-    /// Valida varios tickets a la vez y devuelve el primer rechazo.
+    /// Valida varios tickets a la vez y devuelve el primer rechazo. Si ninguno se rechaza, el
+    /// éxito trae los tickets que no se pudieron verificar (GLPI caído o tope de tiempo agotado).
     /// </summary>
     /// <remarks>
     /// Existe porque en serie no cabían: cada consulta admite hasta 45 s entre reintentos y el
@@ -36,7 +41,7 @@ public interface IValidadorTicketGlpi
     /// servidor seguía trabajando y acababa creando el envío, así que al reintentar lo duplicaba
     /// o chocaba con "el ticket ya fue utilizado". Aquí van en paralelo y bajo un tope común.
     /// </remarks>
-    Task<Result> ValidarVariosAsync(IReadOnlyCollection<string> numerosTicket, CancellationToken ct = default);
+    Task<Result<IReadOnlySet<string>>> ValidarVariosAsync(IReadOnlyCollection<string> numerosTicket, CancellationToken ct = default);
 
     /// <summary>
     /// Además de que el ticket sea usable, confirma que en la mesa de ayuda corresponda al equipo
@@ -50,7 +55,8 @@ public interface IValidadorTicketGlpi
     ///
     /// Solo rechaza la contradicción demostrada: que el ticket sea de OTRA máquina. Un ticket sin
     /// activo asociado pasa, porque es el caso legítimo de quien abre el ticket antes de colgarle
-    /// el equipo y escribe los datos a mano. GLPI caído también deja pasar, como en el resto.
+    /// el equipo y escribe los datos a mano. GLPI caído también deja pasar, como en el resto, y el
+    /// valor del éxito dice si se verificó, igual que en <see cref="ValidarAsync"/>.
     /// </remarks>
-    Task<Result> ValidarParaEquipoAsync(string numeroTicket, string? numeroSerie, CancellationToken ct = default);
+    Task<Result<bool>> ValidarParaEquipoAsync(string numeroTicket, string? numeroSerie, CancellationToken ct = default);
 }

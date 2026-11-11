@@ -19,12 +19,18 @@ public sealed class EntregaChoferService(
     IAlcanceEnvios alcance,
     MaquinaEstados maquina,
     RegistroCustodia registro,
-    TimeProvider reloj) : IEntregaChoferService
+    TimeProvider reloj,
+    ITransporteService transportes) : IEntregaChoferService
 {
     private const string YaEntregado = "El envío ya fue entregado al chofer; esperando su confirmación.";
 
-    public async Task<Result<EntregaChoferEstadoResponse>> EntregarAsync(
-        int envioId, EntregarAChoferRequest request, CancellationToken ct = default)
+    public Task<Result<EntregaChoferEstadoResponse>> EntregarAsync(
+        int envioId, EntregarAChoferRequest request, CancellationToken ct = default) =>
+        EntregarInternoAsync(envioId, request, tokenSalida: null, ct);
+
+    /// <param name="tokenSalida">El QR de la salida si el envío se entrega junto con otros; null si va solo.</param>
+    private async Task<Result<EntregaChoferEstadoResponse>> EntregarInternoAsync(
+        int envioId, EntregarAChoferRequest request, Guid? tokenSalida, CancellationToken ct)
     {
         if (request.Observaciones?.Length > 2000)
             return Fallo("Las observaciones no pueden exceder los 2000 caracteres.", ErrorType.Validation);
@@ -71,6 +77,7 @@ public sealed class EntregaChoferService(
         if (cambio.IsFailure) return Fallo(cambio.Error!, cambio.ErrorType);
 
         var asignacion = new EntregasAChofer(db).Crear(envio, transporte, chofer, origen, usuarioId, fecha);
+        asignacion.TokenSalida = tokenSalida;
         registro.Registrar(envioId, TiposEventoCustodia.EntregaAChofer, usuarioId, fecha,
                 choferId: chofer.ChoferInternoId, observaciones: Normalizar(request.Observaciones))
             .Asignacion = asignacion;
@@ -89,6 +96,160 @@ public sealed class EntregaChoferService(
         var equipos = await db.EnvioEquipos.CountAsync(x => x.EnvioId == envioId, ct);
         return Result<EntregaChoferEstadoResponse>.Success(
             Mapear(asignacion, envio.NumeroEnvio, chofer, equipos, await VenceAsync(asignacion, ct)));
+    }
+
+    /// <summary>Envíos por salida: cubre una ruta larga de un día y la lista sigue manejable en el teléfono.</summary>
+    public const int MaximoEnviosPorSalida = 15;
+
+    public async Task<Result<SalidaChoferResponse>> EntregarEnSalidaAsync(
+        EntregarSalidaRequest request, CancellationToken ct = default)
+    {
+        static Result<SalidaChoferResponse> Falla(string error, ErrorType tipo) =>
+            Result<SalidaChoferResponse>.Failure(error, tipo);
+
+        var ids = (request.EnvioIds ?? []).Distinct().ToList();
+        if (ids.Count == 0) return Falla("Seleccione los envíos que llevará el chofer.", ErrorType.Validation);
+        if (ids.Count > MaximoEnviosPorSalida)
+            return Falla($"Una salida admite hasta {MaximoEnviosPorSalida} envíos.", ErrorType.Validation);
+        if (usuario.UserId is null)
+            return Falla("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+
+        var chofer = await db.ChoferesInternos.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ChoferInternoId == request.ChoferInternoId, ct);
+        if (chofer is null || !chofer.Activo) return Falla("Debe seleccionar un chofer interno activo.", ErrorType.Validation);
+        // Desde aquí siempre sale en el transporte de la institución: no se pregunta el tipo.
+        var tipoInterno = await db.TiposTransporte.AsNoTracking()
+            .Where(x => x.Activo && x.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
+            .OrderBy(x => x.TipoTransporteId).Select(x => (int?)x.TipoTransporteId).FirstOrDefaultAsync(ct);
+        if (tipoInterno is null)
+            return Falla("No hay un tipo de transporte institucional activo.", ErrorType.Conflict);
+
+        var numeros = await db.Envios.AsNoTracking().Where(x => ids.Contains(x.EnvioId))
+            .ToDictionaryAsync(x => x.EnvioId, x => x.NumeroEnvio, ct);
+        var inexistente = ids.FirstOrDefault(id => !numeros.ContainsKey(id));
+        if (inexistente != 0) return Falla($"El envío {inexistente} no existe.", ErrorType.NotFound);
+
+        // Todo o nada al asignar: si un envío no se puede entregar, no sale ninguno y el mensaje
+        // dice cuál. Se comprueba cada uno antes de tocar ninguno, y además todo va en una
+        // transacción por si algo cambia entre la comprobación y el guardado. Después, cada
+        // envío sigue su propia suerte (confirmar o rechazar).
+        foreach (var id in ids)
+        {
+            var listo = await PuedeSalirAsync(id, ct);
+            if (listo.IsFailure) return Falla($"{numeros[id]}: {listo.Error}", listo.ErrorType);
+        }
+        var token = Guid.NewGuid();
+        try
+        {
+            await EntregasAChofer.EnTransaccionAsync(db, async () =>
+            {
+                db.ChangeTracker.Clear();
+                foreach (var id in ids)
+                {
+                    // Devuelto por un chofer que no lo recibió: el transporte de aquella salida
+                    // sigue registrado y se reutiliza con el chofer nuevo. Crear otro chocaría con
+                    // el que ya tiene, y el envío quedaría sin poder volver a salir.
+                    var existente = await db.Transportes.Include(x => x.Interno)
+                        .FirstOrDefaultAsync(x => x.EnvioId == id, ct);
+                    if (existente is not null)
+                    {
+                        var elegido = await db.ChoferesInternos.SingleAsync(x => x.ChoferInternoId == chofer.ChoferInternoId, ct);
+                        existente.Interno!.ChoferInterno = elegido;
+                        existente.Interno.ChoferInternoId = elegido.ChoferInternoId;
+                        existente.Interno.NombreChoferAlMomento = elegido.NombreCompleto;
+                        existente.Interno.NumeroEmpleadoAlMomento = elegido.NumeroEmpleado;
+                        existente.Interno.FechaEntregaTransportacion = null;
+                        await db.SaveChangesAsync(ct);
+                    }
+                    else
+                    {
+                        var transporte = await transportes.CrearAsync(new Application.DTOs.Transportes.CrearTransporteRequest
+                        {
+                            EnvioId = id,
+                            TipoTransporteId = tipoInterno.Value,
+                            ChoferInternoId = chofer.ChoferInternoId
+                        }, ct);
+                        if (transporte.IsFailure)
+                            throw new OperacionRevertida(Result.Failure($"{numeros[id]}: {transporte.Error}", transporte.ErrorType));
+                    }
+                    var entrega = await EntregarInternoAsync(id, new EntregarAChoferRequest(), token, ct);
+                    if (entrega.IsFailure)
+                        throw new OperacionRevertida(Result.Failure($"{numeros[id]}: {entrega.Error}", entrega.ErrorType));
+                }
+            }, ct);
+        }
+        catch (OperacionRevertida revertida)
+        {
+            db.ChangeTracker.Clear();
+            return Falla(revertida.Resultado.Error!, revertida.Resultado.ErrorType);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            return Falla("Uno de los envíos cambió mientras se guardaba. Actualice e intente de nuevo.", ErrorType.Conflict);
+        }
+        return await ObtenerSalidaAsync(token, ct);
+    }
+
+    /// <summary>
+    /// Las condiciones de registrar el transporte y entregar al chofer, sin tocar nada. Las mismas
+    /// reglas vuelven a aplicarse al guardar (CrearAsync y EntregarInternoAsync).
+    /// </summary>
+    private async Task<Result> PuedeSalirAsync(int envioId, CancellationToken ct)
+    {
+        var envio = await db.Envios.AsNoTracking().Include(x => x.EstadoEnvio).FirstOrDefaultAsync(x => x.EnvioId == envioId, ct);
+        if (envio is null) return Result.Failure("El envío no existe.", ErrorType.NotFound);
+        var enAlcance = await alcance.VerificarAsync(envioId, ct);
+        if (enAlcance.IsFailure) return enAlcance;
+        if (await db.AsignacionesChofer.AnyAsync(x => x.EnvioId == envioId && x.Activa, ct))
+            return Result.Failure("El envío ya está con un chofer.", ErrorType.Conflict);
+        // Un transporte ya registrado solo se admite si es el institucional de una salida que no
+        // llegó a darse (el chofer la rechazó, o venció o se anuló): se reasigna al chofer nuevo.
+        var transporte = await db.Transportes.AsNoTracking()
+            .Where(x => x.EnvioId == envioId)
+            .Select(x => new { x.TipoTransporte.Estrategia, TieneInterno = x.Interno != null, Confirmada = x.Interno != null && x.Interno.EntregaConfirmada })
+            .FirstOrDefaultAsync(ct);
+        if (transporte is not null
+            && (transporte.Estrategia != EstrategiaTransporteEnum.TransportacionInstitucional || !transporte.TieneInterno || transporte.Confirmada))
+            return Result.Failure("El envío ya tiene transporte registrado.", ErrorType.Conflict);
+        if (!ListoParaEntregar(envio))
+            return Result.Failure("El envío no está listo para entregarse al chofer.", ErrorType.Conflict);
+        if (envio.Direccion == DireccionEnvioEnum.HaciaFilial
+            && await alcance.ResolverPerfilAsync(ct) == Application.Interfaces.Security.PerfilAlcance.Filial)
+            return Result.Failure("En la vuelta, quien entrega el envío al chofer es Transportación.", ErrorType.Forbidden);
+        if (!await db.EnvioEquipos.AnyAsync(x => x.EnvioId == envioId, ct))
+            return Result.Failure("No se puede entregar un envío sin equipos.", ErrorType.Conflict);
+        return Result.Success();
+    }
+
+    public async Task<Result<SalidaChoferResponse>> ObtenerSalidaAsync(Guid tokenSalida, CancellationToken ct = default)
+    {
+        var asignaciones = await db.AsignacionesChofer.AsNoTracking()
+            .Include(x => x.ChoferInterno)
+            .Include(x => x.Envio).ThenInclude(x => x.UbicacionDestino)
+            .Where(x => x.TokenSalida == tokenSalida)
+            .OrderBy(x => x.Envio.UbicacionDestino.Nombre).ThenBy(x => x.Envio.NumeroEnvio)
+            .ToListAsync(ct);
+        if (asignaciones.Count == 0)
+            return Result<SalidaChoferResponse>.Failure("La salida no existe.", ErrorType.NotFound);
+        foreach (var a in asignaciones)
+        {
+            var enAlcance = await alcance.VerificarAsync(a.EnvioId, ct);
+            if (enAlcance.IsFailure) return Result<SalidaChoferResponse>.Failure(enAlcance.Error!, enAlcance.ErrorType);
+        }
+
+        var envioIds = asignaciones.Select(x => x.EnvioId).ToList();
+        var equipos = await db.EnvioEquipos.AsNoTracking().Where(x => envioIds.Contains(x.EnvioId))
+            .GroupBy(x => x.EnvioId).Select(g => new { g.Key, Total = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Total, ct);
+        var items = new List<EntregaSalidaItem>();
+        foreach (var a in asignaciones)
+            items.Add(new EntregaSalidaItem(
+                Mapear(a, a.Envio.NumeroEnvio, a.ChoferInterno, equipos.GetValueOrDefault(a.EnvioId), await VenceAsync(a, ct)),
+                a.Envio.UbicacionDestino.Nombre));
+        var chofer = asignaciones[0].ChoferInterno;
+        return Result<SalidaChoferResponse>.Success(new SalidaChoferResponse(
+            tokenSalida, chofer.ChoferInternoId, chofer.NombreCompleto, chofer.UsuarioId is not null, items));
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { Bell, RefreshCw } from "lucide-vue-next";
+import { Bell, CheckCheck, RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
@@ -12,7 +12,8 @@ import { catalogoService } from "@/services/catalogoService";
 import { equipoService } from "@/services/equipoService";
 import { notificacionService } from "@/services/notificacionService";
 import { useUiStore } from "@/stores/uiStore";
-import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
+import { avisar, confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
+import { recepcionService } from "@/services/recepcionService";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { vistaTecnologia } from "@/config/vistasTecnologia";
 
@@ -129,6 +130,68 @@ async function recibirEnvio(row) {
   }
 }
 
+// Recibir todos los de esta pantalla de una vez, conformes. Es para el lote que llegó bien: el
+// servidor deja fuera los que tienen incidencias reportadas (y cualquiera que no se pueda cerrar)
+// y dice por qué, para recibirlos uno a uno en su pantalla.
+const recibiendoLote = ref(false);
+
+async function recibirLote() {
+  if (!vista.value?.lote || recibiendoLote.value) return;
+  recibiendoLote.value = true;
+  try {
+    // Todos los que esperan, no solo la página que se ve.
+    const pendientes = filas(
+      await envioService.paged({
+        page: 1,
+        pageSize: 100,
+        estadoCodigos: vista.value.estados,
+        estrategiaTransporte: vista.value.estrategia,
+      }),
+    );
+    if (!pendientes.length) {
+      ui.notify("No hay envíos en espera de recepción.", "info");
+      return;
+    }
+    const lista = pendientes
+      .map((x) => `<li><strong>${escapeHtml(x.numeroEnvio)}</strong></li>`)
+      .join("");
+    const confirmado = await confirmAction({
+      title: "Recibir todos conformes",
+      html:
+        `<p>Se recibirán <strong>${pendientes.length}</strong> envíos con todos sus equipos <strong>conformes</strong>. ` +
+        `Quedarán como <strong>Recibido por Tecnología</strong>, un estado final.</p>` +
+        `<p>Los que tengan incidencias reportadas no se recibirán: quedarán en la lista para hacerlo equipo por equipo.</p>` +
+        `<ul style="text-align:left;max-height:220px;overflow:auto;margin:8px 0;padding-left:20px">${lista}</ul>`,
+      confirmText: `Recibir ${pendientes.length}`,
+    });
+    if (!confirmado) return;
+
+    const { data } = await recepcionService.receiveBatch(pendientes.map((x) => x.envioId));
+    const recibidos = data.recibidos?.length ?? 0;
+    const omitidos = data.omitidos ?? [];
+    if (omitidos.length) {
+      await avisar({
+        title: recibidos ? `${recibidos} recibidos, ${omitidos.length} pendientes` : "No se recibió ninguno",
+        html:
+          `<p>Estos envíos no se recibieron y siguen en la lista:</p>` +
+          `<ul style="text-align:left;max-height:260px;overflow:auto;padding-left:20px">${omitidos
+            .map((x) => `<li><strong>${escapeHtml(x.numeroEnvio || `#${x.envioId}`)}</strong>: ${escapeHtml(x.motivo)}</li>`)
+            .join("")}</ul>`,
+        icon: recibidos ? "info" : "warning",
+      });
+    } else {
+      ui.notify(`${recibidos} envíos recibidos conformes por Tecnología.`, "success");
+    }
+    notifyNotificationsChanged();
+    page.value = 1;
+    await load();
+  } catch (error) {
+    ui.notify(error.userMessage || "No fue posible recibir los envíos.", "error");
+  } finally {
+    recibiendoLote.value = false;
+  }
+}
+
 function confirmar(row) {
   if (vista.value?.accion === "recibir") return recibirEnvio(row);
   if (vista.value?.accion === "verificar") return router.push(`/tecnologia/recepciones/${row.id}`);
@@ -157,6 +220,15 @@ watch(
       </RouterLink>
       <button class="btn btn-ghost" :disabled="loading" @click="load">
         <RefreshCw :size="15" /> Actualizar
+      </button>
+      <button
+        v-if="vista.lote"
+        class="btn btn-primary"
+        :disabled="loading || recibiendoLote || !totalItems"
+        title="Recibe conformes todos los envíos en espera; los que tienen incidencias se dejan para recibirlos uno a uno"
+        @click="recibirLote"
+      >
+        <CheckCheck :size="15" /> {{ recibiendoLote ? "Recibiendo…" : "Recibir todos conformes" }}
       </button>
     </PageHeader>
 

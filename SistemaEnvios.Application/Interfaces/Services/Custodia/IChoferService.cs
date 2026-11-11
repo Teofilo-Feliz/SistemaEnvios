@@ -25,6 +25,14 @@ public interface IChoferService
     Task<Result<EntregaParaChoferResponse>> AbrirEntregaAsync(
         Guid token, DatosDispositivo dispositivo, bool escaneado = true, CancellationToken ct = default);
 
+    /// <summary>
+    /// Abre una salida (varios envíos entregados juntos): cada entrega de la salida, como si se
+    /// hubiera abierto su propio QR. Con <paramref name="escaneado"/> registra el escaneo en cada
+    /// entrega pendiente. Si la salida no es del chofer, responde NotFound.
+    /// </summary>
+    Task<Result<SalidaParaChoferResponse>> AbrirSalidaAsync(
+        Guid tokenSalida, DatosDispositivo dispositivo, bool escaneado = true, CancellationToken ct = default);
+
     /// <summary>ENTREGADO_CHOFER → RECIBIDO_CHOFER → EN_TRANSITO. Exige marcar todos los equipos.</summary>
     Task<Result> ConfirmarEntregaAsync(Guid token, ConfirmarEntregaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
 

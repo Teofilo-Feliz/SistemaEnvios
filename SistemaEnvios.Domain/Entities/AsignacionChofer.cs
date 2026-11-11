@@ -31,6 +31,12 @@ public sealed class AsignacionChofer
     /// <summary>Lo que va en el QR. Aleatorio: no revela ni permite adivinar el envío.</summary>
     public Guid TokenQr { get; set; }
 
+    /// <summary>
+    /// Solo si el envío se entregó junto con otros al mismo chofer: el token del QR de esa salida,
+    /// compartido por todas sus asignaciones. Cada una sigue con su propio <see cref="TokenQr"/>.
+    /// </summary>
+    public Guid? TokenSalida { get; set; }
+
     public DateTime FechaEntrega { get; set; }
     public DateTime? FechaPrimerEscaneo { get; set; }
     public DateTime? FechaConfirmacion { get; set; }

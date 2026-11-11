@@ -447,7 +447,7 @@ public sealed class EntregaChoferServiceTests
 
     internal static EntregaChoferService Servicio(SistemaEnviosDbContext db, IUserContext usuario) =>
         new(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario),
-            new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System);
+            new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System, Transportes(db, usuario));
 
     private static TransporteService Transportes(SistemaEnviosDbContext db, IUserContext usuario) =>
         new(db, new UnitOfWork(db), new CrearTransporteRequestValidator(), new ActualizarTransporteRequestValidator(),

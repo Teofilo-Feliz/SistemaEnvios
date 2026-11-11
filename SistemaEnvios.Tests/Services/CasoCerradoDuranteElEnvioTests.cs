@@ -90,20 +90,20 @@ public sealed class CasoCerradoDuranteElEnvioTests
     /// </summary>
     private sealed class GlpiQueDescarta(string baseDatos) : IValidadorTicketGlpi
     {
-        public Task<Result> ValidarAsync(string numeroTicket, CancellationToken ct = default) =>
-            Task.FromResult(Result.Success());
+        public Task<Result<bool>> ValidarAsync(string numeroTicket, CancellationToken ct = default) =>
+            Task.FromResult(Result<bool>.Success(true));
 
-        public Task<Result> ValidarParaEquipoAsync(string numeroTicket, string? numeroSerie, CancellationToken ct = default) =>
-            Task.FromResult(Result.Success());
+        public Task<Result<bool>> ValidarParaEquipoAsync(string numeroTicket, string? numeroSerie, CancellationToken ct = default) =>
+            Task.FromResult(Result<bool>.Success(true));
 
-        public async Task<Result> ValidarVariosAsync(IReadOnlyCollection<string> numerosTicket, CancellationToken ct = default)
+        public async Task<Result<IReadOnlySet<string>>> ValidarVariosAsync(IReadOnlyCollection<string> numerosTicket, CancellationToken ct = default)
         {
             await using var otra = Contexto(baseDatos);
             var apertura = await otra.EnvioEquipos.FirstAsync(x => x.EnvioEquipoOrigenId == null, ct);
             apertura.FechaCierreCaso = DateTime.UtcNow;
             apertura.MotivoCierreCaso = "Descartado de la filial: prueba";
             await otra.SaveChangesAsync(ct);
-            return Result.Success();
+            return Result<IReadOnlySet<string>>.Success(new HashSet<string>());
         }
     }
 

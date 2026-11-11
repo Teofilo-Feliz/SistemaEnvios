@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import QrScanner from "qr-scanner";
-import { tokenDeQr } from "@/services/choferService";
+import { rutaDeQr } from "@/services/choferService";
 
 // Lee el QR con la cámara de la flota dentro de la propia aplicación. También funciona abrir la
 // cámara del teléfono: el QR es un enlace normal. Este escáner existe para que el chofer no
@@ -14,14 +14,14 @@ const error = ref("");
 let escaner = null;
 
 function alLeer(resultado) {
-  const token = tokenDeQr(resultado.data);
-  if (!token) {
+  const ruta = rutaDeQr(resultado.data);
+  if (!ruta) {
     error.value = "Este código no es una entrega de LogiTrack.";
     return;
   }
   escaner?.stop();
   emit("cerrar");
-  router.push(`/chofer/entrega/${token}`);
+  router.push(ruta);
 }
 
 onMounted(async () => {

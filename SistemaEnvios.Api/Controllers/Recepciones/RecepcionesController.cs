@@ -67,6 +67,12 @@ public sealed class RecepcionesController(IRecepcionService service) : Controlle
         return (await service.VerificarEquipoAsync(command, cancellationToken)).ToActionResult(this);
     }
 
+    /// <summary>Recibe en Tecnología varios envíos a la vez, todos sus equipos conformes.</summary>
+    [HttpPost("lote")]
+    [Authorize(Policy = PermissionNames.RecepcionesGestionar)]
+    public async Task<IActionResult> RecibirLote([FromBody] RecibirLoteRequest request, CancellationToken cancellationToken) =>
+        (await service.RecibirLoteAsync(request, cancellationToken)).ToActionResult(this);
+
     [HttpPost("{recepcionId:int}/finalizacion")]
     [Authorize(Policy = PermissionNames.RecepcionesGestionar)]
     public async Task<IActionResult> Completar(int recepcionId, CancellationToken cancellationToken) =>

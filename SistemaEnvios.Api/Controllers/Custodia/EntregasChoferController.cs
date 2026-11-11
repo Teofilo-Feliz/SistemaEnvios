@@ -41,6 +41,21 @@ public sealed class EntregasChoferController(IEntregaChoferService service) : Co
     public async Task<IActionResult> CambiarChoferEnLote([FromBody] CambiarChoferEnLoteRequest request, CancellationToken ct) =>
         (await service.CambiarChoferEnLoteAsync(request, ct)).ToActionResult(this);
 
+    /// <summary>
+    /// Varios envíos (hasta 15) salen con el mismo chofer y un solo QR: registra el transporte
+    /// institucional y la entrega de cada uno. Todo o nada.
+    /// </summary>
+    [HttpPost("~/api/envios/salida-chofer")]
+    [Authorize(Policy = PermissionNames.TransportesGestionar)]
+    public async Task<IActionResult> EntregarEnSalida([FromBody] EntregarSalidaRequest request, CancellationToken ct) =>
+        (await service.EntregarEnSalidaAsync(request, ct)).ToActionResult(this);
+
+    /// <summary>Estado en vivo de cada envío de la salida, para la pantalla que muestra su QR.</summary>
+    [HttpGet("~/api/envios/salida-chofer/{token:guid}")]
+    [Authorize(Policy = PermissionNames.EnviosConsultar)]
+    public async Task<IActionResult> EstadoSalida(Guid token, CancellationToken ct) =>
+        (await service.ObtenerSalidaAsync(token, ct)).ToActionResult(this);
+
     /// <summary>Transportación registra un problema en el camino sin cambiar de chofer.</summary>
     [HttpPost("~/api/envios/{envioId:int}/incidencia-en-ruta")]
     [Authorize(Policy = PermissionNames.TransportesGestionar)]

@@ -62,13 +62,55 @@ public sealed class CrearConEquiposTests
         Assert.Single(await db.HistorialEstadosEnvio.ToListAsync());
     }
 
-    private static EnvioService Servicio(SistemaEnviosDbContext db)
+    /// <summary>
+    /// Con la validación encendida pero GLPI sin contestar, el envío se crea igual —esa es la
+    /// política— pero el ticket queda marcado "sin validar" para que la revalidación lo revise
+    /// cuando GLPI vuelva. Antes la marca dependía solo del interruptor y estos entraban limpios.
+    /// </summary>
+    [Fact]
+    public async Task ConGlpiSinResponder_ElTicketQuedaSinValidar()
+    {
+        await using var db = await SembrarAsync(db => { });
+        var (filial, tecnologia) = await UbicacionesAsync(db);
+        var equipo = await db.Equipos.FirstAsync();
+
+        var resultado = await Servicio(db, ValidadorTicketDePrueba.QueNoResponde()).CrearConEquiposAsync(new CrearEnvioConEquiposRequest
+        {
+            UbicacionOrigenId = filial.UbicacionId,
+            UbicacionDestinoId = tecnologia.UbicacionId,
+            Equipos = [new() { EquipoId = equipo.EquipoId, NumeroTicket = "1234" }],
+        });
+
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        Assert.True((await db.EnvioEquipos.SingleAsync()).TicketSinValidar);
+    }
+
+    [Fact]
+    public async Task ConGlpiConfirmandoElTicket_NoQuedaMarcado()
+    {
+        await using var db = await SembrarAsync(db => { });
+        var (filial, tecnologia) = await UbicacionesAsync(db);
+        var equipo = await db.Equipos.FirstAsync();
+
+        var resultado = await Servicio(db).CrearConEquiposAsync(new CrearEnvioConEquiposRequest
+        {
+            UbicacionOrigenId = filial.UbicacionId,
+            UbicacionDestinoId = tecnologia.UbicacionId,
+            Equipos = [new() { EquipoId = equipo.EquipoId, NumeroTicket = "1234" }],
+        });
+
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        Assert.False((await db.EnvioEquipos.SingleAsync()).TicketSinValidar);
+    }
+
+    private static EnvioService Servicio(SistemaEnviosDbContext db, ValidadorTicketDePrueba? validador = null)
     {
         var usuario = FakeUserContext.Global(UsuarioId);
         return new EnvioService(
             new GenericRepository<Envio>(db), db, new UnitOfWork(db),
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
-            usuario, AlcanceDePrueba.Crear(db, usuario), new CasoEquipoService(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario)), ValidadorTicketDePrueba.QueAcepta());
+            usuario, AlcanceDePrueba.Crear(db, usuario), new CasoEquipoService(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario)),
+            validador ?? ValidadorTicketDePrueba.QueAcepta());
     }
 
     private static async Task<(Ubicacion Filial, Ubicacion Tecnologia)> UbicacionesAsync(SistemaEnviosDbContext db) =>

@@ -31,6 +31,8 @@ export const VISTAS_TECNOLOGIA = {
     // llegada y el envío tenía que recorrer dos pantallas más para poder recibirse de verdad.
     accion: "verificar",
     textoAccion: "Recibir equipos",
+    // Admite recibir todos de una vez, conformes; los que traen incidencias se omiten.
+    lote: true,
     columnas: [
       { key: "number", label: "Envío" },
       { key: "description", label: "Descripción" },
@@ -62,6 +64,7 @@ export const VISTAS_TECNOLOGIA = {
     // Verificar exige la pantalla de recepción: se cierra equipo por equipo.
     accion: "verificar",
     textoAccion: "Verificar equipos y completar recepción",
+    lote: true,
     columnas: [
       { key: "number", label: "Envío" },
       { key: "description", label: "Descripción" },
