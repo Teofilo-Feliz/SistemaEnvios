@@ -1,5 +1,7 @@
 <script setup>
-import { LogOut, Truck } from "lucide-vue-next";
+import { LogOut } from "lucide-vue-next";
+import logoIcono from "@/assets/img/rehabilitacion-icono.webp";
+import logoTexto from "@/assets/img/rehabilitacion-texto-blanco.png";
 import { useAuthStore } from "@/stores/authStore";
 import ToastContainer from "@/components/common/ToastContainer.vue";
 
@@ -11,7 +13,10 @@ const auth = useAuthStore();
 <template>
   <div class="chofer-layout">
     <header class="chofer-header">
-      <router-link to="/chofer" class="chofer-marca"><Truck :size="20" /> LogiTrack</router-link>
+      <router-link to="/chofer" class="chofer-marca" aria-label="Rehabilitación, ir a mis envíos">
+        <span class="chofer-marca-icono"><img :src="logoIcono" alt="" /></span>
+        <img class="chofer-marca-texto" :src="logoTexto" alt="" />
+      </router-link>
       <span class="chofer-nombre">{{ auth.displayName }}</span>
       <button type="button" class="chofer-salir" @click="auth.logout">
         <LogOut :size="18" /><span class="sr-only">Cerrar sesión</span>
@@ -42,8 +47,35 @@ const auth = useAuthStore();
 .chofer-marca {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-weight: 700;
+  gap: 9px;
+  flex: none;
+  min-height: 44px;
+}
+.chofer-marca-icono {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  background: #fff;
+}
+.chofer-marca-icono img {
+  display: block;
+  width: 40px;
+  height: 30px;
+  object-fit: contain;
+}
+.chofer-marca-texto {
+  display: block;
+  height: 19px;
+  width: auto;
+  max-width: 130px;
+  object-fit: contain;
+}
+/* En teléfonos muy angostos queda solo el ícono para no cortar el nombre del chofer. */
+@media (max-width: 340px) {
+  .chofer-marca-texto {
+    display: none;
+  }
 }
 .chofer-nombre {
   flex: 1;
