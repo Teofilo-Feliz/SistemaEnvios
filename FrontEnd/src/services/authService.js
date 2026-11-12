@@ -43,8 +43,42 @@ async function signoutRedirect() {
   });
 }
 
+export const RUTA_AUTH_NO_DISPONIBLE = "/servicio-no-disponible";
+
+/**
+ * Solo rutas internas ("/envios/12"): el valor llega por la URL y, sin esto, cualquiera podría
+ * armar un enlace que tras "Reintentar" mande al usuario a otro sitio ("//otro.com").
+ */
+export function rutaDeVueltaSegura(valor) {
+  const ruta = typeof valor === "string" ? valor : "";
+  if (!ruta.startsWith("/") || ruta.startsWith("//") || ruta.startsWith("/\\")) return "/";
+  return ruta.startsWith(RUTA_AUTH_NO_DISPONIBLE) ? "/" : ruta;
+}
+
+/**
+ * Redirección al login de AuthManager. Antes de redirigir, oidc-client-ts descarga la
+ * configuración del servidor (.well-known); si AuthManager está caído esa descarga falla y la
+ * excepción dejaba el navegador en blanco. Todas las vías al login pasan por aquí —el guard, un
+ * 401 del API, la pantalla de login, la vuelta del logout—, así que es aquí donde se lleva al
+ * usuario a una pantalla que le explica qué pasa en vez de dejarlo sin nada.
+ */
+async function signinRedirect(options) {
+  if (!userManager) return;
+  try {
+    await userManager.signinRedirect(options);
+  } catch (error) {
+    console.error("No fue posible contactar el servicio de inicio de sesión (AuthManager).", error);
+    const volver = rutaDeVueltaSegura(
+      options?.state?.returnUrl ?? window.location.pathname + window.location.search,
+    );
+    window.location.replace(`${RUTA_AUTH_NO_DISPONIBLE}?volver=${encodeURIComponent(volver)}`);
+    // La página se está reemplazando: que quien llamó no siga como si nada.
+    await new Promise(() => {});
+  }
+}
+
 export const authService = {
-  signinRedirect: (options) => userManager?.signinRedirect(options),
+  signinRedirect,
   signinCallback: () => userManager?.signinRedirectCallback(),
   signinSilentCallback: () => userManager?.signinSilentCallback(),
   signoutRedirect,

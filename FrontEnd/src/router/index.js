@@ -26,6 +26,13 @@ const routes = [
     name: "Unauthorized",
     component: () => import("@/views/auth/UnauthorizedView.vue"),
   },
+  // AuthManager no responde: se explica en vez de dejar la pantalla en blanco. Pública, porque
+  // justamente no hay sesión posible.
+  {
+    path: "/servicio-no-disponible",
+    name: "AuthNoDisponible",
+    component: () => import("@/views/auth/AuthNoDisponibleView.vue"),
+  },
   {
     path: "/login",
     name: "login",
@@ -342,7 +349,7 @@ const router = createRouter({
   routes,
   scrollBehavior: () => ({ top: 0 }),
 });
-const publicRoutes = ["Callback", "SilentRenew", "Logout", "SignedOut"];
+const publicRoutes = ["Callback", "SilentRenew", "Logout", "SignedOut", "AuthNoDisponible"];
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
   if (publicRoutes.includes(to.name)) return true;
