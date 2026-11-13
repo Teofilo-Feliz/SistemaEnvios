@@ -189,7 +189,9 @@ public sealed class CasoEquipoService(
             .Where(x => x.EnvioEquipoOrigenId == null
                         && x.FechaCierreCaso == null
                         && x.Equipo.UbicacionActual.Tipo == TipoUbicacionEnum.Tecnologia
-                        && presentes.Any(e => e.EquipoId == x.EquipoId));
+                        && presentes.Any(e => e.EquipoId == x.EquipoId)
+                        // Sigue en la sede pero ya va en otro envío: elegirlo solo llevaba al rechazo al guardar.
+                        && !db.ReservasEquipoEnvio.Any(r => r.EquipoId == x.EquipoId && r.EnvioId != request.ExceptoEnvioId));
 
         if (request.FilialId is int filial)
             query = query.Where(x => (x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia

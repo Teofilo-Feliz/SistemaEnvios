@@ -11,6 +11,15 @@ namespace SistemaEnvios.Infrastructure.Services.Custodia;
 /// </summary>
 public sealed class EntregasAChofer(SistemaEnviosDbContext db)
 {
+    /// <summary>
+    /// Quien entrega y quien recibe tienen que ser dos personas: si el chofer está vinculado al mismo
+    /// usuario que entrega, una sola persona firmaría las dos partes de la custodia. Lo comprueban
+    /// todos los caminos que entregan a un chofer (entrega, cambio en ruta, cambio desde el transporte).
+    /// </summary>
+    public static string EntregaASiMismo(string chofer) =>
+        $"No puede entregarse los equipos a usted mismo: el chofer {chofer} está vinculado a su usuario. " +
+        "Otra persona debe hacer la entrega.";
+
     public AsignacionChofer Crear(
         Envio envio, Transporte transporte, ChoferInterno chofer, int estadoOrigenId,
         Guid usuarioId, DateTime fecha, int? entregadoPorChoferId = null)

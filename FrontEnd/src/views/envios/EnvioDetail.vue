@@ -650,23 +650,25 @@ useRefrescoAlVolver(load);
         {{ item[1] }}
       </button>
     </nav>
+    <!-- El Resumen reemplaza al monitor de custodia para la filial: los equipos del envío y,
+         al lado, quién lo tuvo y qué pasó. El progreso por estados sigue en Historial. -->
     <div v-if="tab === 'summary'" class="detail-grid">
-      <BaseCard title="Progreso del envío"
-        ><ShipmentTimeline
-          :events="events"
-          @ver-incidencia="incidenciasAbiertas = true" /></BaseCard
-      ><BaseCard title="Información logística"
-        ><dl class="summary-list">
-          <div>
-            <dt>Solicitante</dt>
-            <dd>{{ shipment.usuarioSolicitanteId }}</dd>
-          </div>
-          <div>
-            <dt>Observaciones</dt>
-            <dd>{{ shipment.observaciones || "—" }}</dd>
-          </div>
-        </dl></BaseCard
-      >
+      <BaseCard title="Equipos del envío" :padded="false"
+        ><p v-if="equipment.some((x) => x.ticketSinValidar)" class="aviso-ticket-sin-validar">
+          Hay tickets que entraron sin validar en GLPI (la validación estaba apagada). Se revalidan
+          desde Configuración.
+        </p>
+        <BaseTable :columns="equipCols" :rows="mappedEquipment" @view="verEquipo" />
+        <p v-if="shipment.observaciones" class="observaciones-envio">
+          <strong>Observaciones:</strong> {{ shipment.observaciones }}
+        </p></BaseCard
+      ><BaseCard title="Custodia"
+        ><!-- La clave la recarga cuando el envío cambia (entrega, confirmación del chofer…). -->
+        <LineaDeTiempoEnvio
+          :key="`${shipment.estadoEnvioId}-${history.length}`"
+          :envio-id="shipment.envioId"
+          solo-custodia
+      /></BaseCard>
     </div>
     <BaseCard v-else-if="tab === 'equipment'" title="Equipos del envío" :padded="false"
       ><p v-if="equipment.some((x) => x.ticketSinValidar)" class="aviso-ticket-sin-validar">
@@ -888,6 +890,16 @@ useRefrescoAlVolver(load);
 <style scoped>
 .modal-link {
   font-size: 13px;
+}
+.detail-grid > * {
+  min-width: 0;
+}
+.observaciones-envio {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  white-space: pre-line;
 }
 .aviso-ticket-sin-validar {
   margin: 0;

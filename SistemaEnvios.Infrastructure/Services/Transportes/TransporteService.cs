@@ -201,6 +201,11 @@ public sealed class TransporteService(
                 }
 
                 var nuevo = await db.ChoferesInternos.SingleAsync(x => x.ChoferInternoId == nuevoId, ct);
+                if (nuevo.UsuarioId == usuarioId)
+                {
+                    resultado = Result.Failure(EntregasAChofer.EntregaASiMismo(nuevo.NombreCompleto), ErrorType.Conflict);
+                    return;
+                }
                 // En el camino no hay quien muestre el QR ni confirme por él: como en "Cambiar chofer".
                 if (enRuta is not null && nuevo.UsuarioId is null)
                 {

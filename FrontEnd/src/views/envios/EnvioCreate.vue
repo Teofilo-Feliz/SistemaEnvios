@@ -29,6 +29,11 @@ const router = useRouter(),
   auth = useAuthStore(),
   loading = ref(true),
   saving = ref(false),
+  // El envío se crea con sus equipos y el transporte va en otra llamada. Si esa segunda falla,
+  // el envío ya existe y sus equipos quedaron reservados: reintentar desde cero creaba otro y
+  // chocaba con "El equipo ya pertenece a otro envío activo". Aquí se recuerda el creado para
+  // que el reintento solo registre el transporte.
+  envioCreadoId = ref(null),
   registering = ref(false),
   confirmOpen = ref(false),
   locations = ref([]),
@@ -150,7 +155,8 @@ const availableEquipment = computed(() => {
   if (!form.originId) return [];
   const yaEnElEnvio = new Set(form.equipment.map((x) => Number(x.existingId)));
   return registeredEquipment.value.filter(
-    (x) => Number(x.ubicacionActualId) === Number(form.originId) && !yaEnElEnvio.has(Number(x.equipoId)),
+    (x) =>
+      Number(x.ubicacionActualId) === Number(form.originId) && !yaEnElEnvio.has(Number(x.equipoId)),
   );
 });
 
@@ -190,18 +196,26 @@ async function cargarEquiposDelOrigen() {
     registeredEquipment.value = [];
     return;
   }
+  // Lo que ya va en otro envío activo no se ofrece; al editar, los de este mismo envío sí.
+  const exceptoEnvioId = editing.value ? Number(route.params.id) : undefined;
   try {
     registeredEquipment.value = isTechnology(origin.value)
       ? (
           await todasLasPaginas((pagina) =>
             casoService.equiposEnTecnologia({
               ...pagina,
+              exceptoEnvioId,
               ...(form.destinationId ? { filialId: Number(form.destinationId) } : {}),
             }),
           )
         ).map((equipo) => ({ ...equipo, ubicacionActualId: Number(ubicacionId) }))
       : await todasLasPaginas((pagina) =>
-          equipoService.list({ ...pagina, ubicacionActualId: Number(ubicacionId) }),
+          equipoService.list({
+            ...pagina,
+            ubicacionActualId: Number(ubicacionId),
+            soloDisponibles: true,
+            exceptoEnvioId,
+          }),
         );
   } catch (error) {
     ui.notify(error.userMessage || "No fue posible cargar los equipos del origen.", "error");
@@ -267,11 +281,13 @@ const origenFijado = computed(
 );
 
 const motivoOrigenFijado = computed(() => {
-  if (!origenFijado.value) return "";
-  return technologyMode.value
-    ? "Los envíos de Tecnología salen siempre de la sede."
-    : "Su filial es el origen y no se cambia: es la que trae su usuario.";
+  // A la filial no se le explica: el campo bloqueado ya dice que no se elige.
+  return technologyMode.value ? "Los envíos de Tecnología salen siempre de la sede." : "";
 });
+
+// La filial solo envía a Tecnología: el destino viene puesto y no se cambia. Se exige que ya
+// tenga valor para no dejar un desplegable vacío e intocable si Tecnología no se encontró.
+const destinoFijadoFilial = computed(() => auth.esFilial && Boolean(form.destinationId));
 
 const destinoFijado = computed(() => {
   if (!isTechnology(origin.value)) return "";
@@ -859,29 +875,42 @@ async function save() {
           await guardarTransporte();
           return respuesta;
         })()
-      : await envioService.createWithEquipment({
-          ubicacionOrigenId: Number(form.originId),
-          ubicacionDestinoId: Number(form.destinationId),
-          observaciones: form.notes || null,
-          equipos: form.equipment.map((e) => ({
-            equipoId: Number(e.existingId),
-            numeroTicket: e.ticket,
-            observaciones: e.notes || "Equipo asociado al envío.",
-          })),
-        });
-    const id = editing.value ? route.params.id : r.data.envioId;
+      : envioCreadoId.value
+        ? null
+        : await envioService.createWithEquipment({
+            ubicacionOrigenId: Number(form.originId),
+            ubicacionDestinoId: Number(form.destinationId),
+            observaciones: form.notes || null,
+            equipos: form.equipment.map((e) => ({
+              equipoId: Number(e.existingId),
+              numeroTicket: e.ticket,
+              observaciones: e.notes || "Equipo asociado al envío.",
+            })),
+          });
+    if (!editing.value && !envioCreadoId.value) envioCreadoId.value = r.data.envioId;
+    const id = editing.value ? route.params.id : envioCreadoId.value;
     if (!editing.value && !technologyMode.value) {
-      await transporteService.create({
-        envioId: Number(id),
-        tipoTransporteId: Number(form.transportTypeId),
-        choferInternoId: form.internalDriverId ? Number(form.internalDriverId) : null,
-        nombreResponsable: form.privateName || null,
-        parentesco: form.relationship || null,
-        tipoDocumento: Number(form.documentType) || TIPO_CEDULA,
-        documentoResponsable: form.privateId || null,
-        placaVehiculo: form.vehiclePlate || null,
-      });
+      try {
+        await transporteService.create({
+          envioId: Number(id),
+          tipoTransporteId: Number(form.transportTypeId),
+          choferInternoId: form.internalDriverId ? Number(form.internalDriverId) : null,
+          nombreResponsable: form.privateName || null,
+          parentesco: form.relationship || null,
+          tipoDocumento: Number(form.documentType) || TIPO_CEDULA,
+          documentoResponsable: form.privateId || null,
+          placaVehiculo: form.vehiclePlate || null,
+        });
+      } catch (e) {
+        // Se dice que el envío sí quedó creado: sin esto la persona creía que no se guardó nada.
+        ui.notify(
+          `El envío se creó, pero no se pudo registrar el transporte: ${e.userMessage || "error inesperado"}. Corrige el transporte y vuelve a guardar.`,
+          "error",
+        );
+        return;
+      }
     }
+    envioCreadoId.value = null;
     ui.notify(editing.value ? "Envío actualizado correctamente." : "Envío creado correctamente.");
     router.push(`/envios/${id}`);
   } catch (e) {
@@ -940,6 +969,7 @@ onMounted(load);
             :destination-locations="destinationLocations"
             :flow-label="flowLabel"
             :destino-fijado="destinoFijado"
+            :readonly-destination="destinoFijadoFilial"
             :readonly-origin="origenFijado"
             :motivo-origen-fijado="motivoOrigenFijado" /></ShipmentSection
         ><ShipmentSection v-if="!technologyMode" title="Transportación"

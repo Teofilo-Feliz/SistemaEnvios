@@ -184,7 +184,7 @@ const routes = [
         path: "filial",
         name: "filial",
         component: () => import("@/views/filial/FilialDashboard.vue"),
-        meta: { permission: "envios.consultar" },
+        meta: { permission: "envios.consultar", title: "Dashboard" },
       },
       {
         path: "filial/recepciones/:envioId",

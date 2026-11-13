@@ -86,6 +86,9 @@ public sealed class EquipoService(
         }
         if (request.UbicacionActualId.HasValue)
             query = query.Where(x => x.UbicacionActualId == request.UbicacionActualId).SoloLosPresentes(db);
+        if (request.SoloDisponibles)
+            query = query.Where(x => !db.ReservasEquipoEnvio.Any(r =>
+                r.EquipoId == x.EquipoId && r.EnvioId != request.ExceptoEnvioId));
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {

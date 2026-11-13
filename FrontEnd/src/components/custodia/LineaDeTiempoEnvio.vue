@@ -1,15 +1,24 @@
 <script setup>
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { MapPin } from "lucide-vue-next";
 import { custodiaService } from "@/services/custodiaService";
-import { colorEvento } from "@/utils/eventosCustodia";
+import { colorEvento, enlaceMapa } from "@/utils/eventosCustodia";
 
 // Todo lo que pasó con el envío, en orden: los cambios de estado y, entre ellos, los eventos de
 // custodia (escaneos, confirmaciones, alertas). A igual hora va primero el estado.
-const props = defineProps({ envioId: { type: [Number, String], required: true } });
+// Con soloCustodia quedan solo los eventos: es lo que el Resumen del envío muestra junto a los
+// equipos (los estados ya están en el Historial).
+const props = defineProps({
+  envioId: { type: [Number, String], required: true },
+  soloCustodia: { type: Boolean, default: false },
+});
 
 const cargando = ref(true);
 const error = ref("");
-const items = ref([]);
+const todos = ref([]);
+const items = computed(() =>
+  props.soloCustodia ? todos.value.filter((x) => x.clase !== "ESTADO") : todos.value,
+);
 
 const fecha = (valor) =>
   new Date(valor).toLocaleString("es-DO", {
@@ -25,7 +34,7 @@ async function cargar() {
   error.value = "";
   try {
     const { data } = await custodiaService.lineaDeTiempo(props.envioId);
-    items.value = data;
+    todos.value = data;
   } catch (e) {
     error.value = e.userMessage || "No fue posible cargar la línea de tiempo.";
   } finally {
@@ -40,7 +49,13 @@ defineExpose({ cargar });
 <template>
   <div v-if="cargando" class="page-loading">Cargando línea de tiempo…</div>
   <p v-else-if="error" class="linea-error">{{ error }}</p>
-  <p v-else-if="!items.length" class="linea-vacia">Este envío todavía no tiene movimientos.</p>
+  <p v-else-if="!items.length" class="linea-vacia">
+    {{
+      soloCustodia
+        ? "Todavía no hay eventos de custodia: aparecen cuando el envío se entrega a un chofer."
+        : "Este envío todavía no tiene movimientos."
+    }}
+  </p>
   <ol v-else class="linea">
     <li
       v-for="(x, i) in items"
@@ -51,9 +66,15 @@ defineExpose({ cargar });
       <div class="contenido">
         <div class="cabecera">
           <strong>{{ x.titulo }}</strong>
-          <span class="clase">{{ x.clase === "ESTADO" ? "Estado" : "Custodia" }}</span>
+          <span v-if="!soloCustodia" class="clase">{{
+            x.clase === "ESTADO" ? "Estado" : "Custodia"
+          }}</span>
         </div>
         <small class="meta">{{ fecha(x.fecha) }} · {{ x.usuario }}</small>
+        <small v-if="x.nombreChofer" class="meta">Chofer: {{ x.nombreChofer }}</small>
+        <a v-if="enlaceMapa(x)" :href="enlaceMapa(x)" target="_blank" rel="noopener" class="mapa"
+          ><MapPin :size="13" /> Ver en mapa</a
+        >
         <p v-if="x.observaciones" class="obs">{{ x.observaciones }}</p>
       </div>
     </li>
@@ -130,6 +151,15 @@ defineExpose({ cargar });
 }
 .meta {
   color: #5b6779;
+}
+.meta {
+  display: block;
+}
+.mapa {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
 }
 .obs {
   margin: 4px 0 0;

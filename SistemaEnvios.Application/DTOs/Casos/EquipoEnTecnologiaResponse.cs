@@ -37,4 +37,7 @@ public sealed class ConsultarEquiposEnTecnologiaRequest : ParametrosPagina
     public string? Search { get; init; }
 
     public int? FilialId { get; init; }
+
+    /// <summary>Al editar un envío, sus propios equipos sí se ofrecen.</summary>
+    public int? ExceptoEnvioId { get; init; }
 }

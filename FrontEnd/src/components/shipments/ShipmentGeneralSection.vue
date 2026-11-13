@@ -9,6 +9,8 @@ defineProps({
   /** Por qué el origen viene fijado. Vacío cuando el usuario sí puede elegirlo. */
   motivoOrigenFijado: String,
   destinoFijado: String,
+  /** La filial siempre envía a Tecnología: el destino viene puesto y no se elige. */
+  readonlyDestination: Boolean,
 });
 </script>
 <template>
@@ -35,8 +37,8 @@ defineProps({
       >Destino *<select
         v-model="form.destinationId"
         class="form-control"
-        :class="{ 'input-heredado': destinoFijado }"
-        :disabled="!form.originId || Boolean(destinoFijado)"
+        :class="{ 'input-heredado': destinoFijado || readonlyDestination }"
+        :disabled="!form.originId || Boolean(destinoFijado) || readonlyDestination"
       >
         <option value="">Seleccionar destino</option>
         <option

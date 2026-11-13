@@ -56,6 +56,30 @@ public sealed class ListadoEquiposEnFilialTests
     }
 
     [Fact]
+    public async Task ParaUnEnvio_NoOfreceLoQueYaVaEnOtroEnvioActivo()
+    {
+        await using var db = await SembrarAsync();
+
+        var series = await SeriesAsync(db, PosicionFilial, new ConsultarEquiposRequest { SoloDisponibles = true });
+
+        // Siguen en el local, pero ya están en un envío: elegirlos solo llevaba al rechazo al guardar.
+        Assert.Equal(["SN-LIBRE"], series);
+    }
+
+    [Fact]
+    public async Task ParaEditarUnEnvio_OfreceTambienLosDeEseMismoEnvio()
+    {
+        await using var db = await SembrarAsync();
+        var envioId = await db.ReservasEquipoEnvio
+            .Where(r => r.Equipo.NumeroSerie == "SN-EN-ENVIO").Select(r => r.EnvioId).SingleAsync();
+
+        var series = await SeriesAsync(db, PosicionFilial,
+            new ConsultarEquiposRequest { SoloDisponibles = true, ExceptoEnvioId = envioId });
+
+        Assert.Equal(["SN-EN-ENVIO", "SN-LIBRE"], series.Order());
+    }
+
+    [Fact]
     public async Task Filial_SigueAbriendoLaFichaDeLoQueMando()
     {
         await using var db = await SembrarAsync();

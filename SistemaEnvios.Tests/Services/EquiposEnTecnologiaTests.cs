@@ -162,16 +162,30 @@ public sealed class EquiposEnTecnologiaTests
     }
 
     /// <summary>
-    /// Mientras el envío se prepara el equipo sigue físicamente en Tecnología, y la edición de ese
-    /// envío necesita encontrarlo en la lista para mostrar su marca y modelo.
+    /// Mientras el envío se prepara el equipo sigue físicamente en Tecnología, pero ya va en ese
+    /// envío: para armar otro no se ofrece (solo llevaba al rechazo al guardar).
     /// </summary>
     [Fact]
-    public async Task UnEquipoEnUnEnvioQueAunSePreparaSigueApareciendo()
+    public async Task UnEquipoEnUnEnvioQueAunSePreparaNoSeOfreceParaOtro()
     {
         await using var db = await SembrarAsync();
         await ReservarEnEnvioHaciaFilialAsync(db, "TEC-SANTIAGO", EstadoEnvioCodigos.EnPreparacionTecnologia);
 
         var resultado = await Servicio(db).ListarEquiposEnTecnologiaAsync(new ConsultarEquiposEnTecnologiaRequest());
+
+        Assert.Equal(["TEC-AZUA"], Seriales(resultado.Value!.Items));
+    }
+
+    /// <summary>La edición de ese mismo envío sí lo encuentra, para mostrar su marca y modelo.</summary>
+    [Fact]
+    public async Task AlEditarElEnvio_SusPropiosEquiposSiAparecen()
+    {
+        await using var db = await SembrarAsync();
+        await ReservarEnEnvioHaciaFilialAsync(db, "TEC-SANTIAGO", EstadoEnvioCodigos.EnPreparacionTecnologia);
+        var envioId = db.Envios.Single(x => x.NumeroEnvio == "ENV-VUELTA-TEC-SANTIAGO").EnvioId;
+
+        var resultado = await Servicio(db).ListarEquiposEnTecnologiaAsync(
+            new ConsultarEquiposEnTecnologiaRequest { ExceptoEnvioId = envioId });
 
         Assert.Equal(["TEC-AZUA", "TEC-SANTIAGO"], Seriales(resultado.Value!.Items));
     }

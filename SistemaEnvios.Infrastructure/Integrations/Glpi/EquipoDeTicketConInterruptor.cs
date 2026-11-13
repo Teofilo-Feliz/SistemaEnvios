@@ -9,7 +9,7 @@ namespace SistemaEnvios.Infrastructure.Integrations.Glpi;
 /// <summary>
 /// El autocompletado del formulario respeta el interruptor de Configuración: con la validación
 /// apagada no se consulta GLPI y el ticket vuelve sin equipo, así que la persona escribe marca,
-/// modelo y serie a mano. Sustituye al antiguo interruptor de pruebas Glpi:OmitirValidacion.
+/// modelo y serie a mano.
 /// </summary>
 public sealed class EquipoDeTicketConInterruptor(EquipoDeTicketGlpi real, SistemaEnviosDbContext db) : IEquipoDeTicketGlpi
 {

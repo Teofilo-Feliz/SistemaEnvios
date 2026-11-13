@@ -105,7 +105,7 @@ export const GRUPOS = [
     label: "Filial",
     icon: Building2,
     items: [
-      { label: "Mi filial", to: "/filial" },
+      // Sin "Mi filial": es el tablero de la filial y ya se abre desde "Dashboard" (AppSidebar).
       { label: "Crear envío", to: "/envios/nuevo", permission: "canCreateShipment" },
       { label: "Mis envíos", to: "/envios" },
       { label: "Recibir envíos", to: "/filial/recepciones", permission: "canReceiveShipment" },

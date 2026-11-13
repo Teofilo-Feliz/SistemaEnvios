@@ -69,6 +69,8 @@ public sealed class EntregaChoferService(
         var chofer = transporte.Interno.ChoferInterno;
         if (!chofer.Activo)
             return Fallo($"El chofer {chofer.NombreCompleto} está inactivo. Cambie el chofer antes de entregar.", ErrorType.Conflict);
+        if (chofer.UsuarioId == usuarioId)
+            return Fallo(EntregasAChofer.EntregaASiMismo(chofer.NombreCompleto), ErrorType.Conflict);
 
         var fecha = reloj.GetUtcNow().UtcDateTime;
         var origen = envio.EstadoEnvioId;
@@ -318,6 +320,8 @@ public sealed class EntregaChoferService(
         if (nuevo is null || !nuevo.Activo) return Result.Failure("El chofer seleccionado no existe o está inactivo.", ErrorType.Validation);
         if (nuevo.UsuarioId is null)
             return Result.Failure($"El chofer {nuevo.NombreCompleto} no tiene usuario vinculado: no podría confirmar que recibió los equipos.", ErrorType.Validation);
+        if (nuevo.UsuarioId == usuario.UserId)
+            return Result.Failure(EntregasAChofer.EntregaASiMismo(nuevo.NombreCompleto), ErrorType.Conflict);
         return Result.Success();
     }
 

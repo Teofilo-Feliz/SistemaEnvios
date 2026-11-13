@@ -279,6 +279,30 @@ public sealed class EntregaChoferServiceTests
         Assert.NotNull((await db.TransportesInternos.SingleAsync()).FechaEntregaTransportacion);
     }
 
+    [Fact]
+    public async Task CambiarChofer_EnEntregadoAChofer_AlChoferDeUnoMismo_SeRechaza()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
+        await Servicio(db, Filial()).EntregarAsync(envio.EnvioId, new EntregarAChoferRequest());
+        var transporte = await db.Transportes.SingleAsync();
+        var elOtroChofer = FakeUserContext.ConRoles(EscenarioCustodia.UsuarioOtroChofer, "Administrador de Filial",
+            EscenarioCustodia.FilialExternaId, "Administrador de Filial");
+
+        var r = await Transportes(db, elOtroChofer).ActualizarAsync(new ActualizarTransporteRequest
+        {
+            TransporteId = transporte.TransporteId,
+            TipoTransporteId = e.TipoInterno.TipoTransporteId,
+            ChoferInternoId = e.OtroChofer.ChoferInternoId
+        });
+
+        Assert.Equal(ErrorType.Conflict, r.ErrorType);
+        Assert.Contains("usted mismo", r.Error);
+        var activa = await db.AsignacionesChofer.SingleAsync(x => x.Activa);
+        Assert.Equal(e.Chofer.ChoferInternoId, activa.ChoferInternoId);
+    }
+
     /// <summary>
     /// Sin asignación previa (envío migrado), el origen se deduce de la dirección. Antes quedaba
     /// ENTREGADO_CHOFER como origen, y un rechazo posterior no tenía a dónde volver.
@@ -435,6 +459,25 @@ public sealed class EntregaChoferServiceTests
         });
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
+    }
+
+    [Fact]
+    public async Task Entregar_QuienEntregaEsElMismoUsuarioDelChofer_SeRechaza()
+    {
+        // Sin esto una sola persona podía entregarse los equipos y confirmarlos ella misma: la
+        // custodia quedaba "firmada" por las dos partes sin que hubiera dos personas.
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
+        var elMismoChofer = FakeUserContext.ConRoles(EscenarioCustodia.UsuarioChofer, "Administrador de Filial",
+            EscenarioCustodia.FilialExternaId, "Administrador de Filial");
+
+        var r = await Servicio(db, elMismoChofer).EntregarAsync(envio.EnvioId, new EntregarAChoferRequest());
+
+        Assert.Equal(ErrorType.Conflict, r.ErrorType);
+        Assert.Contains("usted mismo", r.Error);
+        Assert.Equal(EstadoEnvioCodigos.EnFilial, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        Assert.Empty(db.AsignacionesChofer);
     }
 
     private static IUserContext Filial() =>

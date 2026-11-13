@@ -30,23 +30,6 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUserContext, HttpUserContext>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IClaimsTransformation, PermisosPorPosicionTransformation>();
-// Los interruptores de prueba solo existen en entornos de prueba nombrados uno a uno. Se decide por
-// lista permitida y no por "todo menos Production": un nombre mal escrito ("Produccion") o uno
-// nuevo ("Staging") no debe encenderlos en silencio.
-var entornoDePrueba = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("QA");
-var interruptoresDePrueba = new List<string>();
-
-// PROVISIONAL: mientras el rol "Chofer" no exista en AuthManager, se trata como chofer a los
-// usuarios de Custodia:ChoferesDePrueba. La lista va en user-secrets, no en el repositorio.
-if (entornoDePrueba)
-{
-    var choferesDePrueba = builder.Configuration.GetSection("Custodia:ChoferesDePrueba").Get<string[]>() ?? [];
-    if (choferesDePrueba.Length > 0)
-    {
-        builder.Services.AddSingleton(new ChoferesDePrueba(choferesDePrueba));
-        interruptoresDePrueba.Add($"Custodia:ChoferesDePrueba ({choferesDePrueba.Length} entradas)");
-    }
-}
 // El emisor no vive en appsettings.json sino en el archivo de cada entorno, para que producción
 // no herede el de QA por descuido: un default compartido aquí significaría aceptar tokens del
 // servidor equivocado sin que nada lo delate. A cambio, su ausencia tiene que ser explícita.
@@ -129,21 +112,14 @@ builder.Services.AddInfrastructure(builder.Configuration);
 if (builder.Configuration.GetValue("Custodia:AlertasHabilitadas", true))
     builder.Services.AddHostedService<AlertasCustodiaWorker>();
 // Con GLPI caído, la validación de tickets se apaga desde Configuración (perfil Global), en
-// cualquier entorno: sustituyó al antiguo interruptor de pruebas Glpi:OmitirValidacion.
-// Cuando GLPI vuelve, este proceso valida solo los tickets que entraron sin validar. Con varias
-// réplicas, dejarlo encendido en una.
+// cualquier entorno. Cuando GLPI vuelve, este proceso valida solo los tickets que entraron sin
+// validar. Con varias réplicas, dejarlo encendido en una.
 if (builder.Configuration.GetValue("Glpi:RevalidacionHabilitada", true))
     builder.Services.AddHostedService<RevalidacionGlpiWorker>();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
-
-// Que nadie olvide que están encendidos: cambian quién puede ser chofer.
-if (interruptoresDePrueba.Count > 0)
-    app.Logger.LogWarning(
-        "Interruptores de PRUEBA activos en '{Entorno}': {Interruptores}. No deben llegar a producción.",
-        app.Environment.EnvironmentName, string.Join("; ", interruptoresDePrueba));
 
 // Lo primero del todo: el esquema y la IP reales condicionan lo que hace el resto del
 // pipeline, empezando por la redirección a HTTPS de más abajo.

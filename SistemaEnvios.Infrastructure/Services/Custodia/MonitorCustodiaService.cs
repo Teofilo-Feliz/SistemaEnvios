@@ -146,7 +146,12 @@ public sealed class MonitorCustodiaService(
             .Select(x => new { x.HistorialEstadoEnvioId, x.Fecha, x.EstadoEnvio.Codigo, x.EstadoEnvio.Nombre, UsuarioId = (Guid?)x.UsuarioId, x.Observaciones })
             .ToListAsync(ct);
         var eventos = await db.EventosCustodia.AsNoTracking().Where(x => x.EnvioId == envioId)
-            .Select(x => new { x.EventoCustodiaId, x.Fecha, x.Tipo, x.UsuarioId, x.Observaciones })
+            .Select(x => new
+            {
+                x.EventoCustodiaId, x.Fecha, x.Tipo, x.UsuarioId, x.Observaciones, x.Latitud, x.Longitud,
+                NombreChofer = x.ChoferInterno != null ? x.ChoferInterno.NombreCompleto
+                    : x.Asignacion != null ? x.Asignacion.ChoferInterno.NombreCompleto : null,
+            })
             .ToListAsync(ct);
         var nombres = await NombresAsync(estados.Select(x => x.UsuarioId).Concat(eventos.Select(x => x.UsuarioId)), ct);
 
@@ -154,7 +159,8 @@ public sealed class MonitorCustodiaService(
             .Select(x => (Orden: 0, Id: (long)x.HistorialEstadoEnvioId,
                 Item: new LineaDeTiempoItem(x.Fecha, "ESTADO", x.Codigo, x.Nombre, NombreDe(x.UsuarioId, nombres), x.Observaciones)))
             .Concat(eventos.Select(x => (Orden: 1, Id: x.EventoCustodiaId,
-                Item: new LineaDeTiempoItem(x.Fecha, "EVENTO", x.Tipo, TiposEventoCustodia.Titulo(x.Tipo), NombreDe(x.UsuarioId, nombres), x.Observaciones))))
+                Item: new LineaDeTiempoItem(x.Fecha, "EVENTO", x.Tipo, TiposEventoCustodia.Titulo(x.Tipo), NombreDe(x.UsuarioId, nombres), x.Observaciones,
+                    x.NombreChofer, x.Latitud, x.Longitud))))
             // A igual fecha, primero el estado: el evento lo explica, no lo precede.
             .OrderBy(x => x.Item.Fecha).ThenBy(x => x.Orden).ThenBy(x => x.Id)
             .Select(x => x.Item)

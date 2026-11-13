@@ -80,8 +80,9 @@ export const MODULOS_POR_PERFIL = {
     inicio: "/filial",
     // Crear y consultar envíos vive en /envios, pero es parte del trabajo de la filial: son
     // las entradas "Crear envío" y "Mis envíos" de su propio menú.
-    rutas: ["/filial", "/envios", "/custodia", "/notificaciones", "/perfil", "/unauthorized"],
-    grupos: ["filial", "custodia"],
+    // Sin el monitor de custodia: la filial ve la custodia de cada envío en su Resumen.
+    rutas: ["/filial", "/envios", "/notificaciones", "/perfil", "/unauthorized"],
+    grupos: ["filial"],
   },
 
   // El chofer trabaja desde su flota, en una pantalla propia y sin menú. No ve envíos, equipos

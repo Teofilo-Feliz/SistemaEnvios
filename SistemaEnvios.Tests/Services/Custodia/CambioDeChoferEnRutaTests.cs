@@ -422,6 +422,23 @@ public sealed class CambioDeChoferEnRutaTests
             new ConfirmarEntregaRequest { EnvioEquipoIds = ids }, Flota);
     }
 
+    [Fact]
+    public async Task Cambiar_ATuPropioChofer_SeRechaza()
+    {
+        // Quien hace el cambio no puede ser el chofer que va a recibir: confirmaría su propia entrega.
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await EnCaminoAsync(e);
+        var elOtroChofer = FakeUserContext.ConRoles(EscenarioCustodia.UsuarioOtroChofer, "Encargado Transportación", 30,
+            "Encargado Transportación");
+
+        var r = await Entregas(db, elOtroChofer).CambiarChoferEnRutaAsync(envio.EnvioId, Pedido(e.OtroChofer));
+
+        Assert.Equal(ErrorType.Conflict, r.ErrorType);
+        Assert.Contains("usted mismo", r.Error);
+        Assert.Equal(EstadoEnvioCodigos.EnTransito, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+    }
+
     internal static IUserContext Transportacion() =>
         FakeUserContext.ConRoles(UsuarioTransportacion, "Encargado Transportación", 30, "Encargado Transportación");
 
