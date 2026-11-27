@@ -109,6 +109,8 @@ export const GRUPOS = [
       { label: "Crear envío", to: "/envios/nuevo", permission: "canCreateShipment" },
       { label: "Mis envíos", to: "/envios" },
       { label: "Recibir envíos", to: "/filial/recepciones", permission: "canReceiveShipment" },
+      { label: "Mis equipos", to: "/filial/equipos" },
+      // "Equipos fuera" (/filial/equipos-fuera) se abre solo desde el tablero de la filial.
     ],
   },
   {

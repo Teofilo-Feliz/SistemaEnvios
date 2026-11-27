@@ -499,36 +499,39 @@ async function guardarTransporte() {
   }
 }
 
-// Guarda solo la diferencia contra lo que había: quitar, agregar y actualizar lo que cambió.
-// Enviar todo de nuevo haría fallar el backend, que rechaza asociar dos veces el mismo equipo.
+// Manda solo la diferencia contra lo que había —qué se quita, qué se agrega y qué se corrige— en
+// UNA petición. Antes era una por equipo, en fila: con varios equipos tardaba la suma de todas, cada
+// equipo agregado consultaba GLPI por separado y un fallo a la mitad dejaba el envío guardado a
+// medias. El servidor lo guarda todo o nada y consulta GLPI a la vez para todos los tickets.
 async function guardarEquipos() {
-  const envioId = Number(route.params.id);
   const actuales = form.equipment;
   const previos = equiposOriginales.value;
+  const observaciones = (equipo) => equipo.notes || "Equipo asociado al envío.";
 
-  const quitados = previos.filter(
-    (anterior) => !actuales.some((x) => x.envioEquipoId === anterior.envioEquipoId),
-  );
-  for (const equipo of quitados) await envioService.removeEquipment(equipo.envioEquipoId);
+  const quitar = previos
+    .filter((anterior) => !actuales.some((x) => x.envioEquipoId === anterior.envioEquipoId))
+    .map((equipo) => equipo.envioEquipoId);
+  const agregar = actuales
+    .filter((equipo) => !equipo.envioEquipoId)
+    .map((equipo) => ({
+      equipoId: Number(equipo.existingId),
+      numeroTicket: equipo.ticket,
+      observaciones: observaciones(equipo),
+    }));
+  const actualizar = actuales
+    .filter((equipo) => {
+      const anterior =
+        equipo.envioEquipoId && previos.find((x) => x.envioEquipoId === equipo.envioEquipoId);
+      return anterior && (anterior.ticket !== equipo.ticket || anterior.notes !== equipo.notes);
+    })
+    .map((equipo) => ({
+      envioEquipoId: equipo.envioEquipoId,
+      numeroTicket: equipo.ticket,
+      observaciones: observaciones(equipo),
+    }));
 
-  for (const equipo of actuales) {
-    if (!equipo.envioEquipoId) {
-      await envioService.addEquipment({
-        envioId,
-        equipoId: Number(equipo.existingId),
-        numeroTicket: equipo.ticket,
-        observaciones: equipo.notes || "Equipo asociado al envío.",
-      });
-      continue;
-    }
-    const anterior = previos.find((x) => x.envioEquipoId === equipo.envioEquipoId);
-    if (anterior && (anterior.ticket !== equipo.ticket || anterior.notes !== equipo.notes)) {
-      await envioService.updateEquipment(equipo.envioEquipoId, {
-        numeroTicket: equipo.ticket,
-        observaciones: equipo.notes || "Equipo asociado al envío.",
-      });
-    }
-  }
+  if (!quitar.length && !agregar.length && !actualizar.length) return;
+  await envioService.saveEquipment(Number(route.params.id), { quitar, agregar, actualizar });
 }
 /** La fila que el lápiz abrió. El popup edita una copia, así que cancelar no la toca. */
 const equipoEnEdicion = ref(null);

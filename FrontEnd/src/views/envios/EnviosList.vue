@@ -14,6 +14,12 @@ import { catalogoService } from "@/services/catalogoService";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import {
+  estadosParaFiltro,
+  ubicacionesParaFiltro,
+  useFiltroAvanzado,
+  volverAPrimeraPagina,
+} from "@/composables/useFiltroAvanzado";
 
 const router = useRouter();
 const ui = useUiStore();
@@ -42,7 +48,7 @@ const alcanceTexto = computed(() => {
 });
 const states = ref([]);
 const transportTypes = ref([]);
-const activeFilters = ref({ logic: "AND", rules: [] });
+const { buscar, limpiar, parametroFiltro } = useFiltroAvanzado({ page, cargar: () => load() });
 const columns = [
   { key: "number", label: "Número", sortable: true },
   { key: "origin", label: "Origen", sortable: true },
@@ -54,11 +60,8 @@ const columns = [
   { key: "dispatched", label: "Fecha despacho" },
 ];
 const sources = computed(() => ({
-  states: states.value.map((x) => ({
-    value: String(x.estadoEnvioId),
-    label: x.nombre,
-  })),
-  locations: locations.value.map((x) => ({
+  states: estadosParaFiltro(states.value),
+  locations: ubicacionesParaFiltro(locations.value, auth, { incluirTecnologia: true }).map((x) => ({
     value: String(x.ubicacionId),
     label: x.nombre,
   })),
@@ -110,62 +113,12 @@ function mapRow(item) {
     canEdit: puedeEditar(item),
   };
 }
-function compare(value, operator, expected) {
-  const left = String(value ?? "").toLowerCase();
-  const right = String(expected ?? "").toLowerCase();
-  if (operator === "equals") return left === right;
-  if (operator === "notEquals") return left !== right;
-  if (operator === "contains") return left.includes(right);
-  if (operator === "notContains") return !left.includes(right);
-  if (operator === "startsWith") return left.startsWith(right);
-  if (operator === "endsWith") return left.endsWith(right);
-  if (operator === "empty") return !left;
-  if (operator === "notEmpty") return Boolean(left);
-  const n = Number(value);
-  const e = Number(expected);
-  return operator === "greaterThan"
-    ? n > e
-    : operator === "greaterOrEqual"
-      ? n >= e
-      : operator === "lessThan"
-        ? n < e
-        : operator === "lessOrEqual"
-          ? n <= e
-          : true;
-}
-function evaluateRule(row, rule) {
-  if (rule.type === "group") return matches(row, rule);
-  if (rule.type === "global")
-    return compare(Object.values(row).join(" "), rule.operator, rule.value);
-  return (
-    (!rule.value && !["empty", "notEmpty"].includes(rule.operator)) ||
-    compare(row[rule.field], rule.operator, rule.value)
-  );
-}
-function matches(row, group) {
-  const results = group.rules.map((rule) => evaluateRule(row, rule));
-  return group.logic === "OR" ? results.some(Boolean) : results.every(Boolean);
-}
 const filtered = computed(() => rows.value);
 async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const params = { page: page.value, pageSize: 10 };
-    for (const rule of activeFilters.value.rules || []) {
-      if (rule.type !== "rule" || rule.operator !== "equals" || !rule.value) continue;
-      if (
-        [
-          "estadoEnvioId",
-          "tipoTransporteId",
-          "ubicacionOrigenId",
-          "ubicacionDestinoId",
-          "direccion",
-        ].includes(rule.field)
-      )
-        params[rule.field] = rule.value;
-      if (rule.field === "numeroEnvio") params.search = rule.value;
-    }
+    const params = { page: page.value, pageSize: 10, ...parametroFiltro() };
     if (auth.puedeFiltrarPorFilial && filialSeleccionada.value)
       params.ubicacionId = filialSeleccionada.value;
     // Los catálogos alimentan selectores, así que se recorren completos; los envíos vienen
@@ -188,24 +141,11 @@ async function load() {
     loading.value = false;
   }
 }
-function search(filters) {
-  activeFilters.value = filters;
-  page.value = 1;
-  load();
-}
-function clear() {
-  activeFilters.value = { logic: "AND", rules: [] };
-  page.value = 1;
-  load();
-}
 onMounted(load);
 // Al volver a esta pestaña los datos pueden haber cambiado en otra máquina.
 useRefrescoAlVolver(load);
 watch(page, load);
-watch(filialSeleccionada, () => {
-  page.value = 1;
-  load();
-});
+watch(filialSeleccionada, () => volverAPrimeraPagina(page, load));
 </script>
 <template>
   <div>
@@ -231,8 +171,8 @@ watch(filialSeleccionada, () => {
       :fields="filterFields"
       :sources="sources"
       :loading="loading"
-      @search="search"
-      @clear="clear"
+      @search="buscar"
+      @clear="limpiar"
     /><BaseCard v-if="error" class="error-banner">{{ error }}</BaseCard
     ><BaseCard :padded="false"
       ><BaseTable

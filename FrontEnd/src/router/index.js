@@ -83,6 +83,19 @@ const routes = [
         meta: { permission: "envios.crear" },
       },
       {
+        // "Mis equipos" de la filial: la pantalla de Equipos, que el backend acota a los suyos.
+        path: "filial/equipos",
+        name: "filial-equipos",
+        component: () => import("@/views/equipos/EquiposList.vue"),
+        meta: { permission: "envios.consultar", title: "Mis equipos" },
+      },
+      {
+        path: "filial/equipos-fuera",
+        name: "filial-equipos-fuera",
+        component: () => import("@/views/filial/FilialEquiposFuera.vue"),
+        meta: { permission: "envios.consultar", title: "Equipos fuera de la filial" },
+      },
+      {
         path: "filial/recepciones",
         name: "filial-receptions",
         component: () => import("@/views/filial/FilialRecepciones.vue"),

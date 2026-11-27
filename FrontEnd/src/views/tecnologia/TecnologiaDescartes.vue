@@ -11,6 +11,7 @@ import { casoService } from "@/services/casoService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { volverAPrimeraPagina } from "@/composables/useFiltroAvanzado";
 
 const router = useRouter();
 const ui = useUiStore();
@@ -82,8 +83,7 @@ async function load() {
 }
 
 function buscar() {
-  page.value = 1;
-  load();
+  volverAPrimeraPagina(page, load);
 }
 
 function abrir(row) {

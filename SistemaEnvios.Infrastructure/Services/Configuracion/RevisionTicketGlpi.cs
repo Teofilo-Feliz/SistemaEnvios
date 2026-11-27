@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Configuracion;
 using SistemaEnvios.Application.DTOs.Integraciones;
@@ -26,8 +27,36 @@ public static class RevisionTicketGlpi
     /// <summary>Aviso al Global: GLPI vuelve a responder con la validación apagada.</summary>
     public const string TipoAvisoGlpiResponde = "GLPI_RESPONDE";
 
+    /// <summary>
+    /// Aviso al Global: un envío tiene tickets que entraron sin validar. Antes lo veía cualquiera
+    /// en el detalle del envío, pero solo el Global los revalida, así que solo a él le toca.
+    /// </summary>
+    public const string TipoAvisoSinValidar = "GLPI_TICKET_SIN_VALIDAR";
+
     /// <summary>Destinatario de los avisos que solo ve el perfil Global.</summary>
     public const string DestinoGlobal = "GLOBAL";
+
+    /// <summary>
+    /// Avisa al Global (no guarda) que el envío tiene tickets sin validar. Uno por envío: si ya
+    /// existe, se reutiliza, porque vuelve a estar pendiente mientras quede alguno sin validar.
+    /// <paramref name="envio"/> puede ser nuevo (sin id todavía); el número se lee del envío al listar.
+    /// </summary>
+    public static async Task AvisarSinValidarAsync(SistemaEnviosDbContext db, Envio envio, CancellationToken ct)
+    {
+        if (envio.EnvioId != 0 && await db.Notificaciones.AnyAsync(
+                x => x.EnvioId == envio.EnvioId && x.Tipo == TipoAvisoSinValidar, ct))
+            return;
+        db.Notificaciones.Add(new Notificacion
+        {
+            Envio = envio,
+            Tipo = TipoAvisoSinValidar,
+            Titulo = "Tickets sin validar en GLPI",
+            Mensaje = "Este envío tiene tickets que entraron sin validar en GLPI (la validación estaba apagada o GLPI no respondió). " +
+                      "Revalídelos desde Configuración.",
+            DestinatarioRol = DestinoGlobal,
+            FechaCreacion = DateTime.UtcNow
+        });
+    }
 
     /// <summary>
     /// Pregunta a GLPI. Éxito con Motivo null: el ticket es válido. Éxito con Motivo: GLPI lo

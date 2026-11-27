@@ -9,6 +9,13 @@ public interface ICasoEquipoService
     /// <summary>Caso abierto del equipo, o null si no tiene: entonces el movimiento estrena ticket.</summary>
     Task<CasoAbiertoResponse?> BuscarAbiertoAsync(int equipoId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// BuscarAbiertoAsync para varios equipos con un número fijo de consultas. Trae una entrada por
+    /// equipo pedido: null si no tiene caso abierto.
+    /// </summary>
+    Task<IReadOnlyDictionary<int, CasoAbiertoResponse?>> BuscarAbiertosAsync(
+        IReadOnlyCollection<int> equipoIds, CancellationToken cancellationToken = default);
+
     /// <summary>Sella el cierre en el movimiento de apertura. Idempotente: gana el primer motivo.</summary>
     Task<Result> CerrarAsync(int envioEquipoAperturaId, string motivo, Guid usuarioId, CancellationToken cancellationToken = default);
 
@@ -33,6 +40,13 @@ public interface ICasoEquipoService
     /// </remarks>
     Task<Result<PaginaResponse<EquipoEnTecnologiaResponse>>> ListarEquiposEnTecnologiaAsync(
         ConsultarEquiposEnTecnologiaRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Los equipos de la filial del usuario que salieron y no han vuelto (caso abierto), con el
+    /// estado en que van. Son los mismos que cuenta el tablero de la filial como "fuera".
+    /// </summary>
+    Task<Result<PaginaResponse<EquipoFueraDeFilialResponse>>> ListarFueraDeMiFilialAsync(
+        ConsultarEquiposFueraRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>Descarta el equipo de su filial, cerrando el caso y dejándolo libre para reasignar.</summary>
     Task<Result> DescartarAsync(int equipoId, string motivo, CancellationToken cancellationToken = default);

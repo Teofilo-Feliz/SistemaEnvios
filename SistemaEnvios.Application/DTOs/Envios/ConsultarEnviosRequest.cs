@@ -13,6 +13,12 @@ public sealed class ConsultarEnviosRequest : ParametrosPagina
     public int? Direccion { get; init; }
 
     /// <summary>
+    /// El filtro avanzado de la pantalla de envíos, completo (reglas, grupos, Y/O), en JSON. Lo
+    /// interpreta FiltroAvanzadoEnvios; se suma al alcance del usuario, nunca lo amplía.
+    /// </summary>
+    public string? Filtro { get; init; }
+
+    /// <summary>
     /// Etapas concretas que interesan, por código. Cada pantalla operativa mira un puñado
     /// distinto; sin esto tenían que pedir todos los envíos y descartar en el navegador.
     /// </summary>

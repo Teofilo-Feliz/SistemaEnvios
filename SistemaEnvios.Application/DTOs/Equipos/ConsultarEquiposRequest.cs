@@ -15,6 +15,18 @@ public sealed class ConsultarEquiposRequest : ParametrosPagina
     public int? UbicacionActualId { get; init; }
 
     /// <summary>
+    /// El filtro avanzado de la pantalla de Equipos, completo (reglas, grupos, Y/O), en JSON. Lo
+    /// interpreta FiltroAvanzadoEquipos; se suma al alcance del usuario, nunca lo amplía.
+    /// </summary>
+    public string? Filtro { get; init; }
+
+    /// <summary>
+    /// Para una filial: además de lo que tiene en el local, sus equipos que están fuera (caso
+    /// abierto). Lo pide la pantalla de Equipos; armar un envío no, porque solo se manda lo que está ahí.
+    /// </summary>
+    public bool IncluirFueraDeFilial { get; init; }
+
+    /// <summary>
     /// Para armar un envío: quita también lo que sigue en el local pero ya va en otro envío
     /// activo. La lista de la filial sí los muestra (están ahí), pero elegirlos solo lleva al
     /// rechazo "ya pertenece a otro envío activo".

@@ -155,11 +155,17 @@ useRefrescoAlVolver(load);
               <strong>{{ datos.equiposEnFilial }}</strong>
               <span>en la filial</span>
             </div>
-            <div>
+            <!-- Abre la lista de esos equipos, con el estado en que va cada uno. -->
+            <button
+              type="button"
+              class="inventario-enlace"
+              title="Ver los equipos fuera de la filial"
+              @click="router.push('/filial/equipos-fuera')"
+            >
               <Send :size="18" />
               <strong>{{ datos.equiposFuera }}</strong>
-              <span>fuera, con caso abierto</span>
-            </div>
+              <span>fuera, con caso abierto · ver equipos</span>
+            </button>
           </div>
           <p class="inventario-nota">
             Un equipo cuenta como fuera desde que sale hasta que vuelve y la filial lo recibe
@@ -192,13 +198,25 @@ useRefrescoAlVolver(load);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.inventario-grid > div {
+.inventario-grid > div,
+.inventario-grid > .inventario-enlace {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: 7px;
+}
+.inventario-enlace {
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.inventario-enlace:hover,
+.inventario-enlace:focus-visible {
+  border-color: var(--primary);
 }
 .inventario-grid svg {
   color: var(--primary);

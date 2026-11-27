@@ -8,6 +8,7 @@ import StatusBadge from "@/components/common/StatusBadge.vue";
 import { incidenciaService } from "@/services/incidenciaService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
+import { volverAPrimeraPagina } from "@/composables/useFiltroAvanzado";
 import {
   cargarTiposIncidencia,
   nombreTipoIncidencia,
@@ -46,8 +47,7 @@ async function load() {
 // La búsqueda vuelve a la primera página: quedarse en la página 7 de un resultado nuevo
 // muestra una tabla vacía que parece "no hay incidencias".
 function buscar() {
-  page.value = 1;
-  load();
+  volverAPrimeraPagina(page, load);
 }
 
 onMounted(() => {

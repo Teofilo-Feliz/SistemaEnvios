@@ -7,6 +7,8 @@ const props = defineProps({
   fields: { type: Array, required: true },
   sources: { type: Object, default: () => ({}) },
   nested: Boolean,
+  // Dentro de un grupo manda el Y/O del grupo, no el de la regla: el indicador debe mostrar ese.
+  groupLogic: { type: String, default: "AND" },
 });
 const emit = defineEmits(["update", "remove"]);
 const field = computed(
@@ -35,7 +37,7 @@ function patch(values) {
     >
       <option value="AND">Y</option>
       <option value="OR">O</option></select
-    ><span v-else class="filter-indent-logic">{{ rule.logic === "OR" ? "O" : "Y" }}</span>
+    ><span v-else class="filter-indent-logic">{{ groupLogic === "OR" ? "O" : "Y" }}</span>
     <select
       class="filter-control filter-field"
       :value="rule.field"

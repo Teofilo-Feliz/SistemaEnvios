@@ -21,7 +21,7 @@ public sealed class EstadoEnvioService(
     public async Task<Result<EstadoEnvioResponse>> ObtenerAsync(int estadoId, CancellationToken cancellationToken = default)
     {
         var estado = await db.EstadosEnvio.AsNoTracking().Where(x => x.EstadoEnvioId == estadoId)
-            .Select(x => new EstadoEnvioResponse(x.EstadoEnvioId, x.Codigo, x.Nombre, x.Descripcion, x.EsFinal, x.Activo))
+            .Select(x => new EstadoEnvioResponse(x.EstadoEnvioId, x.Codigo, x.Nombre, x.Descripcion, x.EsFinal, x.Activo, EstadoEnvioCodigos.DePaso.Contains(x.Codigo)))
             .FirstOrDefaultAsync(cancellationToken);
         return estado is null ? Result<EstadoEnvioResponse>.Failure("El estado no existe.", ErrorType.NotFound) : Result<EstadoEnvioResponse>.Success(estado);
     }
@@ -36,7 +36,7 @@ public sealed class EstadoEnvioService(
             query = query.Where(x => x.Nombre.Contains(termino) || x.Codigo.Contains(termino));
         }
         var pagina = await query.OrderBy(x => x.Nombre).ThenBy(x => x.EstadoEnvioId)
-            .PaginarAsync(request, x => new EstadoEnvioResponse(x.EstadoEnvioId, x.Codigo, x.Nombre, x.Descripcion, x.EsFinal, x.Activo), cancellationToken);
+            .PaginarAsync(request, x => new EstadoEnvioResponse(x.EstadoEnvioId, x.Codigo, x.Nombre, x.Descripcion, x.EsFinal, x.Activo, EstadoEnvioCodigos.DePaso.Contains(x.Codigo)), cancellationToken);
         return Result<PaginaResponse<EstadoEnvioResponse>>.Success(pagina);
     }
 

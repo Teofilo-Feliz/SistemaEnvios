@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { CheckCircle2, Clock3, PackageCheck, RefreshCw, Truck } from "lucide-vue-next";
+import { CheckCircle2, Clock3, RefreshCw, Truck, UserRoundSearch } from "lucide-vue-next";
 import { useRouter, useRoute } from "vue-router";
 import PageHeader from "@/components/common/PageHeader.vue";
 import { aPagina, filas } from "@/services/paginacion";
@@ -12,21 +12,45 @@ import Pagination from "@/components/common/Pagination.vue";
 import { filterFields } from "@/config/filterFields";
 import { envioService } from "@/services/envioService";
 import { catalogoService } from "@/services/catalogoService";
+import { dashboardService } from "@/services/dashboardService";
 import { useUiStore } from "@/stores/uiStore";
 import { isInternalTransport, ESTRATEGIA_PRIVADA } from "@/utils/transport";
 import { confirmAction, notifyNotificationsChanged } from "@/utils/confirm";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { estadosParaFiltro, useFiltroAvanzado } from "@/composables/useFiltroAvanzado";
 const router = useRouter(),
   route = useRoute(),
   ui = useUiStore(),
   loading = ref(true),
   rows = ref([]),
   locations = ref([]),
-  states = ref([]),
-  filters = ref({ logic: "AND", rules: [] });
+  states = ref([]);
 const page = ref(1),
   pageSize = 10;
+const { buscar, limpiar, parametroFiltro } = useFiltroAvanzado({
+  page,
+  cargar: () => load(),
+  // Acceso directo desde el tablero (?estado=EN_TRANSITO): se filtra por código de etapa.
+  inicial: route.query.estado
+    ? {
+        logic: "AND",
+        rules: [
+          {
+            type: "rule",
+            field: "estadoCodigo",
+            operator: "equals",
+            value: String(route.query.estado),
+          },
+        ],
+      }
+    : null,
+});
 const totalItems = ref(0);
+// Totales por etapa de TODOS los envíos de Transportación, contados en el servidor. Antes las
+// tarjetas contaban solo la página visible (10 filas), así que nunca pasaban de 10.
+const porEtapa = ref([]);
+const contar = (codigos) =>
+  porEtapa.value.filter((x) => codigos.includes(x.codigo)).reduce((suma, x) => suma + x.total, 0);
 const esHaciaTecnologia = (x) =>
   x.direccion === 1 || String(x.direccion).toLowerCase() === "haciatecnologia";
 const columns = [
@@ -36,10 +60,8 @@ const columns = [
   { key: "status", label: "Estado" },
 ];
 const sources = computed(() => ({
-  states: states.value.map((x) => ({
-    value: String(x.estadoEnvioId),
-    label: x.nombre,
-  })),
+  // Solo sus etapas: la lista ya está acotada a ellas, cualquier otro estado daría vacío.
+  states: estadosParaFiltro(states.value, { soloCodigos: ETAPAS_TRANSPORTACION }),
   locations: locations.value.map((x) => ({
     value: String(x.ubicacionId),
     label: x.nombre,
@@ -52,58 +74,34 @@ const sources = computed(() => ({
 const stats = computed(() => [
   {
     title: "Pendientes de confirmación",
-    value: rows.value.filter((x) => x.status === "ENTREGADO_CHOFER").length,
+    value: contar(["ENTREGADO_CHOFER"]),
     icon: Clock3,
     tone: "amber",
   },
   {
-    title: "Confirmados",
-    value: rows.value.filter((x) => x.status === "EN_TRANSITO").length,
-    icon: PackageCheck,
+    // Antes "Confirmados", que contaba lo mismo que "En tránsito": al confirmar, el chofer pasa
+    // el envío directo a tránsito. Lo que sí espera algo de Transportación es asignarle chofer.
+    title: "Esperando chofer",
+    value: contar(["EN_TRANSPORTACION"]),
+    icon: UserRoundSearch,
     tone: "blue",
   },
   {
     title: "En tránsito",
-    value: rows.value.filter((x) => x.status === "EN_TRANSITO").length,
+    value: contar(["EN_TRANSITO"]),
     icon: Truck,
     tone: "indigo",
   },
   {
     title: "Recibidos",
-    value: rows.value.filter((x) =>
-      ["RECIBIDO_TRANSPORTACION", "RECIBIDO_FILIAL"].includes(x.status),
-    ).length,
+    value: contar(["RECIBIDO_TRANSPORTACION", "RECIBIDO_FILIAL"]),
     icon: CheckCircle2,
     tone: "green",
   },
 ]);
-function compare(v, op, e) {
-  const a = String(v ?? "").toLowerCase(),
-    b = String(e ?? "").toLowerCase();
-  if (op === "equals") return a === b;
-  if (op === "notEquals") return a !== b;
-  if (op === "contains") return a.includes(b);
-  if (op === "notContains") return !a.includes(b);
-  if (op === "startsWith") return a.startsWith(b);
-  if (op === "endsWith") return a.endsWith(b);
-  if (op === "empty") return !a;
-  if (op === "notEmpty") return !!a;
-  return true;
-}
-function match(r, g) {
-  const a = g.rules.map((x) =>
-    x.type === "group"
-      ? match(r, x)
-      : x.type === "global"
-        ? compare(Object.values(r).join(" "), x.operator, x.value)
-        : (!x.value && !["empty", "notEmpty"].includes(x.operator)) ||
-          compare(r[x.field], x.operator, x.value),
-  );
-  return g.logic === "OR" ? a.some(Boolean) : a.every(Boolean);
-}
-const filtered = computed(() =>
-  filters.value.rules?.length ? rows.value.filter((x) => match(x, filters.value)) : rows.value,
-);
+// El filtro lo resuelve el servidor sobre todas las páginas. Antes se aplicaba en el navegador
+// solo a la página visible, así que un envío que coincidía en la página 2 no aparecía.
+const filtered = computed(() => rows.value);
 // La página ya viene cortada del servidor. Asignar el chofer manda el envío a ruta, así que
 // ya no hay una bandeja de "chofer asignado" esperando un despacho aparte.
 const otherRows = computed(() => filtered.value);
@@ -119,7 +117,7 @@ async function load() {
   loading.value = true;
   try {
     // Solo las etapas que custodia Transportación, paginadas en el servidor.
-    const [e, l, s] = await Promise.all([
+    const [e, l, s, resumen] = await Promise.all([
       envioService.paged({
         page: page.value,
         pageSize,
@@ -129,11 +127,14 @@ async function load() {
         // Se excluye por estrategia, no se exige la institucional: un envío recién despachado por
         // Tecnología todavía no tiene transporte y es de los que sí hay que atender aquí.
         excluirEstrategiaTransporte: ESTRATEGIA_PRIVADA,
-        estadoEnvioId: undefined,
+        ...parametroFiltro(),
       }),
       catalogoService.allLocations(),
       catalogoService.allStates(),
+      // Si los totales fallan, la lista igual se muestra: las tarjetas conservan lo último.
+      dashboardService.transportacion().catch(() => null),
     ]);
+    if (resumen?.data) porEtapa.value = resumen.data.porEtapa || [];
     locations.value = l;
     states.value = s;
     totalItems.value = aPagina(e).totalItems;
@@ -171,26 +172,11 @@ async function load() {
         !x.choferACargo,
       confirmTitle: "Confirmar llegada a Tecnología",
     }));
-    if (route.query.estado)
-      filters.value = {
-        logic: "AND",
-        rules: [{ field: "status", operator: "equals", value: String(route.query.estado) }],
-      };
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible cargar transportación.", "error");
   } finally {
     loading.value = false;
   }
-}
-function search(x) {
-  filters.value = x;
-  page.value = 1;
-  load();
-}
-function clear() {
-  filters.value = { logic: "AND", rules: [] };
-  page.value = 1;
-  load();
 }
 async function confirmArrival(row) {
   const accepted = await confirmAction({
@@ -228,8 +214,8 @@ watch(page, load);
       :fields="filterFields"
       :sources="sources"
       :loading="loading"
-      @search="search"
-      @clear="clear"
+      @search="buscar"
+      @clear="limpiar"
     />
     <BaseCard title="Seguimiento y confirmaciones" :padded="false"
       ><BaseTable

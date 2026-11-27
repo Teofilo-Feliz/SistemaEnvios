@@ -56,6 +56,54 @@ public sealed class CasoEquipoService(
             apertura.EnvioEquipoId, apertura.NumeroTicket, apertura.FilialId, movimientos, apertura.FechaCreacion);
     }
 
+    /// <summary>
+    /// <see cref="BuscarAbiertoAsync"/> para varios equipos a la vez: dos consultas en total en vez
+    /// de dos por equipo. Guardar un envío de diez equipos hacía veinte idas y vueltas solo en esto.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<int, CasoAbiertoResponse?>> BuscarAbiertosAsync(
+        IReadOnlyCollection<int> equipoIds, CancellationToken cancellationToken = default)
+    {
+        var ids = equipoIds.Distinct().ToArray();
+        var resultado = ids.ToDictionary(x => x, _ => (CasoAbiertoResponse?)null);
+        if (ids.Length == 0) return resultado;
+
+        var aperturas = (await db.EnvioEquipos.AsNoTracking()
+                .Where(x => ids.Contains(x.EquipoId)
+                            && x.EnvioEquipoOrigenId == null
+                            && x.FechaCierreCaso == null)
+                .Select(x => new
+                {
+                    x.EquipoId,
+                    x.EnvioEquipoId,
+                    x.NumeroTicket,
+                    x.FechaCreacion,
+                    // Igual que BuscarAbiertoAsync: el origen cuando sale hacia Tecnología, el
+                    // destino cuando es una asignación inicial.
+                    FilialId = x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
+                        ? x.Envio.UbicacionOrigenId
+                        : x.Envio.UbicacionDestinoId
+                })
+                .ToListAsync(cancellationToken))
+            // Si hubiera más de una abierta, la más reciente, como BuscarAbiertoAsync.
+            .GroupBy(x => x.EquipoId)
+            .Select(g => g.OrderByDescending(x => x.EnvioEquipoId).First())
+            .ToList();
+        if (aperturas.Count == 0) return resultado;
+
+        var aperturaIds = aperturas.Select(x => x.EnvioEquipoId).ToArray();
+        var movimientos = await db.EnvioEquipos.AsNoTracking()
+            .Where(x => aperturaIds.Contains(x.EnvioEquipoId)
+                        || (x.EnvioEquipoOrigenId != null && aperturaIds.Contains(x.EnvioEquipoOrigenId.Value)))
+            .GroupBy(x => x.EnvioEquipoOrigenId ?? x.EnvioEquipoId)
+            .Select(g => new { Apertura = g.Key, Total = g.Count() })
+            .ToDictionaryAsync(x => x.Apertura, x => x.Total, cancellationToken);
+
+        foreach (var a in aperturas)
+            resultado[a.EquipoId] = new CasoAbiertoResponse(
+                a.EnvioEquipoId, a.NumeroTicket, a.FilialId, movimientos.GetValueOrDefault(a.EnvioEquipoId), a.FechaCreacion);
+        return resultado;
+    }
+
     public async Task<Result<CasoAbiertoResponse?>> ConsultarDeEquipoAsync(
         int equipoId, CancellationToken cancellationToken = default)
     {
@@ -225,6 +273,92 @@ public sealed class CasoEquipoService(
                     : x.Envio.UbicacionDestinoId), cancellationToken);
 
         return Result<PaginaResponse<EquipoEnTecnologiaResponse>>.Success(pagina);
+    }
+
+    /// <summary>
+    /// Los equipos de la filial que salieron y no han vuelto. Misma consulta que el número
+    /// "fuera, con caso abierto" del tablero de la filial, para que la lista cuadre con él.
+    /// </summary>
+    /// <remarks>
+    /// El estado del equipo es el del envío de su movimiento más reciente dentro del caso: la ida
+    /// a Tecnología mientras no vuelva a moverse, la vuelta cuando ya viene de regreso.
+    /// </remarks>
+    public async Task<Result<PaginaResponse<EquipoFueraDeFilialResponse>>> ListarFueraDeMiFilialAsync(
+        ConsultarEquiposFueraRequest request, CancellationToken cancellationToken = default)
+    {
+        if (await alcance.ResolverPerfilAsync(cancellationToken) != PerfilAlcance.Filial)
+            return Result<PaginaResponse<EquipoFueraDeFilialResponse>>.Failure(
+                "Esta lista es de las filiales; su usuario no pertenece a una.", ErrorType.Forbidden);
+        var mapeada = await alcance.VerificarFilialMapeadaAsync(cancellationToken);
+        if (mapeada.IsFailure)
+            return Result<PaginaResponse<EquipoFueraDeFilialResponse>>.Failure(mapeada.Error!, mapeada.ErrorType);
+
+        var filtro = FiltroAvanzadoCasos.Construir(request.Filtro, db);
+        if (filtro.IsFailure)
+            return Result<PaginaResponse<EquipoFueraDeFilialResponse>>.Failure(filtro.Error!, filtro.ErrorType);
+
+        var filialExternaId = userContext.AffiliateId!.Value;
+        var filialId = await db.Ubicaciones.AsNoTracking()
+            .Where(x => x.FilialExternaId == filialExternaId)
+            .Select(x => x.UbicacionId)
+            .FirstAsync(cancellationToken);
+
+        // Mismo criterio que el tablero: el que espera al chofer sigue en el local, no está fuera.
+        var salieron = db.Equipos.Where(PresenciaDeEquipos.FueraDeSuFilial(db));
+        var query = db.EnvioEquipos.AsNoTracking().Where(x =>
+            x.EnvioEquipoOrigenId == null &&
+            x.FechaCierreCaso == null &&
+            salieron.Any(e => e.EquipoId == x.EquipoId) &&
+            (x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
+                ? x.Envio.UbicacionOrigenId
+                : x.Envio.UbicacionDestinoId) == filialId);
+        if (filtro.Value is { } condicion) query = query.Where(condicion);
+
+        // Primero la página de casos con el id de su último movimiento; después, de una sola vez,
+        // el envío y el estado de esos movimientos.
+        var pagina = await query
+            .OrderBy(x => x.FechaCreacion).ThenBy(x => x.EnvioEquipoId)
+            .PaginarAsync(request, x => new
+            {
+                x.EquipoId,
+                x.Equipo.NumeroSerie,
+                x.Equipo.CodigoActivo,
+                x.Equipo.Marca,
+                x.Equipo.Modelo,
+                TipoEquipo = x.Equipo.TipoEquipo.Nombre,
+                x.NumeroTicket,
+                x.FechaCreacion,
+                UltimoMovimientoId = db.EnvioEquipos
+                    .Where(y => y.EnvioEquipoId == x.EnvioEquipoId || y.EnvioEquipoOrigenId == x.EnvioEquipoId)
+                    .Max(y => y.EnvioEquipoId)
+            }, cancellationToken);
+
+        var ultimos = pagina.Items.Select(x => x.UltimoMovimientoId).ToList();
+        var envios = await db.EnvioEquipos.AsNoTracking()
+            .Where(x => ultimos.Contains(x.EnvioEquipoId))
+            .Select(x => new
+            {
+                x.EnvioEquipoId,
+                x.EnvioId,
+                x.Envio.NumeroEnvio,
+                x.Envio.EstadoEnvio.Codigo,
+                x.Envio.EstadoEnvio.Nombre,
+                x.Envio.Direccion
+            })
+            .ToDictionaryAsync(x => x.EnvioEquipoId, cancellationToken);
+
+        var hoy = DateTime.UtcNow;
+        var items = pagina.Items.Select(x =>
+        {
+            var envio = envios[x.UltimoMovimientoId];
+            return new EquipoFueraDeFilialResponse(
+                x.EquipoId, x.NumeroSerie, x.CodigoActivo, x.Marca, x.Modelo, x.TipoEquipo, x.NumeroTicket,
+                x.FechaCreacion, Math.Max(0, (int)(hoy - x.FechaCreacion).TotalDays),
+                envio.EnvioId, envio.NumeroEnvio, envio.Codigo, envio.Nombre, (int)envio.Direccion);
+        }).ToList();
+
+        return Result<PaginaResponse<EquipoFueraDeFilialResponse>>.Success(
+            PaginaResponse<EquipoFueraDeFilialResponse>.Crear(items, request, pagina.TotalItems));
     }
 
     /// <summary>

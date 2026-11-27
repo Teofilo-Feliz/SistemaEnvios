@@ -42,16 +42,19 @@ public sealed class DashboardService(
             .Select(g => new DashboardEtapaPoint(g.Key.Codigo, g.Key.Nombre, (int)g.Key.Direccion, g.Count()))
             .ToListAsync(cancellationToken);
 
-        // Lo que está en el local: lo que ya va con el chofer no cuenta, aunque su ubicación siga siendo esta.
+        // Lo que está físicamente en la filial: lo que ya va con el chofer no cuenta, aunque su
+        // ubicación siga siendo esta; lo que ya llegó sí, aunque falte recibirlo.
         var equiposEnFilial = await db.Equipos.AsNoTracking()
-            .Where(x => x.UbicacionActualId == filial.UbicacionId)
-            .SoloLosPresentes(db)
+            .Where(PresenciaDeEquipos.FisicamenteEn(db, filial.UbicacionId))
             .CountAsync(cancellationToken);
 
-        // Casos abiertos de la filial: equipos que salieron y todavía no han vuelto.
+        // Casos abiertos de la filial: equipos que salieron y todavía no han vuelto. El que espera
+        // al chofer ya tiene caso, pero sigue en el local: no cuenta como fuera (PresenciaDeEquipos).
+        var salieron = db.Equipos.Where(PresenciaDeEquipos.FueraDeSuFilial(db));
         var abiertos = db.EnvioEquipos.AsNoTracking().Where(x =>
             x.EnvioEquipoOrigenId == null &&
             x.FechaCierreCaso == null &&
+            salieron.Any(e => e.EquipoId == x.EquipoId) &&
             (x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
                 ? x.Envio.UbicacionOrigenId
                 : x.Envio.UbicacionDestinoId) == filial.UbicacionId);
@@ -73,7 +76,11 @@ public sealed class DashboardService(
     public async Task<Result<DashboardTransportacionResponse>> ObtenerTransportacionAsync(CancellationToken cancellationToken = default)
     {
         var envios = await alcance.FiltrarAsync(db.Envios.AsNoTracking(), cancellationToken);
-        var enEtapas = envios.Where(x => EstadoEnvioCodigos.EtapasTransportacion.Contains(x.EstadoEnvio.Codigo));
+        // Sin el privado, que no pasa por Transportación: el alcance de Transportación ya lo saca,
+        // pero el Global y Tecnología lo veían contado aquí y no en la lista. Se deja el que aún no
+        // tiene transporte: el que Tecnología despacha espera a que Transportación le asigne chofer.
+        var enEtapas = envios.Where(x => EstadoEnvioCodigos.EtapasTransportacion.Contains(x.EstadoEnvio.Codigo)
+            && (x.Transporte == null || x.Transporte.TipoTransporte.Estrategia != EstrategiaTransporteEnum.EntregaDirectaTecnologia));
 
         var porEtapa = await enEtapas
             .GroupBy(x => new { x.EstadoEnvio.Codigo, x.EstadoEnvio.Nombre, x.Direccion })

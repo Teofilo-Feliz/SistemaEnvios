@@ -6,4 +6,6 @@ public sealed record EstadoEnvioResponse(
     string Nombre,
     string? Descripcion,
     bool EsFinal,
-    bool Activo);
+    bool Activo,
+    // Solo marca un momento del historial: ningún envío se queda en él (EstadoEnvioCodigos.DePaso).
+    bool DePaso = false);

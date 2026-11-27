@@ -14,16 +14,29 @@ import { equipoService } from "@/services/equipoService";
 import { catalogoService } from "@/services/catalogoService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
+import { useAuthStore } from "@/stores/authStore";
+import { ubicacionesParaFiltro, useFiltroAvanzado } from "@/composables/useFiltroAvanzado";
+import { dondeEstaEquipo } from "@/utils/dondeEstaEquipo";
 
 const router = useRouter();
 const ui = useUiStore();
+const auth = useAuthStore();
 const loading = ref(true);
 const equipment = ref([]);
 const locations = ref([]);
 const types = ref([]);
-const filters = ref({ logic: "AND", rules: [] });
 const page = ref(1);
+const { buscar, limpiar, parametroFiltro } = useFiltroAvanzado({ page, cargar: () => load() });
 const pageSize = 10;
+// La misma pantalla es "Mis equipos" para la filial (/filial/equipos): todos los suyos, los del
+// local y los que están fuera con caso abierto. No crea equipos ni abre la ficha completa, que
+// viven en /equipos y su perfil no tiene.
+const titulo = computed(() => (auth.esFilial ? "Mis equipos" : "Equipos"));
+const subtitulo = computed(() =>
+  auth.esFilial
+    ? `Equipos de ${auth.filialNombre || "su filial"}: en el local y los que están fuera`
+    : "Equipos registrados y asociados a envíos",
+);
 const totalItems = ref(0);
 
 const columns = [
@@ -31,13 +44,25 @@ const columns = [
   { key: "brandModel", label: "Marca / Modelo" },
   { key: "serial", label: "Serial" },
   { key: "asset", label: "Código activo" },
-  { key: "location", label: "Ubicación" },
+  { key: "location", label: "Dónde está" },
 ];
 
 const sources = computed(() => ({
-  locations: locations.value.map((x) => ({ value: String(x.ubicacionId), label: x.nombre })),
+  // La filial filtra por su local o por Tecnología, donde están sus equipos que salieron.
+  locations: ubicacionesParaFiltro(locations.value, auth, { incluirTecnologia: true }).map((x) => ({
+    value: String(x.ubicacionId),
+    label: x.nombre,
+  })),
   types: types.value.map((x) => ({ value: String(x.tipoEquipoId), label: x.nombre })),
+  dondeEsta: [
+    { value: "enFilial", label: "En la filial" },
+    { value: "fuera", label: "Fuera de la filial (en camino o en Tecnología)" },
+  ],
 }));
+
+// Dónde está físicamente (helper compartido con la ficha, para que digan lo mismo). En la celda
+// va la versión corta; el chofer y el envío se ven en la ficha.
+const dondeEsta = (x) => dondeEstaEquipo(x, locations.value).celda;
 
 const rows = computed(() =>
   equipment.value.map((x) => ({
@@ -49,34 +74,23 @@ const rows = computed(() =>
     brandModel: `${x.marca} ${x.modelo}`,
     serial: x.numeroSerie || "—",
     asset: x.codigoActivo || "—",
-    location:
-      locations.value.find((l) => l.ubicacionId === x.ubicacionActualId)?.nombre ||
-      `Ubicación #${x.ubicacionActualId}`,
+    location: dondeEsta(x),
   })),
 );
-
-// El filtro se traduce a parámetros de la consulta en vez de recorrer una lista ya traída: el
-// inventario son 34 filiales por todos sus equipos y no cabe en el navegador.
-function parametros() {
-  const params = { page: page.value, pageSize };
-  const textos = [];
-  for (const rule of filters.value.rules || []) {
-    if (rule.type === "global" && rule.value) textos.push(rule.value);
-    if (rule.type !== "rule" || !rule.value) continue;
-    if (rule.field === "tipoEquipoId") params.tipoEquipoId = rule.value;
-    else if (rule.field === "ubicacionActualId") params.ubicacionActualId = rule.value;
-    else if (["numeroSerie", "codigoActivo", "marca", "modelo"].includes(rule.field))
-      textos.push(rule.value);
-  }
-  if (textos.length) params.search = textos[0];
-  return params;
-}
 
 async function load() {
   loading.value = true;
   try {
     const [equipos, ubicaciones, tipos] = await Promise.all([
-      equipoService.list(parametros()),
+      // El inventario son 34 filiales por todos sus equipos: se filtra y pagina en el servidor.
+      // Una filial ve aquí también sus equipos que están fuera (caso abierto), para poder
+      // filtrarlos por "Dónde está". Armar un envío no los pide: solo se manda lo que está ahí.
+      equipoService.list({
+        page: page.value,
+        pageSize,
+        incluirFueraDeFilial: auth.esFilial || undefined,
+        ...parametroFiltro(),
+      }),
       catalogoService.allLocations(),
       catalogoService.allTypes(),
     ]);
@@ -91,16 +105,6 @@ async function load() {
   }
 }
 
-function search(value) {
-  filters.value = value;
-  page.value = 1;
-  load();
-}
-function clear() {
-  filters.value = { logic: "AND", rules: [] };
-  page.value = 1;
-  load();
-}
 onMounted(load);
 watch(page, load);
 
@@ -117,8 +121,8 @@ const selectedType = computed(
 
 <template>
   <div>
-    <PageHeader title="Equipos" subtitle="Equipos registrados y asociados a envíos">
-      <RouterLink class="btn btn-primary" to="/equipos/nuevo"
+    <PageHeader :title="titulo" :subtitle="subtitulo">
+      <RouterLink v-if="!auth.esFilial" class="btn btn-primary" to="/equipos/nuevo"
         ><Plus :size="16" /> Nuevo equipo</RouterLink
       >
       <button class="btn btn-ghost" :disabled="loading" @click="load">
@@ -129,8 +133,8 @@ const selectedType = computed(
       :fields="equipmentFilterFields"
       :sources="sources"
       :loading="loading"
-      @search="search"
-      @clear="clear"
+      @search="buscar"
+      @clear="limpiar"
     />
     <BaseCard :padded="false">
       <div v-if="loading" class="page-loading">Cargando equipos…</div>
@@ -149,7 +153,7 @@ const selectedType = computed(
       @close="selectedId = null"
     >
       <EquipoInfoCard v-if="selected" :equipo="selected" :types="types" :locations="locations" />
-      <template #footer>
+      <template v-if="!auth.esFilial" #footer>
         <button
           class="btn btn-ghost"
           type="button"

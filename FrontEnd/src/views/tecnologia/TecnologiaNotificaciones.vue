@@ -32,6 +32,7 @@ const TIPOS = [
   { valor: "CUSTODIA_INCIDENCIA_EN_RUTA", texto: "Problema en el camino / cambio rechazado" },
   { valor: "CUSTODIA_FALTANTE_EN_CAMBIO", texto: "Faltan equipos tras un cambio de chofer" },
   { valor: "GLPI_TICKET_RECHAZADO", texto: "Ticket rechazado por GLPI" },
+  { valor: "GLPI_TICKET_SIN_VALIDAR", texto: "Tickets sin validar en GLPI" },
   { valor: "GLPI_RESPONDE", texto: "GLPI responde de nuevo" },
 ];
 const tipo = ref("");

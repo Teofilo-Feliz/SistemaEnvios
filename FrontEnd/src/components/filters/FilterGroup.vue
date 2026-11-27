@@ -60,6 +60,7 @@ function patchLogic(value) {
         :fields="fields"
         :sources="sources"
         :nested="!root"
+        :group-logic="group.logic"
         @update="updateRule(index, $event)"
         @remove="removeRule(index)"
       />

@@ -189,6 +189,9 @@ async function buscarEquipo() {
     if (glpiNoResponde(error)) {
       avisoTicket.value = AVISO_GLPI_CAIDO;
       camposVisibles.value = true;
+      // Ya se sabe que GLPI no responde: "Agregar" no vuelve a preguntarle. Antes lo hacía y la
+      // persona esperaba el tope de tiempo dos veces por el mismo ticket.
+      ticketValidado.value = ticket;
       return;
     }
     errors.ticket = error.userMessage || "No se pudo consultar el ticket en la mesa de ayuda.";
@@ -270,6 +273,7 @@ async function validateAndAdd() {
         errors.ticket = error.userMessage || "No se pudo validar el número de ticket.";
         return;
       }
+      ticketValidado.value = ticket;
     } finally {
       buscando.value = false;
     }

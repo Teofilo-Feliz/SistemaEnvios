@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from "vue";
 import { MapPin } from "lucide-vue-next";
+import { dondeEstaEquipo } from "@/utils/dondeEstaEquipo";
 
 // Ficha de un equipo. Se usa en el detalle del equipo y en la pestaña Equipos del envío,
 // para que la información se lea igual en ambos lados.
@@ -15,11 +16,9 @@ const tipoNombre = computed(
     props.types.find((x) => x.tipoEquipoId === props.equipo.tipoEquipoId)?.nombre ||
     `Tipo #${props.equipo.tipoEquipoId}`,
 );
-const ubicacionNombre = computed(
-  () =>
-    props.locations.find((x) => x.ubicacionId === props.equipo.ubicacionActualId)?.nombre ||
-    `Ubicación #${props.equipo.ubicacionActualId}`,
-);
+// Dónde está de verdad, igual que en la lista: la ubicación guardada no se mueve hasta que lo
+// reciben, así que un equipo entregado al chofer decía "Azua" aquí y "En camino" en la lista.
+const dondeEsta = computed(() => dondeEstaEquipo(props.equipo, props.locations));
 const observaciones = computed(() => props.equipo.observaciones?.trim() || "");
 
 // El código de activo y el serial son los dos datos que se leen del sticker del equipo
@@ -58,11 +57,12 @@ const identificadores = computed(() => [
       </div>
     </dl>
 
-    <p class="equipo-ubicacion">
+    <div class="equipo-ubicacion">
       <MapPin :size="15" />
-      <span>Ubicación actual</span>
-      <strong>{{ ubicacionNombre }}</strong>
-    </p>
+      <span>Dónde está</span>
+      <strong>{{ dondeEsta.texto }}</strong>
+      <small v-if="dondeEsta.detalle">{{ dondeEsta.detalle }}</small>
+    </div>
 
     <div class="equipo-obs">
       <dt>Observaciones</dt>
@@ -146,6 +146,7 @@ dd {
 
 .equipo-ubicacion {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 9px;
   margin: 0;
@@ -164,6 +165,13 @@ dd {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted, #6b7c87);
+}
+/* Con quién va, en qué envío y de dónde salió: debajo, a lo ancho. */
+.equipo-ubicacion small {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  color: var(--muted, #6b7c87);
+  line-height: 1.45;
 }
 .equipo-ubicacion strong {
   margin-left: auto;

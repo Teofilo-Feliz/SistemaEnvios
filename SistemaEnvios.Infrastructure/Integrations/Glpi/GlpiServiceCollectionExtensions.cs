@@ -71,7 +71,11 @@ public static class GlpiServiceCollectionExtensions
             resiliencia.AttemptTimeout.TimeoutGenerator = _ => ValueTask.FromResult(tiempos.Vigentes.Intento);
             resiliencia.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(19);
             resiliencia.TotalRequestTimeout.TimeoutGenerator = _ => ValueTask.FromResult(tiempos.Vigentes.Espera);
-            resiliencia.CircuitBreaker.MinimumThroughput = 3;
+            // 2 y no 3: una consulta a un GLPI caído solo alcanza a registrar dos fallos (intento y
+            // reintento) antes de agotar su espera, así que con 3 el corte no se abría nunca y cada
+            // consulta esperaba el tope completo. Medido el 27-11-2026 con GLPI inaccesible:
+            // "Buscar equipo", "Agregar" y "Guardar" esperaban ~12 + 12 + 10 s.
+            resiliencia.CircuitBreaker.MinimumThroughput = 2;
             resiliencia.CircuitBreaker.FailureRatio = 0.5;
             resiliencia.CircuitBreaker.BreakDuration = TiemposGlpi.PorOmision.Pausa;
             resiliencia.CircuitBreaker.BreakDurationGenerator = _ => ValueTask.FromResult(tiempos.Vigentes.Pausa);

@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Swal from "sweetalert2";
 import {
-  ArrowLeft,
   MapPin,
   Package,
   Pencil,
@@ -128,6 +127,10 @@ const events = computed(() =>
 
 // El botón del recorrido abre las incidencias sin sacar al usuario de donde está mirando.
 const incidenciasAbiertas = ref(false);
+const verSinValidar = computed(() => auth.esGlobal);
+const hayTicketsSinValidar = computed(
+  () => verSinValidar.value && equipment.value.some((x) => x.ticketSinValidar),
+);
 // La asociación envío-equipo solo trae el equipoId; la marca, el modelo y el serial salen
 // del equipo, que se carga aparte (equipoDetails) para no mostrar "Equipo #12".
 const mappedEquipment = computed(() =>
@@ -139,9 +142,11 @@ const mappedEquipment = computed(() =>
       serial: detalle?.numeroSerie || "—",
       asset: detalle?.codigoActivo || "—",
       // Entró con la validación de GLPI apagada desde Configuración y aún no se revalidó.
-      ticket: x.ticketSinValidar
-        ? `${x.numeroTicket} · sin validar en GLPI`
-        : x.numeroTicket || "—",
+      // Solo lo ve el Global, que es quien revalida; a él además le llega en la campana.
+      ticket:
+        verSinValidar.value && x.ticketSinValidar
+          ? `${x.numeroTicket} · sin validar en GLPI`
+          : x.numeroTicket || "—",
       observations: x.observaciones || "—",
     };
   }),
@@ -562,8 +567,6 @@ useRefrescoAlVolver(load);
     <PageHeader
       :title="`Envío ${shipment.numeroEnvio}`"
       subtitle="Seguimiento integral y trazabilidad del envío"
-      ><button class="btn btn-secondary" @click="router.back()">
-        <ArrowLeft :size="16" /> Volver</button
       ><button
         v-if="esEditable && auth.can('envios.editar')"
         class="btn btn-primary"
@@ -654,7 +657,7 @@ useRefrescoAlVolver(load);
          al lado, quién lo tuvo y qué pasó. El progreso por estados sigue en Historial. -->
     <div v-if="tab === 'summary'" class="detail-grid">
       <BaseCard title="Equipos del envío" :padded="false"
-        ><p v-if="equipment.some((x) => x.ticketSinValidar)" class="aviso-ticket-sin-validar">
+        ><p v-if="hayTicketsSinValidar" class="aviso-ticket-sin-validar">
           Hay tickets que entraron sin validar en GLPI (la validación estaba apagada). Se revalidan
           desde Configuración.
         </p>
@@ -671,7 +674,7 @@ useRefrescoAlVolver(load);
       /></BaseCard>
     </div>
     <BaseCard v-else-if="tab === 'equipment'" title="Equipos del envío" :padded="false"
-      ><p v-if="equipment.some((x) => x.ticketSinValidar)" class="aviso-ticket-sin-validar">
+      ><p v-if="hayTicketsSinValidar" class="aviso-ticket-sin-validar">
         Hay tickets que entraron sin validar en GLPI (la validación estaba apagada). Se revalidan
         desde Configuración.
       </p>

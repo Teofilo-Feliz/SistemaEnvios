@@ -33,9 +33,12 @@ public sealed class EnvioService(
             return Result<EnvioResponse>.Failure("El envío debe incluir al menos un equipo.", ErrorType.Validation);
         // Los equipos que arrastran un caso abierto heredan su ticket, así que lo que venga
         // en la solicitud para ellos no se valida ni se usa: el ticket es del caso, no del viaje.
-        var casosPorEquipo = new Dictionary<int, CasoAbiertoResponse?>();
-        foreach (var item in request.Equipos)
-            casosPorEquipo[item.EquipoId] = await casos.BuscarAbiertoAsync(item.EquipoId, cancellationToken);
+        //
+        // Todo lo que se comprueba por equipo se trae de una vez: antes eran unas cinco consultas
+        // por equipo, en serie, y con la base en otra máquina un envío de diez equipos pasaba de
+        // cincuenta idas y vueltas. Ahora son un número fijo, tenga los equipos que tenga.
+        var equipoIds = request.Equipos.Select(x => x.EquipoId).Distinct().ToArray();
+        var casosPorEquipo = await casos.BuscarAbiertosAsync(equipoIds, cancellationToken);
 
         var ticketsNuevos = request.Equipos
             .Where(x => casosPorEquipo[x.EquipoId] is null)
@@ -85,12 +88,35 @@ public sealed class EnvioService(
 
         var envio = envioResult.Value!;
         var fechaAsociacion = DateTime.UtcNow;
+
+        var ubicacionDe = await db.Equipos.AsNoTracking()
+            .Where(x => equipoIds.Contains(x.EquipoId))
+            .ToDictionaryAsync(x => x.EquipoId, x => x.UbicacionActualId, cancellationToken);
+        var reservados = (await db.ReservasEquipoEnvio.AsNoTracking()
+                .Where(x => equipoIds.Contains(x.EquipoId))
+                .Select(x => x.EquipoId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+        var ticketsAEstrenar = request.Equipos
+            .Where(x => casosPorEquipo[x.EquipoId] is null)
+            .Select(x => x.NumeroTicket.Trim())
+            .Distinct()
+            .ToArray();
+        // Un ticket solo puede estrenarse una vez: se compara contra las aperturas, que son las
+        // únicas filas que lo estrenan. Las continuaciones repiten el ticket a propósito.
+        var ticketsUsados = ticketsAEstrenar.Length == 0
+            ? []
+            : (await db.EnvioEquipos.AsNoTracking()
+                    .Where(x => x.EnvioEquipoOrigenId == null && ticketsAEstrenar.Contains(x.NumeroTicket))
+                    .Select(x => x.NumeroTicket)
+                    .ToListAsync(cancellationToken))
+                .ToHashSet(StringComparer.Ordinal);
+
         foreach (var item in request.Equipos)
         {
-            var equipo = await db.Equipos.FindAsync([item.EquipoId], cancellationToken);
-            if (equipo is null || equipo.UbicacionActualId != request.UbicacionOrigenId)
+            if (!ubicacionDe.TryGetValue(item.EquipoId, out var ubicacionActual) || ubicacionActual != request.UbicacionOrigenId)
                 return Result<EnvioResponse>.Failure("Uno de los equipos no existe o no está en el origen.", ErrorType.Conflict);
-            if (await db.ReservasEquipoEnvio.AnyAsync(x => x.EquipoId == item.EquipoId, cancellationToken))
+            if (reservados.Contains(item.EquipoId))
                 return Result<EnvioResponse>.Failure($"El equipo ya pertenece a otro envío activo.", ErrorType.Conflict);
 
             var caso = casosPorEquipo[item.EquipoId];
@@ -99,11 +125,8 @@ public sealed class EnvioService(
                     "El equipo tiene un caso abierto con otra filial y debe volver a ella. Descártelo de esa filial para poder reasignarlo.",
                     ErrorType.Conflict);
 
-            // Un ticket solo puede estrenarse una vez: se compara contra las aperturas, que son
-            // las únicas filas que lo estrenan. Las continuaciones repiten el ticket a propósito.
             var ticket = caso?.NumeroTicket ?? item.NumeroTicket.Trim();
-            if (caso is null && await db.EnvioEquipos.AnyAsync(
-                    x => x.EnvioEquipoOrigenId == null && x.NumeroTicket == ticket, cancellationToken))
+            if (caso is null && ticketsUsados.Contains(ticket))
                 return Result<EnvioResponse>.Failure($"El ticket {ticket} ya fue utilizado para abrir otro caso.", ErrorType.Conflict);
 
             db.EnvioEquipos.Add(new EnvioEquipo
@@ -127,6 +150,9 @@ public sealed class EnvioService(
                 UsuarioId = usuarioId,
             });
         }
+
+        if (db.EnvioEquipos.Local.Any(x => x.Envio == envio && x.TicketSinValidar))
+            await RevisionTicketGlpi.AvisarSinValidarAsync(db, envio, cancellationToken);
 
         var aperturas = casosPorEquipo.Values
             .Where(x => x is not null)
@@ -320,7 +346,12 @@ public sealed class EnvioService(
         if (mapeada.IsFailure)
             return Result<PaginaResponse<EnvioResponse>>.Failure(mapeada.Error!, mapeada.ErrorType);
 
+        var filtro = FiltroAvanzadoEnvios.Construir(request.Filtro);
+        if (filtro.IsFailure)
+            return Result<PaginaResponse<EnvioResponse>>.Failure(filtro.Error!, filtro.ErrorType);
+
         var query = await alcance.FiltrarAsync(db.Envios.AsNoTracking(), cancellationToken);
+        if (filtro.Value is { } condicion) query = query.Where(condicion);
         if (!string.IsNullOrWhiteSpace(request.Search)) { var term = request.Search.Trim(); query = query.Where(x => x.NumeroEnvio.Contains(term) || (x.Observaciones != null && x.Observaciones.Contains(term))); }
         if (request.EstadoEnvioId.HasValue) query = query.Where(x => x.EstadoEnvioId == request.EstadoEnvioId);
         if (request.TipoTransporteId.HasValue) query = query.Where(x => x.Transporte != null && x.Transporte.TipoTransporteId == request.TipoTransporteId);

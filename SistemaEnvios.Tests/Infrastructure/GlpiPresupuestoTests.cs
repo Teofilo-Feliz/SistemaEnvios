@@ -108,6 +108,50 @@ public sealed class GlpiPresupuestoTests
         Assert.True(reloj.Elapsed < TimeSpan.FromSeconds(6), $"Tardó {reloj.Elapsed}.");
     }
 
+    /// <summary>
+    /// Con GLPI caído, la primera consulta espera su tope y las siguientes tienen que fallar al
+    /// instante (el corte de circuito). Antes el corte pedía 3 intentos fallidos y una consulta solo
+    /// alcanza a registrar 2 (intento y reintento) antes de agotar su tiempo: no se abría nunca, y
+    /// "Buscar equipo", "Agregar" y "Guardar" esperaban cada uno el tope completo (~34 s en total).
+    /// </summary>
+    [Fact]
+    public async Task GlpiCaido_TrasUnaConsultaFallida_LaSiguienteFallaAlInstante()
+    {
+        var configuracion = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Glpi:BaseUrl"] = "http://glpi-colgado/apirest.php",
+                ["Glpi:AppToken"] = "a",
+                ["Glpi:Username"] = "u",
+                ["Glpi:Password"] = "p"
+            }).Build();
+        var servicios = new ServiceCollection().AddLogging();
+        servicios.AddSingleton(TimeProvider.System);
+        servicios.AddGlpi(configuracion);
+        servicios.AddSingleton<ITiemposGlpi>(new TiemposGlpiFijos(
+            new TiemposGlpi(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30))));
+        // El registro real, pero contra un GLPI que acepta y nunca contesta.
+        servicios.AddHttpClient(GlpiSessionProvider.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new NuncaContesta());
+        servicios.AddHttpClient<SistemaEnvios.Application.Interfaces.Services.Integraciones.IGlpiClient, GlpiClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new NuncaContesta());
+        await using var proveedor = servicios.BuildServiceProvider();
+
+        async Task<TimeSpan> ConsultarAsync(int ticket)
+        {
+            using var ambito = proveedor.CreateScope();
+            var glpi = ambito.ServiceProvider.GetRequiredService<SistemaEnvios.Application.Interfaces.Services.Integraciones.IGlpiClient>();
+            var reloj = Stopwatch.StartNew();
+            var r = await glpi.ObtenerTicketAsync(ticket);
+            Assert.Equal(MensajesGlpi.NoResponde, r.Error);
+            return reloj.Elapsed;
+        }
+
+        await ConsultarAsync(101);
+        var segunda = await ConsultarAsync(102);
+
+        Assert.True(segunda < TimeSpan.FromSeconds(1), $"La segunda consulta tardó {segunda}: el corte no se abrió.");
+    }
+
     private static ParametroSistema Parametro(string codigo, int valor) =>
         new() { Codigo = codigo, Valor = valor, Unidad = "segundos", Minimo = 1, Maximo = 600, Descripcion = codigo };
 

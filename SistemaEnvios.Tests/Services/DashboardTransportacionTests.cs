@@ -56,6 +56,41 @@ public sealed class DashboardTransportacionTests
         Assert.Equal(5, resultado.Value!.TotalEnEtapas);
     }
 
+    /// <summary>
+    /// El privado va directo de la filial a Tecnología, sin pasar por Transportación. El alcance de
+    /// Transportación ya lo excluía, pero el Global y Tecnología lo veían contado aquí aunque la
+    /// lista de Transportación no lo muestre: las tarjetas no cuadraban con la tabla.
+    /// </summary>
+    [Fact]
+    public async Task NoCuentaLosEnviosDeTransportePrivado()
+    {
+        await using var db = await SembrarAsync();
+        var privado = new TipoTransporte { Codigo = "PRI", Nombre = "Privado", Estrategia = EstrategiaTransporteEnum.EntregaDirectaTecnologia, Activo = true };
+        db.TiposTransporte.Add(privado);
+        var transito = await db.EstadosEnvio.SingleAsync(x => x.Codigo == EstadoEnvioCodigos.EnTransito);
+        var filial = await db.Ubicaciones.SingleAsync(x => x.FilialExternaId == 41);
+        var tecnologia = await db.Ubicaciones.SingleAsync(x => x.Tipo == TipoUbicacionEnum.Tecnologia);
+        var envio = new Envio
+        {
+            NumeroEnvio = "ENV-PRIV",
+            UbicacionOrigenId = filial.UbicacionId,
+            UbicacionDestinoId = tecnologia.UbicacionId,
+            EstadoEnvioId = transito.EstadoEnvioId,
+            Direccion = DireccionEnvioEnum.HaciaTecnologia,
+            UsuarioSolicitanteId = UsuarioId
+        };
+        db.Envios.Add(envio);
+        await db.SaveChangesAsync();
+        db.Transportes.Add(new Transporte { EnvioId = envio.EnvioId, TipoTransporteId = privado.TipoTransporteId, UsuarioCreacionId = UsuarioId });
+        await db.SaveChangesAsync();
+
+        var resultado = await Servicio(db).ObtenerTransportacionAsync();
+
+        Assert.Equal(3, resultado.Value!.PorEtapa.Single(x => x.Codigo == EstadoEnvioCodigos.EnTransito).Total);
+        Assert.Equal(5, resultado.Value.TotalEnEtapas);
+        Assert.DoesNotContain(resultado.Value.PorTipoTransporte, x => x.Label == "Privado");
+    }
+
     private static DashboardService Servicio(SistemaEnviosDbContext db)
     {
         IUserContext usuario = FakeUserContext.Global(UsuarioId);

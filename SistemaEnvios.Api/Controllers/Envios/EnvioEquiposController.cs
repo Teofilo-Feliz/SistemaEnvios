@@ -22,6 +22,18 @@ public sealed class EnvioEquiposController(IEnvioEquipoService service) : Contro
     public async Task<IActionResult> ListarPorEnvio(int envioId, [FromQuery] ParametrosPaginaSimple request, CancellationToken cancellationToken) =>
         (await service.ListarPorEnvioAsync(envioId, request, cancellationToken)).ToActionResult(this);
 
+    /// <summary>
+    /// Guarda la edición de equipos de un envío de una vez: lo que se quita, se agrega y se
+    /// corrige. Todo o nada, con GLPI consultado a la vez para todos los tickets.
+    /// </summary>
+    [HttpPut("por-envio/{envioId:int}")]
+    [Authorize(Policy = PermissionNames.EnviosEditar)]
+    public async Task<IActionResult> GuardarEquipos(
+        int envioId,
+        [FromBody] GuardarEquiposEnvioRequest request,
+        CancellationToken cancellationToken) =>
+        (await service.GuardarEquiposAsync(envioId, request, cancellationToken)).ToActionResult(this);
+
     [HttpPost]
     [Authorize(Policy = PermissionNames.EnviosEditar)]
     public async Task<IActionResult> Agregar(

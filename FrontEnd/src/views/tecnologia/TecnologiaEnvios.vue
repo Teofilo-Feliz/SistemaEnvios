@@ -15,6 +15,7 @@ import { useUiStore } from "@/stores/uiStore";
 import { avisar, confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { recepcionService } from "@/services/recepcionService";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { volverAPrimeraPagina } from "@/composables/useFiltroAvanzado";
 import { vistaTecnologia } from "@/config/vistasTecnologia";
 
 // Las tres pantallas de envíos comparten componente: cambian los estados que consultan y qué
@@ -171,11 +172,16 @@ async function recibirLote() {
     const omitidos = data.omitidos ?? [];
     if (omitidos.length) {
       await avisar({
-        title: recibidos ? `${recibidos} recibidos, ${omitidos.length} pendientes` : "No se recibió ninguno",
+        title: recibidos
+          ? `${recibidos} recibidos, ${omitidos.length} pendientes`
+          : "No se recibió ninguno",
         html:
           `<p>Estos envíos no se recibieron y siguen en la lista:</p>` +
           `<ul style="text-align:left;max-height:260px;overflow:auto;padding-left:20px">${omitidos
-            .map((x) => `<li><strong>${escapeHtml(x.numeroEnvio || `#${x.envioId}`)}</strong>: ${escapeHtml(x.motivo)}</li>`)
+            .map(
+              (x) =>
+                `<li><strong>${escapeHtml(x.numeroEnvio || `#${x.envioId}`)}</strong>: ${escapeHtml(x.motivo)}</li>`,
+            )
             .join("")}</ul>`,
         icon: recibidos ? "info" : "warning",
       });
@@ -183,8 +189,7 @@ async function recibirLote() {
       ui.notify(`${recibidos} envíos recibidos conformes por Tecnología.`, "success");
     }
     notifyNotificationsChanged();
-    page.value = 1;
-    await load();
+    await volverAPrimeraPagina(page, load);
   } catch (error) {
     ui.notify(error.userMessage || "No fue posible recibir los envíos.", "error");
   } finally {
@@ -204,10 +209,7 @@ watch(page, load);
 // quedaría con los envíos de la pantalla anterior.
 watch(
   () => route.meta.vista,
-  () => {
-    page.value = 1;
-    load();
-  },
+  () => volverAPrimeraPagina(page, load),
 );
 </script>
 

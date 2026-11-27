@@ -23,6 +23,8 @@ export const envioService = {
   addEquipment: (payload) => api.post("/envio-equipos", payload),
   updateEquipment: (id, payload) => api.put(`/envio-equipos/${id}`, payload),
   removeEquipment: (id) => api.delete(`/envio-equipos/${id}`),
+  // La edición de equipos de un envío en una sola petición: { quitar, agregar, actualizar }.
+  saveEquipment: (envioId, cambios) => api.put(`/envio-equipos/por-envio/${envioId}`, cambios),
   reception: (id) => api.get(`/recepciones/por-envio/${id}`),
   incidents: (id, params) => api.get(`/incidencias/por-envio/${id}`, { params }),
   // Los equipos que llegaron mal en la recepción, con lo que anotó quien recibió. Es distinto

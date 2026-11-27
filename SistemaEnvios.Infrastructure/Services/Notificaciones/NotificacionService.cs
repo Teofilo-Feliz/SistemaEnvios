@@ -102,11 +102,14 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     /// - problema en el camino (o cambio de chofer rechazado): cuando Transportación decide;
     /// - faltan equipos tras un cambio de chofer: cuando el envío llega;
     /// - ticket rechazado por GLPI: cuando se valida o se corrige;
+    /// - tickets sin validar (solo Global): cuando ya no queda ninguno sin validar en el envío;
     /// - GLPI responde de nuevo: cuando alguien enciende la validación.
     /// </summary>
     private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q) => q.Where(x =>
         (x.Tipo == RevisionTicketGlpi.TipoAvisoRechazo
             && x.Envio!.Equipos.Any(e => e.TicketSinValidar && e.MotivoRechazoTicket != null))
+        || (x.Tipo == RevisionTicketGlpi.TipoAvisoSinValidar
+            && x.Envio!.Equipos.Any(e => e.TicketSinValidar))
         || (x.Tipo == RevisionTicketGlpi.TipoAvisoGlpiResponde
             && db.ParametrosSistema.Any(p => p.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva && p.Valor == 0))
         || (x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia

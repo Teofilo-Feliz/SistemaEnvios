@@ -49,17 +49,62 @@ public static class EstadoEnvioCodigos
     public const string RecepcionValidadaEnFilial = "RECEPCION_VALIDADA_FILIAL";
 
     /// <summary>
-    /// Estados en los que los equipos de un envío siguen físicamente en su origen: se prepara, o
-    /// se entregó al chofer pero él todavía no confirmó. Desde que el chofer confirma, ya no están.
+    /// Estados que solo marcan un momento en el historial: en la misma operación el envío pasa al
+    /// siguiente, así que ningún envío se queda en ellos.
+    /// </summary>
+    /// <remarks>
+    /// RECIBIDO_CHOFER → EN_TRANSITO (EntregasAChofer.AplicarConfirmacionAsync),
+    /// DESPACHADO_TECNOLOGIA → EN_TRANSPORTACION y DESPACHADO_TRANSPORTE_PRIVADO → EN_TRANSITO
+    /// (EstadoEnvioService). Filtrar por estado actual con uno de estos siempre daba vacío.
+    /// </remarks>
+    public static readonly string[] DePaso =
+    [
+        RecibidoPorChofer,
+        DespachadoPorTecnologia,
+        DespachadoTransportePrivado
+    ];
+
+    /// <summary>
+    /// Estados en los que los equipos de un envío siguen físicamente en su origen: mientras se
+    /// prepara. Desde que se entregan al chofer (ENTREGADO_CHOFER) ya no están, aunque él todavía
+    /// no haya confirmado: los tiene en la mano.
     /// </summary>
     /// <remarks>
     /// La ubicación del equipo no basta para saberlo: se mueve al recibirlo en el destino, no al salir.
+    /// Si el chofer rechaza la entrega, el envío vuelve a su estado de partida y los equipos vuelven
+    /// a contar en el origen sin hacer nada más.
+    /// Antes ENTREGADO_CHOFER contaba como "aún en el origen"; se cambió a pedido de las filiales:
+    /// un equipo entregado al chofer está fuera de la filial.
     /// </remarks>
     public static readonly string[] EquiposAunEnOrigen =
     [
         EnFilial,
-        EnPreparacionTecnologia,
-        EntregadoAChofer
+        EnPreparacionTecnologia
+    ];
+
+    /// <summary>
+    /// Estados en los que los equipos están físicamente en la base de Transportación: una parada
+    /// intermedia, no su destino. El resto de los estados activos fuera del origen y del destino
+    /// es "en camino" (los tiene un chofer o el responsable privado).
+    /// </summary>
+    public static readonly string[] EquiposEnTransportacion =
+    [
+        EntregadoATransportacion,
+        RecibidoPorTransportacion,
+        EnTransportacion,
+        DespachadoPorTecnologia
+    ];
+
+    /// <summary>
+    /// Estados en los que los equipos ya llegaron físicamente al destino del envío, aunque todavía
+    /// no se haya completado la recepción (que es lo que mueve la ubicación guardada). Un equipo
+    /// está en su destino desde que llega, no desde que lo reciben.
+    /// </summary>
+    public static readonly string[] EquiposEnDestino =
+    [
+        PendienteRecepcionFilial,
+        EnEsperaDeTecnologia,
+        EnProcesoDeRevision
     ];
 
     /// <summary>

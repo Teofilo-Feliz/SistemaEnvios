@@ -9,4 +9,6 @@ export const casoService = {
   // Filtrado por filial devuelve los de esa filial más los que no son de ninguna.
   equiposEnTecnologia: (params) => api.get("/casos/equipos-en-tecnologia", { params }),
   discard: (payload) => api.post("/casos/descartar", payload),
+  // Los equipos de la filial del usuario que salieron y no han vuelto, con el estado en que van.
+  fueraDeMiFilial: (params) => api.get("/casos/fuera-de-mi-filial", { params }),
 };

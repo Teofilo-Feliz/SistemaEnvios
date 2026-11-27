@@ -51,8 +51,9 @@ public sealed class ListadoEquiposEnFilialTests
 
         var series = await SeriesAsync(db, PosicionFilial, new ConsultarEquiposRequest());
 
-        // Libre, en un envío que aún no sale, y entregado al chofer sin que él lo confirme.
-        Assert.Equal(["SN-EN-ENVIO", "SN-ESPERANDO-CHOFER", "SN-LIBRE"], series.Order());
+        // Libre y en un envío que aún no sale. El entregado al chofer ya no está en el local,
+        // aunque él todavía no haya confirmado: lo tiene en la mano (EquiposAunEnOrigen).
+        Assert.Equal(["SN-EN-ENVIO", "SN-LIBRE"], series.Order());
     }
 
     [Fact]

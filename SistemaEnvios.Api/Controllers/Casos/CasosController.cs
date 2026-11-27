@@ -37,6 +37,16 @@ public sealed class CasosController(ICasoEquipoService service) : ControllerBase
         [FromQuery] ConsultarEquiposEnTecnologiaRequest request, CancellationToken cancellationToken) =>
         (await service.ListarEquiposEnTecnologiaAsync(request, cancellationToken)).ToActionResult(this);
 
+    /// <summary>
+    /// Los equipos de la filial del usuario que salieron y no han vuelto, con el estado en que
+    /// van. Solo para el perfil Filial; el servicio decide la filial, no el navegador.
+    /// </summary>
+    [HttpGet("fuera-de-mi-filial")]
+    [Authorize(Policy = PermissionNames.EnviosConsultar)]
+    public async Task<IActionResult> FueraDeMiFilial(
+        [FromQuery] ConsultarEquiposFueraRequest request, CancellationToken cancellationToken) =>
+        (await service.ListarFueraDeMiFilialAsync(request, cancellationToken)).ToActionResult(this);
+
     [HttpPost("descartar")]
     [Authorize(Policy = PermissionNames.EquiposGestionar)]
     public async Task<IActionResult> Descartar([FromBody] DescartarEquipoRequest request, CancellationToken cancellationToken) =>

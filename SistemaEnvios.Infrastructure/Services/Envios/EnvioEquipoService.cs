@@ -3,6 +3,7 @@ using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Application.DTOs.Common;
 using Microsoft.EntityFrameworkCore;
 using SistemaEnvios.Application.Common;
+using SistemaEnvios.Application.DTOs.Casos;
 using SistemaEnvios.Application.DTOs.Envios;
 using SistemaEnvios.Application.Interfaces.Repositories;
 using SistemaEnvios.Application.Interfaces.Security;
@@ -12,6 +13,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Configuracion;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 
 namespace SistemaEnvios.Infrastructure.Services.Envios;
 
@@ -120,6 +122,7 @@ public sealed class EnvioEquipoService(
         equipo.FechaModificacion = DateTime.UtcNow;
         equipo.UsuarioModificacionId = usuarioId;
         MarcarEnvioModificado(envio, usuarioId);
+        if (sinValidar) await RevisionTicketGlpi.AvisarSinValidarAsync(db, envio, cancellationToken);
 
         try
         {
@@ -246,6 +249,7 @@ public sealed class EnvioEquipoService(
             {
                 detalle.TicketSinValidar = true;
                 detalle.MotivoRechazoTicket = null;
+                await RevisionTicketGlpi.AvisarSinValidarAsync(db, detalle.Envio, cancellationToken);
             }
         }
 
@@ -294,6 +298,247 @@ public sealed class EnvioEquipoService(
         catch (DbUpdateConcurrencyException)
         {
             return Result.Failure("El envío fue modificado por otra operación. Actualice los datos e intente nuevamente.", ErrorType.Conflict);
+        }
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Guarda de una vez lo que la pantalla de edición cambió en los equipos del envío.
+    /// </summary>
+    /// <remarks>
+    /// Mismas reglas que <see cref="AgregarAsync"/>, <see cref="ActualizarAsync"/> y
+    /// <see cref="QuitarAsync"/>, con tres diferencias que son la razón de existir:
+    /// - todo se comprueba antes de escribir nada, y se escribe en una transacción: o se guarda
+    ///   todo o nada (antes un fallo a la mitad dejaba el envío a medias);
+    /// - lo que se comprueba por equipo se trae de una vez, no con consultas por equipo;
+    /// - GLPI se consulta a la vez para todos los tickets, no uno detrás de otro. Corregir solo las
+    ///   observaciones de un equipo ya validado no lo consulta.
+    /// Las bajas se guardan primero dentro de la transacción: así un ticket o una reserva que sale
+    /// puede pasar a otro equipo en la misma operación sin chocar con sus índices únicos.
+    /// </remarks>
+    public async Task<Result> GuardarEquiposAsync(
+        int envioId, GuardarEquiposEnvioRequest request, CancellationToken cancellationToken = default)
+    {
+        if (userContext.UserId is not Guid usuarioId)
+            return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+        if (request is null)
+            return Result.Failure("No se recibieron cambios de equipos.", ErrorType.Validation);
+
+        foreach (var a in request.Agregar)
+        {
+            var v = await validator.ValidateAsync(new AgregarEquipoEnvioRequest
+            {
+                EnvioId = envioId, EquipoId = a.EquipoId, NumeroTicket = a.NumeroTicket, Observaciones = a.Observaciones
+            }, cancellationToken);
+            if (!v.IsValid) return Result.Failure(v.ToErrorMessage(), ErrorType.Validation);
+        }
+        foreach (var c in request.Actualizar)
+        {
+            var v = await actualizarValidator.ValidateAsync(new ActualizarEnvioEquipoRequest
+            {
+                EnvioEquipoId = c.EnvioEquipoId, NumeroTicket = c.NumeroTicket, Observaciones = c.Observaciones
+            }, cancellationToken);
+            if (!v.IsValid) return Result.Failure(v.ToErrorMessage(), ErrorType.Validation);
+        }
+
+        var envio = await db.Envios.Include(x => x.EstadoEnvio)
+            .FirstOrDefaultAsync(x => x.EnvioId == envioId, cancellationToken);
+        if (envio is null) return Result.Failure("El envío no existe.", ErrorType.NotFound);
+        var enAlcance = await alcance.VerificarAsync(envioId, cancellationToken);
+        if (enAlcance.IsFailure) return enAlcance;
+        if (!EsEstadoEditable(envio.EstadoEnvio.Codigo))
+            return Result.Failure("El envío ya fue despachado y no admite modificaciones.", ErrorType.Conflict);
+
+        var filas = await db.EnvioEquipos.Where(x => x.EnvioId == envioId).ToListAsync(cancellationToken);
+        var porId = filas.ToDictionary(x => x.EnvioEquipoId);
+
+        var quitar = request.Quitar.ToHashSet();
+        if (quitar.Any(id => !porId.ContainsKey(id)))
+            return Result.Failure("El equipo asociado al envío no existe.", ErrorType.NotFound);
+
+        var corregir = request.Actualizar.ToList();
+        if (corregir.Any(c => !porId.ContainsKey(c.EnvioEquipoId)))
+            return Result.Failure("El equipo asociado al envío no existe.", ErrorType.NotFound);
+        if (corregir.GroupBy(c => c.EnvioEquipoId).Any(g => g.Count() > 1) || corregir.Any(c => quitar.Contains(c.EnvioEquipoId)))
+            return Result.Failure("Un mismo equipo del envío viene más de una vez en los cambios.", ErrorType.Validation);
+
+        // Quitar un equipo y volver a agregarlo es conservarlo con los datos nuevos: borrar la fila
+        // y crear otra igual chocaría con su propia reserva.
+        var agregar = new List<EquipoAAgregar>();
+        foreach (var a in request.Agregar)
+        {
+            var quitada = filas.FirstOrDefault(f => f.EquipoId == a.EquipoId && quitar.Contains(f.EnvioEquipoId));
+            if (quitada is null) { agregar.Add(a); continue; }
+            quitar.Remove(quitada.EnvioEquipoId);
+            corregir.Add(new EquipoACorregir
+            {
+                EnvioEquipoId = quitada.EnvioEquipoId, NumeroTicket = a.NumeroTicket, Observaciones = a.Observaciones
+            });
+        }
+
+        // ---- Altas: todo lo de cada equipo se trae de una vez.
+        if (agregar.GroupBy(a => a.EquipoId).Any(g => g.Count() > 1))
+            return Result.Failure("El equipo ya pertenece a este envío.", ErrorType.Conflict);
+        var idsAgregar = agregar.Select(a => a.EquipoId).ToArray();
+        var equipos = await db.Equipos.Where(x => idsAgregar.Contains(x.EquipoId))
+            .ToDictionaryAsync(x => x.EquipoId, cancellationToken);
+        var casosDe = await casos.BuscarAbiertosAsync(idsAgregar, cancellationToken);
+        var reservados = (await db.ReservasEquipoEnvio.AsNoTracking()
+                .Where(r => idsAgregar.Contains(r.EquipoId))
+                .Select(r => r.EquipoId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+        var quedan = filas.Where(f => !quitar.Contains(f.EnvioEquipoId)).ToList();
+
+        var altas = new List<(EquipoAAgregar Pedido, Equipo Equipo, CasoAbiertoResponse? Caso, string Ticket)>();
+        foreach (var a in agregar)
+        {
+            if (!equipos.TryGetValue(a.EquipoId, out var equipo))
+                return Result.Failure("El equipo no existe.", ErrorType.NotFound);
+            if (equipo.UbicacionActualId != envio.UbicacionOrigenId)
+                return Result.Failure("El equipo no se encuentra en la ubicación de origen del envío.", ErrorType.Conflict);
+            if (quedan.Any(f => f.EquipoId == a.EquipoId))
+                return Result.Failure("El equipo ya pertenece a este envío.", ErrorType.Conflict);
+            var caso = casosDe[a.EquipoId];
+            if (caso is not null && envio.Direccion == DireccionEnvioEnum.HaciaFilial && envio.UbicacionDestinoId != caso.FilialId)
+                return Result.Failure(
+                    "El equipo tiene un caso abierto con otra filial y debe volver a ella. Descártelo de esa filial para poder reasignarlo.",
+                    ErrorType.Conflict);
+            if (reservados.Contains(a.EquipoId))
+                return Result.Failure("El equipo ya pertenece a otro envío activo.", ErrorType.Conflict);
+            altas.Add((a, equipo, caso, caso?.NumeroTicket ?? a.NumeroTicket.Trim()));
+        }
+
+        // ---- Correcciones: una continuación conserva el ticket de su caso (ver ActualizarAsync).
+        var cambios = new List<(EquipoACorregir Pedido, EnvioEquipo Fila, string Ticket)>();
+        foreach (var c in corregir)
+        {
+            var fila = porId[c.EnvioEquipoId];
+            var esApertura = fila.EnvioEquipoOrigenId is null;
+            if (!esApertura && c.NumeroTicket.Trim() != fila.NumeroTicket)
+                return Result.Failure(
+                    "El ticket de un equipo devuelto es el del caso que lo abrió y no se cambia aquí: " +
+                    "el equipo vuelve a la filial con el mismo ticket con que llegó.",
+                    ErrorType.Validation);
+            cambios.Add((c, fila, esApertura ? c.NumeroTicket.Trim() : fila.NumeroTicket));
+        }
+
+        // ---- Un ticket solo lo estrena una apertura. Las filas que salen o cambian de ticket en
+        // esta misma operación no cuentan: su ticket queda libre.
+        var estrenos = altas.Where(x => x.Caso is null).Select(x => x.Ticket)
+            .Concat(cambios.Where(x => x.Fila.EnvioEquipoOrigenId is null).Select(x => x.Ticket))
+            .ToList();
+        var repetido = estrenos.GroupBy(x => x, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+        if (repetido is not null)
+            return Result.Failure($"El ticket {repetido.Key} está repetido en el envío.", ErrorType.Conflict);
+        var liberadas = quitar.Concat(cambios.Select(x => x.Fila.EnvioEquipoId)).ToArray();
+        var usado = estrenos.Count == 0 ? null : await db.EnvioEquipos.AsNoTracking()
+            .Where(x => x.EnvioEquipoOrigenId == null && estrenos.Contains(x.NumeroTicket) && !liberadas.Contains(x.EnvioEquipoId))
+            .Select(x => x.NumeroTicket)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (usado is not null)
+            return Result.Failure($"El ticket {usado} ya fue utilizado para abrir otro caso.", ErrorType.Conflict);
+
+        // ---- GLPI, todos a la vez. Apagada desde Configuración no se consulta: lo nuevo entra
+        // "sin validar". Encendida pero sin respuesta, entra igual y también queda marcado.
+        var glpiActiva = await ValidacionGlpi.EstaActivaAsync(db, cancellationToken);
+        var serialDe = cambios.Count == 0 ? [] : await db.Equipos.AsNoTracking()
+            .Where(x => cambios.Select(c => c.Fila.EquipoId).Contains(x.EquipoId))
+            .ToDictionaryAsync(x => x.EquipoId, x => x.NumeroSerie, cancellationToken);
+        var consultasAltas = altas.Select(x => x.Caso is null && glpiActiva
+            ? ticketsGlpi.ValidarAsync(x.Ticket, cancellationToken)
+            : null).ToArray();
+        // Una corrección se consulta si el ticket cambió o si seguía sin validar: con el mismo ticket
+        // ya validado no hay nada nuevo que preguntar.
+        var consultasCambios = cambios.Select(x => x.Fila.EnvioEquipoOrigenId is null && glpiActiva
+                && (x.Ticket != x.Fila.NumeroTicket || x.Fila.TicketSinValidar)
+            ? ticketsGlpi.ValidarParaEquipoAsync(x.Ticket, serialDe.GetValueOrDefault(x.Fila.EquipoId), cancellationToken)
+            : null).ToArray();
+        await Task.WhenAll(consultasAltas.Concat(consultasCambios).OfType<Task<Result<bool>>>());
+        var rechazo = consultasAltas.Concat(consultasCambios).OfType<Task<Result<bool>>>()
+            .Select(t => t.Result).FirstOrDefault(r => r.IsFailure);
+        if (rechazo is not null) return Result.Failure(rechazo.Error!, rechazo.ErrorType);
+
+        // ---- Escribir: bajas primero, luego altas y correcciones; todo o nada.
+        var ahora = DateTime.UtcNow;
+        var haySinValidar = false;
+        try
+        {
+            await EntregasAChofer.EnTransaccionAsync(db, async () =>
+            {
+                if (quitar.Count > 0)
+                {
+                    var equiposQueSalen = quitar.Select(id => porId[id].EquipoId).ToArray();
+                    db.ReservasEquipoEnvio.RemoveRange(await db.ReservasEquipoEnvio
+                        .Where(r => equiposQueSalen.Contains(r.EquipoId)).ToListAsync(cancellationToken));
+                    db.EnvioEquipos.RemoveRange(quitar.Select(id => porId[id]));
+                    MarcarEnvioModificado(envio, usuarioId);
+                    await unitOfWork.SaveChangesAsync(cancellationToken);
+                }
+
+                for (var i = 0; i < altas.Count; i++)
+                {
+                    var (pedido, equipo, caso, ticket) = altas[i];
+                    var sinValidar = caso is null && (consultasAltas[i] is null || !consultasAltas[i]!.Result.Value);
+                    haySinValidar |= sinValidar;
+                    db.EnvioEquipos.Add(new EnvioEquipo
+                    {
+                        EnvioId = envioId,
+                        EquipoId = pedido.EquipoId,
+                        NumeroTicket = ticket,
+                        EnvioEquipoOrigenId = caso?.EnvioEquipoAperturaId,
+                        TicketSinValidar = sinValidar,
+                        UsuarioSolicitanteId = usuarioId,
+                        Observaciones = pedido.Observaciones.Trim(),
+                        FechaCreacion = ahora,
+                        UsuarioCreacionId = usuarioId
+                    });
+                    db.ReservasEquipoEnvio.Add(new ReservaEquipoEnvio
+                    {
+                        EquipoId = pedido.EquipoId, EnvioId = envioId, FechaReserva = ahora, UsuarioId = usuarioId
+                    });
+                    equipo.FechaModificacion = ahora;
+                    equipo.UsuarioModificacionId = usuarioId;
+                }
+
+                for (var i = 0; i < cambios.Count; i++)
+                {
+                    var (pedido, fila, ticket) = cambios[i];
+                    if (fila.EnvioEquipoOrigenId is null)
+                    {
+                        var verificado = consultasCambios[i] is { } consulta && consulta.Result.Value;
+                        if (verificado && fila.TicketSinValidar)
+                        {
+                            fila.TicketSinValidar = false;
+                            fila.MotivoRechazoTicket = null;
+                            fila.FechaValidacionTicket = ahora;
+                            fila.UsuarioValidacionTicketId = usuarioId;
+                        }
+                        else if (!verificado && ticket != fila.NumeroTicket)
+                        {
+                            fila.TicketSinValidar = true;
+                            fila.MotivoRechazoTicket = null;
+                            haySinValidar = true;
+                        }
+                    }
+                    fila.NumeroTicket = ticket;
+                    fila.Observaciones = pedido.Observaciones.Trim();
+                    fila.FechaModificacion = ahora;
+                    fila.UsuarioModificacionId = usuarioId;
+                }
+
+                if (haySinValidar) await RevisionTicketGlpi.AvisarSinValidarAsync(db, envio, cancellationToken);
+                MarcarEnvioModificado(envio, usuarioId);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure("El envío fue modificado por otra operación. Actualice los datos e intente nuevamente.", ErrorType.Conflict);
+        }
+        catch (DbUpdateException ex)
+        {
+            return Result.Failure(MotivoDelChoque(ex, string.Join(", ", estrenos)), ErrorType.Conflict);
         }
         return Result.Success();
     }

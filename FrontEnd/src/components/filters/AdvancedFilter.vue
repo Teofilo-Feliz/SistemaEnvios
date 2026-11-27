@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch } from "vue";
-import { RotateCcw, Search, Bookmark } from "lucide-vue-next";
+import { RotateCcw, Search } from "lucide-vue-next";
 import FilterGroup from "./FilterGroup.vue";
 import { createRule } from "@/config/filterFields";
 const props = defineProps({
@@ -38,8 +38,15 @@ function normalize(group) {
       rule.type === "group"
         ? { type: "group", logic: rule.logic, rules: normalize(rule).rules }
         : rule.type === "global"
-          ? { type: "global", operator: rule.operator, value: rule.value }
-          : { type: "rule", field: rule.field, operator: rule.operator, value: rule.value },
+          ? { type: "global", logic: rule.logic, operator: rule.operator, value: rule.value }
+          : // El Y/O de cada regla con la anterior: sin él, el "O" del primer nivel se perdía.
+            {
+              type: "rule",
+              logic: rule.logic,
+              field: rule.field,
+              operator: rule.operator,
+              value: rule.value,
+            },
     ),
   };
 }
@@ -48,9 +55,7 @@ function normalize(group) {
   <div class="advanced-filter">
     <FilterGroup :group="tree" :fields="fields" :sources="sources" root @update="update" />
     <div class="advanced-filter-footer">
-      <button class="filter-link" type="button" @click="emit('change', tree)">
-        <Bookmark :size="13" /> Guardar búsqueda</button
-      ><button class="filter-link" type="button" @click="clear">
+      <button class="filter-link" type="button" @click="clear">
         <RotateCcw :size="13" /> Limpiar</button
       ><button class="btn filter-search-button" type="button" :disabled="loading" @click="search">
         <Search :size="14" /> {{ loading ? "Buscando…" : "Buscar" }}

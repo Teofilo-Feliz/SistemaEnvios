@@ -6,7 +6,9 @@ using SistemaEnvios.Application.DTOs.Equipos;
 using SistemaEnvios.Application.Interfaces.Repositories;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services;
+using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
+using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 
 namespace SistemaEnvios.Infrastructure.Services.Equipos;
@@ -28,10 +30,10 @@ public sealed class EquipoService(
                 ? Result<EquipoResponse>.Failure("El equipo no pertenece a su filial.", ErrorType.Forbidden)
                 : Result<EquipoResponse>.Failure("El equipo no existe.", ErrorType.NotFound);
 
+        // La misma proyección que el listado: la ficha tiene que decir dónde está igual que la lista.
         var equipo = await db.Equipos.AsNoTracking()
             .Where(x => x.EquipoId == equipoId)
-            .Select(x => new EquipoResponse(x.EquipoId, x.CodigoActivo, x.NumeroSerie, x.TipoEquipoId,
-                x.UbicacionActualId, x.Marca, x.Modelo, x.Observaciones))
+            .Select(Proyeccion())
             .FirstOrDefaultAsync(cancellationToken);
 
         return equipo is null
@@ -73,16 +75,39 @@ public sealed class EquipoService(
 
     public async Task<Result<PaginaResponse<EquipoResponse>>> ListarAsync(ConsultarEquiposRequest request, CancellationToken cancellationToken = default)
     {
+        var filtro = FiltroAvanzadoEquipos.Construir(request.Filtro, db);
+        if (filtro.IsFailure)
+            return Result<PaginaResponse<EquipoResponse>>.Failure(filtro.Error!, filtro.ErrorType);
+
         var query = await alcance.FiltrarEquiposAsync(db.Equipos.AsNoTracking(), cancellationToken);
+        if (filtro.Value is { } condicion) query = query.Where(condicion);
 
         // El alcance deja a la filial abrir la ficha de lo que mandó o le viene en camino, pero su
-        // lista es lo que tiene en el local. Lo mismo al filtrar por una ubicación: lo que ya salió
-        // de ahí no está ahí, aunque su ubicación se mueva recién al recibirlo en el destino.
+        // lista es lo que tiene físicamente: lo del local y lo que ya llegó a ella aunque falte
+        // recibirlo. Lo que salió de ahí no está ahí, aunque su ubicación guardada siga diciéndolo.
         var perfil = await alcance.ResolverPerfilAsync(cancellationToken);
         if (perfil == PerfilAlcance.Filial)
         {
             var filialId = userContext.AffiliateId;
-            query = query.Where(x => x.UbicacionActual.FilialExternaId == filialId).SoloLosPresentes(db);
+            var enSuLocal = db.Equipos.Where(PresenciaDeEquipos.FisicamenteEnFilial(db, filialId));
+            if (!request.IncluirFueraDeFilial)
+                query = query.Where(x => enSuLocal.Any(e => e.EquipoId == x.EquipoId));
+            else
+            {
+                // Y los suyos que están fuera, y solo los suyos: los de un caso abierto de esta
+                // filial, o los que van en camino en un envío desde o hacia ella. Nunca los de otra.
+                var fuera = db.Equipos.Where(PresenciaDeEquipos.FueraDeSuFilial(db));
+                query = query.Where(x => enSuLocal.Any(e => e.EquipoId == x.EquipoId)
+                    || (fuera.Any(e => e.EquipoId == x.EquipoId)
+                        && (db.EnvioEquipos.Any(c => c.EquipoId == x.EquipoId
+                                && c.EnvioEquipoOrigenId == null && c.FechaCierreCaso == null
+                                && (c.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
+                                    ? c.Envio.UbicacionOrigen.FilialExternaId
+                                    : c.Envio.UbicacionDestino.FilialExternaId) == filialId)
+                            || db.ReservasEquipoEnvio.Any(r => r.EquipoId == x.EquipoId
+                                && (r.Envio.UbicacionOrigen.FilialExternaId == filialId
+                                    || r.Envio.UbicacionDestino.FilialExternaId == filialId)))));
+            }
         }
         if (request.UbicacionActualId.HasValue)
             query = query.Where(x => x.UbicacionActualId == request.UbicacionActualId).SoloLosPresentes(db);
@@ -100,11 +125,48 @@ public sealed class EquipoService(
         }
         if (request.TipoEquipoId.HasValue) query = query.Where(x => x.TipoEquipoId == request.TipoEquipoId);
 
+        // Para armar un envío (SoloDisponibles) los equipos están en el local y no van en ningún
+        // envío: "dónde está" sería siempre el local, y calcularlo son varias subconsultas por fila
+        // sobre todo el inventario del origen. Ahí va la proyección liviana.
         var pagina = await query.OrderBy(x => x.Marca).ThenBy(x => x.Modelo).ThenBy(x => x.EquipoId)
-            .PaginarAsync(request, x => new EquipoResponse(x.EquipoId, x.CodigoActivo, x.NumeroSerie, x.TipoEquipoId,
-                x.UbicacionActualId, x.Marca, x.Modelo, x.Observaciones), cancellationToken);
+            .PaginarAsync(request, request.SoloDisponibles ? ProyeccionBasica : Proyeccion(), cancellationToken);
 
         return Result<PaginaResponse<EquipoResponse>>.Success(pagina);
+    }
+
+    /// <summary>
+    /// Un equipo y dónde está físicamente. Desde que sale (se entrega al chofer) hasta que lo
+    /// reciben trae el envío en que va, su destino y quién lo lleva (chofer interno o responsable
+    /// privado), y en qué tramo está: en camino, en Transportación, o ya en el destino sin recibir.
+    /// </summary>
+    private static readonly System.Linq.Expressions.Expression<Func<Equipo, EquipoResponse>> ProyeccionBasica =
+        x => new EquipoResponse(x.EquipoId, x.CodigoActivo, x.NumeroSerie, x.TipoEquipoId,
+            x.UbicacionActualId, x.Marca, x.Modelo, x.Observaciones,
+            false, false, null, null, null, false, false);
+
+    private System.Linq.Expressions.Expression<Func<Equipo, EquipoResponse>> Proyeccion()
+    {
+        var fueraDeFilial = db.Equipos.Where(PresenciaDeEquipos.FueraDeSuFilial(db));
+        var enCamino = db.Equipos.Where(PresenciaDeEquipos.EnCamino(db));
+        var enTransportacion = db.Equipos.Where(PresenciaDeEquipos.EnTransportacion(db));
+        var pendienteDeRecibir = db.Equipos.Where(PresenciaDeEquipos.PendienteDeRecibir(db));
+        var viajes = db.ReservasEquipoEnvio
+            .Where(r => !EstadoEnvioCodigos.EquiposAunEnOrigen.Contains(r.Envio.EstadoEnvio.Codigo));
+        return x => new EquipoResponse(x.EquipoId, x.CodigoActivo, x.NumeroSerie, x.TipoEquipoId,
+            x.UbicacionActualId, x.Marca, x.Modelo, x.Observaciones,
+            fueraDeFilial.Any(e => e.EquipoId == x.EquipoId),
+            enCamino.Any(e => e.EquipoId == x.EquipoId),
+            viajes.Where(r => r.EquipoId == x.EquipoId).Select(r => r.Envio.UbicacionDestino.Nombre).FirstOrDefault(),
+            viajes.Where(r => r.EquipoId == x.EquipoId)
+                .Select(r => r.Envio.Transporte == null
+                    ? null
+                    : r.Envio.Transporte.Interno != null
+                        ? r.Envio.Transporte.Interno.NombreChoferAlMomento
+                        : r.Envio.Transporte.Privado != null ? r.Envio.Transporte.Privado.NombreResponsable : null)
+                .FirstOrDefault(),
+            viajes.Where(r => r.EquipoId == x.EquipoId).Select(r => r.Envio.NumeroEnvio).FirstOrDefault(),
+            enTransportacion.Any(e => e.EquipoId == x.EquipoId),
+            pendienteDeRecibir.Any(e => e.EquipoId == x.EquipoId));
     }
 
     public async Task<Result<int>> CrearAsync(CrearEquipoRequest request, CancellationToken cancellationToken = default)
