@@ -62,6 +62,7 @@ public static class DependencyInjection
         services.AddScoped<ITransicionEstadoEnvioService, TransicionEstadoEnvioService>();
         services.AddScoped<IHistorialEstadoEnvioService, HistorialEstadoEnvioService>();
         services.AddScoped<IEquipoService, EquipoService>();
+        services.AddScoped<IInventarioEquipoService, InventarioEquipoService>();
         services.AddScoped<ITipoEquipoService, TipoEquipoService>();
         services.AddScoped<IUbicacionService, UbicacionService>();
         services.AddScoped<IDashboardService, DashboardService>();

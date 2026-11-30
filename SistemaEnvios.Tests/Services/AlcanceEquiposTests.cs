@@ -14,9 +14,8 @@ using SistemaEnvios.Tests.Security;
 namespace SistemaEnvios.Tests.Services;
 
 /// <summary>
-/// El inventario de equipos tambien se acota. Un usuario de filial no debe listar ni modificar
-/// equipos de otras filiales: mover un equipo ajeno de ubicacion desincroniza el registro de
-/// la realidad fisica.
+/// El inventario de equipos tambien se acota. Un usuario de filial solo ve los equipos de su
+/// filial, y no registra ni modifica ninguno (ni ajeno ni propio): eso es solo de Tecnologia.
 /// </summary>
 public sealed class AlcanceEquiposTests
 {

@@ -132,6 +132,28 @@ public sealed class ControllerSecurityTests
             Assert.Null(await policyProvider.GetPolicyAsync(permiso));
     }
 
+    /// <summary>
+    /// Las rutas del inventario: las de escritura las gobierna Tecnología (equipos.gestionar);
+    /// el historial de asignación se ve con el mismo permiso que la ficha.
+    /// </summary>
+    [Theory]
+    [InlineData("POST", "asignar", PermissionNames.EquiposGestionar)]
+    [InlineData("POST", "{equipoId:int}/quitar-de-filial", PermissionNames.EquiposGestionar)]
+    [InlineData("POST", "{equipoId:int}/dar-de-baja", PermissionNames.EquiposGestionar)]
+    [InlineData("GET", "{equipoId:int}/asignaciones", PermissionNames.EnviosConsultar)]
+    public void RutasDeInventario_ExigenSuPermiso(string metodo, string plantilla, string permiso)
+    {
+        var acciones = typeof(SistemaEnvios.Api.Controllers.Equipos.EquiposController)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Where(m => m.GetCustomAttributes<HttpMethodAttribute>()
+                .Any(a => a.HttpMethods.Contains(metodo) && a.Template == plantilla))
+            .ToArray();
+
+        var accion = Assert.Single(acciones);
+        var politicas = accion.GetCustomAttributes<AuthorizeAttribute>().Select(a => a.Policy).ToArray();
+        Assert.Equal([permiso], politicas);
+    }
+
     [Fact]
     public async Task Politica_AceptaSoloElPermisoSolicitadoDelToken()
     {

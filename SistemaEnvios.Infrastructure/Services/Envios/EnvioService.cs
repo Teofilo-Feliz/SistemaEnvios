@@ -13,6 +13,7 @@ using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Configuracion;
+using SistemaEnvios.Infrastructure.Services.Equipos;
 
 namespace SistemaEnvios.Infrastructure.Services.Envios;
 
@@ -89,9 +90,12 @@ public sealed class EnvioService(
         var envio = envioResult.Value!;
         var fechaAsociacion = DateTime.UtcNow;
 
-        var ubicacionDe = await db.Equipos.AsNoTracking()
+        // Sin seguimiento: lo que dice la base ahora, no una copia que el contexto ya tuviera.
+        // Asignar a filial fija la filial asignada y guarda (en su transacción) justo antes de llamar aquí.
+        var equipoDe = await db.Equipos.AsNoTracking()
+            .Include(x => x.UbicacionAsignada)
             .Where(x => equipoIds.Contains(x.EquipoId))
-            .ToDictionaryAsync(x => x.EquipoId, x => x.UbicacionActualId, cancellationToken);
+            .ToDictionaryAsync(x => x.EquipoId, cancellationToken);
         var reservados = (await db.ReservasEquipoEnvio.AsNoTracking()
                 .Where(x => equipoIds.Contains(x.EquipoId))
                 .Select(x => x.EquipoId)
@@ -114,16 +118,16 @@ public sealed class EnvioService(
 
         foreach (var item in request.Equipos)
         {
-            if (!ubicacionDe.TryGetValue(item.EquipoId, out var ubicacionActual) || ubicacionActual != request.UbicacionOrigenId)
+            if (!equipoDe.TryGetValue(item.EquipoId, out var equipo) || equipo.UbicacionActualId != request.UbicacionOrigenId)
                 return Result<EnvioResponse>.Failure("Uno de los equipos no existe o no está en el origen.", ErrorType.Conflict);
+            // Descartado, de otra filial o (desde Tecnología) no asignado al destino: no va.
+            var asignacion = ReglaAsignacion.Validar(equipo, envio);
+            if (asignacion.IsFailure)
+                return Result<EnvioResponse>.Failure(asignacion.Error!, asignacion.ErrorType);
             if (reservados.Contains(item.EquipoId))
                 return Result<EnvioResponse>.Failure($"El equipo ya pertenece a otro envío activo.", ErrorType.Conflict);
 
             var caso = casosPorEquipo[item.EquipoId];
-            if (caso is not null && request.UbicacionDestinoId != caso.FilialId && envio.Direccion == DireccionEnvioEnum.HaciaFilial)
-                return Result<EnvioResponse>.Failure(
-                    "El equipo tiene un caso abierto con otra filial y debe volver a ella. Descártelo de esa filial para poder reasignarlo.",
-                    ErrorType.Conflict);
 
             var ticket = caso?.NumeroTicket ?? item.NumeroTicket.Trim();
             if (caso is null && ticketsUsados.Contains(ticket))
@@ -457,6 +461,29 @@ public sealed class EnvioService(
             return Result.Failure(
                 "No se puede cambiar el origen porque uno o más equipos no se encuentran en la nueva ubicación.",
                 ErrorType.Conflict);
+
+        // Con otro origen u otro destino, cada equipo del envío tiene que seguir cumpliendo la regla
+        // de asignación: si no, cambiar el destino mandaría a una filial equipos que no son suyos.
+        if (request.UbicacionOrigenId != envio.UbicacionOrigenId || request.UbicacionDestinoId != envio.UbicacionDestinoId)
+        {
+            var editado = new Envio
+            {
+                EnvioId = envio.EnvioId,
+                UbicacionOrigenId = request.UbicacionOrigenId,
+                UbicacionDestinoId = request.UbicacionDestinoId,
+                Direccion = direccionResult.Value,
+            };
+            var equiposDelEnvio = await db.Equipos.AsNoTracking()
+                .Include(x => x.UbicacionAsignada)
+                .Where(x => db.EnvioEquipos.Any(e => e.EnvioId == envio.EnvioId && e.EquipoId == x.EquipoId))
+                .OrderBy(x => x.EquipoId)
+                .ToListAsync(cancellationToken);
+            foreach (var equipo in equiposDelEnvio)
+            {
+                var asignacion = ReglaAsignacion.Validar(equipo, editado);
+                if (asignacion.IsFailure) return asignacion;
+            }
+        }
 
         var fecha = DateTime.UtcNow;
         var observacionesNuevas = NormalizarOpcional(request.Observaciones);

@@ -3,13 +3,13 @@ using SistemaEnvios.Application.DTOs.Common;
 namespace SistemaEnvios.Application.DTOs.Casos;
 
 /// <summary>
-/// Un equipo que hoy está en Tecnología esperando volver a su filial.
+/// Un equipo que hoy está en Tecnología, asignado a una filial, listo para enviársele.
 /// </summary>
 /// <remarks>
-/// Solo equipos con caso abierto. Lo que está en Tecnología sin caso —un descarte, un equipo que
-/// todavía no se ha asignado— no sale por aquí: se asigna por otra vía, y mezclarlo en este
-/// desplegable obligaba a distinguir a ojo entre lo que una filial está esperando y lo que no es
-/// de nadie.
+/// <see cref="FilialId"/> es la filial asignada (<c>Equipo.UbicacionAsignadaId</c>).
+/// <see cref="NumeroTicket"/> es el del caso abierto; null si no tiene, y entonces el formulario
+/// pide uno nuevo. Lo que no tiene filial asignada no sale por aquí: se asigna por «Asignar a
+/// filial».
 ///
 /// El nombre de la filial no viaja: el formulario ya tiene cargada la lista de ubicaciones para
 /// el desplegable de destino y lo resuelve de ahí.
@@ -21,7 +21,7 @@ public sealed record EquipoEnTecnologiaResponse(
     string Marca,
     string Modelo,
     int TipoEquipoId,
-    string NumeroTicket,
+    string? NumeroTicket,
     int FilialId);
 
 /// <summary>

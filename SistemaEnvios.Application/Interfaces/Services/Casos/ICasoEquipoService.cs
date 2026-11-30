@@ -26,17 +26,14 @@ public interface ICasoEquipoService
     /// </summary>
     Task<Result<CasoAbiertoResponse?>> ConsultarDeEquipoAsync(int equipoId, CancellationToken cancellationToken = default);
 
-    /// <summary>Casos abiertos de equipos que hoy están en Tecnología: los candidatos a descarte.</summary>
-    Task<Result<PaginaResponse<CasoListadoResponse>>> ListarAbiertosEnTecnologiaAsync(ConsultarCasosRequest request, CancellationToken cancellationToken = default);
-
     /// <summary>
-    /// Lo que Tecnología tiene esperando volver a una filial: equipos con caso abierto, cada uno
-    /// con el ticket de su caso.
+    /// Lo que Tecnología puede mandar a una filial: equipos activos asignados a una filial,
+    /// físicamente en Tecnología y libres, cada uno con el ticket de su caso abierto (null si no
+    /// tiene).
     /// </summary>
     /// <remarks>
-    /// Un equipo en Tecnología sin caso abierto no sale por aquí. No es de ninguna filial, se
-    /// asigna por otra vía, y mezclarlo con los que una filial está esperando obligaba a
-    /// distinguirlos a ojo en el desplegable.
+    /// Un equipo sin filial asignada no sale por aquí: se asigna por «Asignar a filial» en el
+    /// módulo de Equipos.
     /// </remarks>
     Task<Result<PaginaResponse<EquipoEnTecnologiaResponse>>> ListarEquiposEnTecnologiaAsync(
         ConsultarEquiposEnTecnologiaRequest request, CancellationToken cancellationToken = default);
@@ -47,7 +44,4 @@ public interface ICasoEquipoService
     /// </summary>
     Task<Result<PaginaResponse<EquipoFueraDeFilialResponse>>> ListarFueraDeMiFilialAsync(
         ConsultarEquiposFueraRequest request, CancellationToken cancellationToken = default);
-
-    /// <summary>Descarta el equipo de su filial, cerrando el caso y dejándolo libre para reasignar.</summary>
-    Task<Result> DescartarAsync(int equipoId, string motivo, CancellationToken cancellationToken = default);
 }

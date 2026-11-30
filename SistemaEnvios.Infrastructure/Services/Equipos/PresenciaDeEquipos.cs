@@ -99,7 +99,7 @@ public static class PresenciaDeEquipos
     }
 
     // EF no traduce Expression.Invoke: se reemplaza cada invocación por el cuerpo de la lambda.
-    private sealed class ExpandirInvocaciones : ExpressionVisitor
+    internal sealed class ExpandirInvocaciones : ExpressionVisitor
     {
         protected override Expression VisitInvocation(InvocationExpression node)
         {

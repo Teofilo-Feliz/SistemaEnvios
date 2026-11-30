@@ -2,8 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { Plus, Search } from "lucide-vue-next";
 import ShipmentEquipmentTable from "./ShipmentEquipmentTable.vue";
-import { equipoService } from "@/services/equipoService";
-import { AVISO_GLPI_CAIDO, glpiNoResponde, glpiService } from "@/services/glpiService";
+import { glpiNoResponde, glpiService } from "@/services/glpiService";
 import { filtrarCodigoActivo } from "@/utils/documento";
 
 const props = defineProps({
@@ -11,7 +10,6 @@ const props = defineProps({
   equipments: Array,
   types: Array,
   registeredEquipment: Array,
-  registering: Boolean,
   /**
    * Saliendo de Tecnología el equipo manda sobre el ticket, no al revés: se elige del inventario
    * y, si arrastra un caso abierto, trae su número. Por eso aquí no hay paso previo de búsqueda.
@@ -19,27 +17,30 @@ const props = defineProps({
   origenEsTecnologia: Boolean,
   /** Filial destino, para nombrar el grupo de equipos que tienen que volver ahí. */
   nombreFilialDestino: String,
+  /**
+   * Ya llegó la lista de equipos del origen elegido. Sin esto, mientras carga, la lista vacía
+   * diría que la filial no tiene equipos.
+   */
+  inventarioCargado: Boolean,
 });
-const emit = defineEmits(["add", "remove", "edit", "new"]);
+const emit = defineEmits(["add", "remove", "edit"]);
 const errors = reactive({
-  typeId: "",
-  brand: "",
-  model: "",
-  serial: "",
-  assetCode: "",
+  existingId: "",
   ticket: "",
 });
 
-// El código de activo es numérico. Se filtra al teclear en vez de rechazarlo al guardar: dejar
-// escribir una letra para después devolver un error es hacerle perder el tiempo a quien la escribe.
-function alEscribirActivo(evento) {
-  const limpio = filtrarCodigoActivo(evento.target.value);
-  props.item.assetCode = limpio;
-  // El input no está en v-model, así que si el valor filtrado coincide con el anterior Vue no
-  // vuelve a pintarlo y la letra se quedaría en pantalla. Se fuerza.
-  evento.target.value = limpio;
-  errors.assetCode = "";
-}
+/**
+ * Desde una filial solo se envían equipos que Tecnología le asignó y que están ahí: nadie
+ * registra equipos desde el envío. Si no hay ninguno, el formulario no tiene nada que ofrecer.
+ */
+const avisoSinEquiposFilial = computed(() => {
+  if (props.origenEsTecnologia || !props.inventarioCargado) return "";
+  if ((props.registeredEquipment || []).length) return "";
+  // La lista no trae lo agregado al envío: vacía puede significar que ya está todo aquí.
+  return (props.equipments || []).length
+    ? "Los equipos disponibles de esta filial ya están en este envío."
+    : "Esta filial no tiene equipos disponibles para enviar. Tecnología asigna los equipos.";
+});
 
 const avisoInventario = computed(() => {
   if (!props.origenEsTecnologia || (props.registeredEquipment || []).length) return "";
@@ -69,28 +70,22 @@ const avisoTicket = ref("");
 const camposVisibles = ref(false);
 // El ticket que ya se comprobó contra la mesa de ayuda, para no repetir la consulta.
 const ticketValidado = ref("");
-// Campos que llegó a llenar la mesa de ayuda. Se bloquean: cambiarlos aquí contradiría el
-// inventario de GLPI. Los que GLPI dejó vacíos siguen abiertos, porque si no un equipo sin serial
-// allá impediría crear el envío aquí.
-const deGlpi = reactive({
-  typeId: false,
-  brand: false,
-  model: false,
-  serial: false,
-  assetCode: false,
-});
-
-// El ticket ya decidió qué equipo es, así que elegir otro del inventario lo contradiría.
-const equipoLoDecideGlpi = computed(() => Object.values(deGlpi).some(Boolean));
+// La mesa de ayuda dio el serial del equipo del ticket: esa máquina es la que viaja, y elegir
+// otra del combo lo contradiría. El padre la busca entre los equipos de la filial.
+const equipoLoDecideGlpi = ref(false);
 
 const CAMPOS_DEL_EQUIPO = ["typeId", "brand", "model", "serial", "assetCode"];
 
-function olvidarLoDeGlpi() {
-  Object.keys(deGlpi).forEach((campo) => (deGlpi[campo] = false));
-}
-
 const puedeBuscar = computed(
   () => !buscando.value && String(props.item.ticket || "").trim().length >= 3,
+);
+
+// El equipo del ticket no está entre los que esta filial puede enviar.
+const equipoDelTicketFuera = computed(() => equipoLoDecideGlpi.value && !props.item.existingId);
+
+// Desde Tecnología, un equipo sin caso abierto no trae ticket: hay que escribirlo.
+const pideTicket = computed(
+  () => props.origenEsTecnologia && Boolean(props.item.existingId) && !props.item.ticketHeredado,
 );
 
 // Un ticket heredado ya trae su equipo decidido, y desde Tecnología el formulario empieza
@@ -106,14 +101,19 @@ watch(
 watch(
   () => props.item.ticket,
   () => {
+    errors.ticket = "";
     if (props.item.ticketHeredado || props.origenEsTecnologia) return;
     camposVisibles.value = false;
     ticketValidado.value = "";
     avisoTicket.value = "";
-    errors.ticket = "";
-    olvidarLoDeGlpi();
+    equipoLoDecideGlpi.value = false;
     vaciarEquipo();
   },
+);
+
+watch(
+  () => props.item.existingId,
+  () => (errors.existingId = ""),
 );
 
 /**
@@ -142,9 +142,9 @@ function alEscribirTicket(evento) {
  * Busca el equipo del ticket y abre el formulario.
  *
  * Los campos se despliegan aunque la mesa de ayuda no devuelva nada: un ticket sin activo asociado
- * es un caso legítimo y la persona escribe los datos. Lo que no abre el formulario es un ticket
- * rechazado —inexistente, o con varios equipos— porque entonces no hay envío posible con él y
- * llenar la forma sería trabajo perdido.
+ * es un caso legítimo y la persona escoge el equipo de la filial. Lo que no abre el formulario es
+ * un ticket rechazado —inexistente, o con varios equipos— porque entonces no hay envío posible con
+ * él y llenar la forma sería trabajo perdido.
  */
 async function buscarEquipo() {
   const ticket = String(props.item.ticket || "").trim();
@@ -158,36 +158,29 @@ async function buscarEquipo() {
     const equipo = data?.equipo;
 
     if (!equipo) {
-      avisoTicket.value = "El ticket no tiene equipo en la mesa de ayuda. Escriba los datos.";
+      avisoTicket.value = "El ticket no tiene equipo en la mesa de ayuda. Escoge el equipo.";
       camposVisibles.value = true;
       return;
     }
 
-    const traidos = {
-      typeId: equipo.tipoEquipoId,
-      brand: equipo.marca,
-      model: equipo.modelo,
-      serial: equipo.serial,
-      assetCode: equipo.codigoActivo,
-    };
-    for (const [campo, valor] of Object.entries(traidos)) {
-      if (!valor) continue;
-      props.item[campo] = valor;
-      deGlpi[campo] = true;
+    if (equipo.serial) {
+      // El padre lo reconoce por el serial entre los equipos de la filial y lo deja elegido.
+      props.item.serial = equipo.serial;
+      props.item.equipoDeGlpi = true;
+      equipoLoDecideGlpi.value = true;
     }
-    // Se la lee lookup() en el padre para no dejarse suplantar por el código de activo.
-    props.item.equipoDeGlpi = true;
 
     avisoTicket.value = equipo.yaEstaEnOtroEnvio
       ? `${equipo.nombre || "El equipo"} ya viaja en otro envío activo y no se puede agregar aquí.`
-      : `Datos de la mesa de ayuda${equipo.nombre ? ` (${equipo.nombre})` : ""}: no se editan. ` +
-        "Complete los que vengan vacíos.";
+      : `Equipo según la mesa de ayuda${equipo.nombre ? `: ${equipo.nombre}` : ""}.`;
     camposVisibles.value = true;
   } catch (error) {
     // GLPI caído no bloquea: el servidor aplica la misma política al guardar, y frenar aquí
     // dejaría a todas las filiales sin poder crear envíos.
     if (glpiNoResponde(error)) {
-      avisoTicket.value = AVISO_GLPI_CAIDO;
+      avisoTicket.value =
+        "El sistema gestor de tickets no responde. Por favor, comuníquese con Tecnología. " +
+        "Mientras tanto, puede escoger el equipo.";
       camposVisibles.value = true;
       // Ya se sabe que GLPI no responde: "Agregar" no vuelve a preguntarle. Antes lo hacía y la
       // persona esperaba el tope de tiempo dos veces por el mismo ticket.
@@ -200,32 +193,12 @@ async function buscarEquipo() {
   }
 }
 
-/**
- * Comprueba que el código de activo tecleado no sea de otro equipo.
- *
- * No aplica cuando lo trajo la mesa de ayuda —entonces ya es de este equipo— ni cuando el equipo
- * salió del inventario, porque ese código es el suyo.
- */
-async function codigoActivoLibre() {
-  const codigo = String(props.item.assetCode || "").trim();
-  if (!codigo || deGlpi.assetCode || props.item.existingId) return true;
-
-  try {
-    const { data } = await equipoService.codigoActivoDisponible(codigo);
-    if (data === true) return true;
-    errors.assetCode = `El código de activo ${codigo} ya pertenece a otro equipo.`;
-    return false;
-  } catch (error) {
-    errors.assetCode = error.userMessage || "No se pudo comprobar el código de activo.";
-    return false;
-  }
-}
-
 async function validateAndAdd() {
-  errors.typeId = props.item.typeId ? "" : "El tipo de equipo es obligatorio.";
-  errors.brand = props.item.brand ? "" : "La marca es obligatoria.";
-  errors.model = props.item.model ? "" : "El modelo es obligatorio.";
-  errors.serial = props.item.serial ? "" : "El número de serie es obligatorio.";
+  errors.existingId = props.item.existingId
+    ? ""
+    : equipoDelTicketFuera.value
+      ? "El equipo de este ticket no está entre los equipos disponibles de la filial."
+      : "Escoge un equipo de la filial.";
   // Un ticket heredado no se valida ni se comprueba contra los ya usados: repetirlo es
   // exactamente lo que se busca, porque pertenece al caso y no a este viaje.
   errors.ticket = props.item.ticketHeredado
@@ -247,16 +220,7 @@ async function validateAndAdd() {
                 )
               ? "Este número de ticket ya fue agregado."
               : "";
-  // El ticket ya pasó por "Buscar equipo" —sin esa búsqueda no habría campos que llenar—, así que
-  // aquí no se vuelve a consultar la mesa de ayuda. Si el número cambia, el formulario se cierra y
-  // hay que buscar otra vez.
   if (Object.values(errors).some(Boolean)) return;
-
-  // Un código de activo que ya pertenece a otro equipo revienta el índice único al guardar, y
-  // antes de esta comprobación se colaba peor todavía: el formulario cambiaba el equipo por el
-  // dueño de ese código. Se mira contra la base entera, no contra el inventario del origen, porque
-  // el dueño puede estar en otra filial.
-  if (!(await codigoActivoLibre())) return;
 
   // El ticket se comprueba una sola vez. Si vino de "Buscar equipo" ya está validado; si no
   // -saliendo de Tecnología no hay ese paso- se comprueba aquí, para no dejar que un ticket
@@ -285,122 +249,94 @@ async function validateAndAdd() {
 
 <template>
   <div class="equipment-form compact-equipment-form">
-    <label class="equipment-ticket"
-      >Ticket *<input
-        :value="item.ticket"
-        class="form-control"
-        :readonly="item.ticketHeredado"
-        :class="{ 'input-heredado': item.ticketHeredado }"
-        inputmode="numeric"
-        pattern="[0-9]*"
-        placeholder="Solo números"
-        @input="alEscribirTicket"
-        @keyup.enter="puedeBuscar && buscarEquipo()"
-      /><small v-if="item.ticketHeredado" class="field-hint"
-        >Heredado del caso abierto{{ item.ticketFilial ? ` de ${item.ticketFilial}` : "" }}. No se
-        modifica.</small
-      ><small v-else-if="errors.ticket" class="field-error">{{ errors.ticket }}</small
-      ><small v-else-if="avisoTicket" class="field-hint">{{ avisoTicket }}</small></label
-    >
-    <button
-      v-if="!item.ticketHeredado && !origenEsTecnologia"
-      class="btn btn-secondary equipment-search-button"
-      type="button"
-      :disabled="!puedeBuscar"
-      @click="buscarEquipo"
-    >
-      <Search :size="15" /> {{ buscando ? "Buscando…" : "Buscar equipo" }}
-    </button>
-
-    <template v-if="camposVisibles">
-      <label class="equipment-existing"
-        >Equipo existente (opcional)<select
-          v-model="item.existingId"
+    <p v-if="avisoSinEquiposFilial" class="field-hint equipment-sin-inventario">
+      {{ avisoSinEquiposFilial }}
+    </p>
+    <template v-else>
+      <label class="equipment-ticket"
+        >Ticket *<input
+          :value="item.ticket"
           class="form-control"
-          :disabled="equipoLoDecideGlpi"
-          :class="{ 'input-heredado': equipoLoDecideGlpi }"
-        >
-          <option value="">Registrar equipo nuevo</option>
-          <option
-            v-for="equipo in registeredEquipment"
-            :key="equipo.equipoId"
-            :value="equipo.equipoId"
-          >
-            {{ describirEquipo(equipo) }}
-          </option></select
-        ><small v-if="avisoInventario" class="field-hint">{{ avisoInventario }}</small></label
-      >
-      <button
-        v-if="item.existingId"
-        class="btn btn-ghost equipment-new-button"
-        type="button"
-        @click="emit('new')"
-      >
-        + Nuevo equipo
-      </button>
-      <label
-        >Tipo *<select
-          v-model="item.typeId"
-          class="form-control"
-          :disabled="deGlpi.typeId"
-          :class="{ 'input-heredado': deGlpi.typeId }"
-        >
-          <option value="">Seleccionar</option>
-          <option v-for="type in types" :key="type.tipoEquipoId" :value="type.tipoEquipoId">
-            {{ type.nombre }}
-          </option></select
-        ><small v-if="errors.typeId" class="field-error">{{ errors.typeId }}</small></label
-      >
-      <label
-        >Marca *<input
-          v-model.trim="item.brand"
-          class="form-control"
-          :readonly="deGlpi.brand"
-          :class="{ 'input-heredado': deGlpi.brand }"
-          placeholder="Marca"
-        /><small v-if="errors.brand" class="field-error">{{ errors.brand }}</small></label
-      >
-      <label
-        >Modelo *<input
-          v-model.trim="item.model"
-          class="form-control"
-          :readonly="deGlpi.model"
-          :class="{ 'input-heredado': deGlpi.model }"
-          placeholder="Modelo"
-        /><small v-if="errors.model" class="field-error">{{ errors.model }}</small></label
-      >
-      <label
-        >Serial *<input
-          v-model.trim="item.serial"
-          class="form-control"
-          :readonly="deGlpi.serial"
-          :class="{ 'input-heredado': deGlpi.serial }"
-          placeholder="Serial"
-        /><small v-if="errors.serial" class="field-error">{{ errors.serial }}</small></label
-      >
-      <label
-        >Código activo<input
-          :value="item.assetCode"
-          class="form-control"
-          :readonly="deGlpi.assetCode"
-          :class="{ 'input-heredado': deGlpi.assetCode }"
+          :readonly="item.ticketHeredado"
+          :class="{ 'input-heredado': item.ticketHeredado }"
           inputmode="numeric"
-          maxlength="8"
-          placeholder="Opcional, 8 dígitos"
-          @input="alEscribirActivo"
-        /><small v-if="errors.assetCode" class="field-error">{{ errors.assetCode }}</small></label
+          pattern="[0-9]*"
+          placeholder="Solo números"
+          @input="alEscribirTicket"
+          @keyup.enter="
+            !origenEsTecnologia && !item.ticketHeredado && puedeBuscar && buscarEquipo()
+          "
+        /><small v-if="item.ticketHeredado" class="field-hint"
+          >Heredado del caso abierto{{ item.ticketFilial ? ` de ${item.ticketFilial}` : "" }}. No
+          se modifica.</small
+        ><small v-else-if="errors.ticket" class="field-error">{{ errors.ticket }}</small
+        ><small v-else-if="avisoTicket" class="field-hint">{{ avisoTicket }}</small
+        ><small v-else-if="pideTicket" class="field-hint"
+          >El equipo no tiene caso abierto: escribe el ticket.</small
+        ></label
       >
-      <label class="equipment-notes"
-        >Observación<input v-model.trim="item.notes" class="form-control" placeholder="Observación"
-      /></label>
       <button
-        class="btn btn-secondary equipment-add-button"
+        v-if="!item.ticketHeredado && !origenEsTecnologia"
+        class="btn btn-secondary equipment-search-button"
         type="button"
-        :disabled="registering"
-        @click="validateAndAdd"
+        :disabled="!puedeBuscar"
+        @click="buscarEquipo"
       >
-        <Plus :size="15" /> {{ registering ? "Registrando…" : "Agregar" }}
+        <Search :size="15" /> {{ buscando ? "Buscando…" : "Buscar equipo" }}
       </button>
+
+      <template v-if="camposVisibles">
+        <label class="equipment-existing"
+          >Equipo *<select
+            v-model="item.existingId"
+            class="form-control"
+            :disabled="equipoLoDecideGlpi"
+            :class="{ 'input-heredado': equipoLoDecideGlpi }"
+          >
+            <option value="" disabled>Escoge un equipo de la filial</option>
+            <option
+              v-for="equipo in registeredEquipment"
+              :key="equipo.equipoId"
+              :value="equipo.equipoId"
+            >
+              {{ describirEquipo(equipo) }}
+            </option></select
+          ><small v-if="errors.existingId" class="field-error">{{ errors.existingId }}</small
+          ><small v-else-if="equipoDelTicketFuera" class="field-error"
+            >El equipo de este ticket no está entre los equipos disponibles de la filial.</small
+          ><small v-else-if="avisoInventario" class="field-hint">{{
+            avisoInventario
+          }}</small></label
+        >
+        <!-- Los datos son los del equipo elegido: se muestran, no se escriben. -->
+        <label
+          >Tipo<select v-model="item.typeId" class="form-control input-heredado" disabled>
+            <option value=""></option>
+            <option v-for="type in types" :key="type.tipoEquipoId" :value="type.tipoEquipoId">
+              {{ type.nombre }}
+            </option>
+          </select></label
+        >
+        <label>Marca<input :value="item.brand" class="form-control input-heredado" readonly /></label>
+        <label
+          >Modelo<input :value="item.model" class="form-control input-heredado" readonly
+        /></label>
+        <label
+          >Serial<input :value="item.serial" class="form-control input-heredado" readonly
+        /></label>
+        <label
+          >Código activo<input :value="item.assetCode" class="form-control input-heredado" readonly
+        /></label>
+        <label class="equipment-notes"
+          >Observación<input
+            v-model.trim="item.notes"
+            class="form-control"
+            placeholder="Observación"
+        /></label>
+        <button class="btn btn-secondary equipment-add-button" type="button" @click="validateAndAdd">
+          <Plus :size="15" /> Agregar
+        </button>
+      </template>
     </template>
   </div>
   <ShipmentEquipmentTable
@@ -417,5 +353,9 @@ async function validateAndAdd() {
 }
 .equipment-search-button {
   align-self: end;
+}
+.equipment-sin-inventario {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 </style>

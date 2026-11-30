@@ -202,7 +202,7 @@ public sealed class GuardarEquiposEnvioTests
         db.AddRange(azua, tec, enFilial);
         await db.SaveChangesAsync();
 
-        Equipo Equipo(string serie) => new() { TipoEquipoId = 1, UbicacionActualId = azua.UbicacionId, Marca = "Dell", Modelo = "X", NumeroSerie = serie };
+        Equipo Equipo(string serie) => new() { TipoEquipoId = 1, UbicacionActualId = azua.UbicacionId, UbicacionAsignadaId = azua.UbicacionId, Marca = "Dell", Modelo = "X", NumeroSerie = serie };
         var a = Equipo("SN-A"); var b = Equipo("SN-B"); var c = Equipo("SN-C"); var d = Equipo("SN-D"); var otro = Equipo("SN-OTRO");
         db.Equipos.AddRange(a, b, c, d, otro);
         Envio Envio(string numero) => new()

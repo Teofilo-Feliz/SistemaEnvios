@@ -150,7 +150,11 @@ public sealed class ListadoEquiposEnFilialTests
         await db.SaveChangesAsync();
 
         Equipo Nuevo(string serie, Ubicacion donde) => new()
-        { TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = donde.UbicacionId, Marca = "Dell", Modelo = "L1", NumeroSerie = serie };
+        {
+            TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = donde.UbicacionId, Marca = "Dell", Modelo = "L1", NumeroSerie = serie,
+            // Todos son de Santo Domingo Este: los que están en Tecnología, porque la filial los mandó o porque van hacia ella.
+            UbicacionAsignadaId = sde.UbicacionId
+        };
 
         var libre = Nuevo("SN-LIBRE", sde);
         var enEnvio = Nuevo("SN-EN-ENVIO", sde);

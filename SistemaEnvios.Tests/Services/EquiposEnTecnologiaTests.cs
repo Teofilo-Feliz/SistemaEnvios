@@ -15,9 +15,10 @@ namespace SistemaEnvios.Tests.Services;
 /// <summary>
 /// El desplegable de equipos cuando Tecnología arma un envío hacia una filial.
 ///
-/// La regla: solo aparece lo que una filial está esperando, es decir, equipos con caso abierto.
-/// Lo que está en Tecnología sin caso —un descarte, un equipo todavía sin asignar— no es de
-/// nadie y se asigna por otra vía, así que no se mezcla aquí.
+/// La regla: aparece lo que está físicamente en Tecnología, libre y asignado a una filial
+/// (<c>Equipo.UbicacionAsignadaId</c>), con el ticket de su caso abierto si lo tiene. Lo que no
+/// tiene filial —quitado de ella o todavía sin asignar— se asigna por «Asignar a filial», y lo
+/// descartado no sale nunca.
 /// </summary>
 public sealed class EquiposEnTecnologiaTests
 {
@@ -36,17 +37,83 @@ public sealed class EquiposEnTecnologiaTests
     }
 
     /// <summary>
-    /// Un equipo en Tecnología sin caso abierto no es de ninguna filial. No sale ni con filtro
-    /// ni sin él: se asigna por otra vía.
+    /// Asignado a una filial y sin caso abierto (p. ej. tras la carga inicial): se ofrece, sin
+    /// ticket, y el formulario pide uno nuevo.
     /// </summary>
     [Fact]
-    public async Task UnEquipoSinCasoNoAparece()
+    public async Task ListarEnTecnologia_AsignadoSinCaso_ApareceSinTicket()
     {
         await using var db = await SembrarAsync();
+        await AgregarEnTecnologiaAsync(db, "TEC-SIN-CASO", asignadaA: "Santiago");
 
         var resultado = await Servicio(db).ListarEquiposEnTecnologiaAsync(new ConsultarEquiposEnTecnologiaRequest());
 
-        Assert.DoesNotContain("TEC-LIBRE", Seriales(resultado.Value!.Items));
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        var equipo = Assert.Single(resultado.Value!.Items, x => x.NumeroSerie == "TEC-SIN-CASO");
+        Assert.Null(equipo.NumeroTicket);
+        Assert.Equal(Ubicacion(db, "Santiago"), equipo.FilialId);
+    }
+
+    /// <summary>
+    /// Sin filial asignada no es de nadie, aunque le quede un caso abierto: no sale ni con filtro
+    /// ni sin él; se asigna por «Asignar a filial».
+    /// </summary>
+    [Fact]
+    public async Task ListarEnTecnologia_SinFilial_NoAparece()
+    {
+        await using var db = await SembrarAsync();
+        var huerfano = await AgregarEnTecnologiaAsync(db, "TEC-SIN-FILIAL", asignadaA: null);
+        await AbrirCasoAsync(db, huerfano, Ubic(db, "Santiago"), Ubic(db, "Tecnología"),
+            db.EstadosEnvio.First(), "321", cerrado: false);
+
+        var todos = await Servicio(db).ListarEquiposEnTecnologiaAsync(new ConsultarEquiposEnTecnologiaRequest());
+        var deSantiago = await Servicio(db).ListarEquiposEnTecnologiaAsync(
+            new ConsultarEquiposEnTecnologiaRequest { FilialId = Ubicacion(db, "Santiago") });
+
+        Assert.True(todos.IsSuccess, todos.Error);
+        Assert.DoesNotContain("TEC-SIN-FILIAL", Seriales(todos.Value!.Items));
+        Assert.DoesNotContain("TEC-LIBRE", Seriales(todos.Value!.Items));
+        Assert.DoesNotContain("TEC-SIN-FILIAL", Seriales(deSantiago.Value!.Items));
+    }
+
+    /// <summary>Un equipo descartado no reaparece en el inventario de Tecnología.</summary>
+    [Fact]
+    public async Task ListarEnTecnologia_ExcluyeDadosDeBaja()
+    {
+        await using var db = await SembrarAsync();
+        var baja = await AgregarEnTecnologiaAsync(db, "TEC-BAJA", asignadaA: "Santiago",
+            estado: EstadoInventarioEquipoEnum.DadoDeBaja);
+        await AbrirCasoAsync(db, baja, Ubic(db, "Santiago"), Ubic(db, "Tecnología"),
+            db.EstadosEnvio.First(), "654", cerrado: false);
+
+        var resultado = await Servicio(db).ListarEquiposEnTecnologiaAsync(new ConsultarEquiposEnTecnologiaRequest());
+
+        Assert.True(resultado.IsSuccess, resultado.Error);
+        Assert.DoesNotContain("TEC-BAJA", Seriales(resultado.Value!.Items));
+    }
+
+    /// <summary>
+    /// La filial dueña es la asignada, no la del caso: un equipo cuyo caso abrió Azua pero que
+    /// hoy está asignado a Santiago sale con Santiago y no con Azua.
+    /// </summary>
+    [Fact]
+    public async Task ListarEnTecnologia_FiltraPorFilialAsignada()
+    {
+        await using var db = await SembrarAsync();
+        var equipo = await AgregarEnTecnologiaAsync(db, "TEC-ASIGNADO-SANTIAGO", asignadaA: "Santiago");
+        await AbrirCasoAsync(db, equipo, Ubic(db, "Azua"), Ubic(db, "Tecnología"),
+            db.EstadosEnvio.First(), "987", cerrado: false);
+
+        var deSantiago = await Servicio(db).ListarEquiposEnTecnologiaAsync(
+            new ConsultarEquiposEnTecnologiaRequest { FilialId = Ubicacion(db, "Santiago") });
+        var deAzua = await Servicio(db).ListarEquiposEnTecnologiaAsync(
+            new ConsultarEquiposEnTecnologiaRequest { FilialId = Ubicacion(db, "Azua") });
+
+        Assert.True(deSantiago.IsSuccess, deSantiago.Error);
+        var fila = Assert.Single(deSantiago.Value!.Items, x => x.NumeroSerie == "TEC-ASIGNADO-SANTIAGO");
+        Assert.Equal(Ubicacion(db, "Santiago"), fila.FilialId);
+        Assert.Equal("987", fila.NumeroTicket);
+        Assert.DoesNotContain("TEC-ASIGNADO-SANTIAGO", Seriales(deAzua.Value!.Items));
     }
 
     /// <summary>Un equipo que está en su filial no lo puede mandar Tecnología.</summary>
@@ -100,9 +167,8 @@ public sealed class EquiposEnTecnologiaTests
     }
 
     /// <summary>
-    /// Descartar cierra el caso: la filial deja de ser dueña del equipo y el equipo deja de
-    /// estar esperando volver a ninguna parte. Desaparece de este desplegable, que es lo que
-    /// obliga a reasignarlo por la vía del descarte en vez de mandarlo de vuelta por descuido.
+    /// Quitarlo de la filial cierra el caso y deja el equipo sin filial: desaparece de este
+    /// desplegable, y para mandarlo a otra hay que asignarlo por «Asignar a filial».
     /// </summary>
     [Fact]
     public async Task UnCasoCerradoSacaAlEquipoDeLaLista()
@@ -218,6 +284,28 @@ public sealed class EquiposEnTecnologiaTests
         await db.SaveChangesAsync();
     }
 
+    private static Ubicacion Ubic(SistemaEnviosDbContext db, string nombre) =>
+        db.Ubicaciones.First(x => x.Nombre == nombre);
+
+    private static async Task<Equipo> AgregarEnTecnologiaAsync(
+        SistemaEnviosDbContext db, string serie, string? asignadaA,
+        EstadoInventarioEquipoEnum estado = EstadoInventarioEquipoEnum.Activo)
+    {
+        var equipo = new Equipo
+        {
+            TipoEquipoId = db.TiposEquipo.First().TipoEquipoId,
+            UbicacionActualId = Ubicacion(db, "Tecnología"),
+            UbicacionAsignadaId = asignadaA is null ? null : Ubicacion(db, asignadaA),
+            EstadoInventario = estado,
+            Marca = "Dell",
+            Modelo = "LX",
+            NumeroSerie = serie
+        };
+        db.Equipos.Add(equipo);
+        await db.SaveChangesAsync();
+        return equipo;
+    }
+
     private static string[] Seriales(IEnumerable<EquipoEnTecnologiaResponse> items) =>
         [.. items.Select(x => x.NumeroSerie ?? string.Empty).Order()];
 
@@ -246,14 +334,16 @@ public sealed class EquiposEnTecnologiaTests
             new PerfilPosicion { Posicion = "Asistente Administrativo", Perfil = (byte)PerfilAlcance.Filial });
         await db.SaveChangesAsync();
 
-        var deSantiago = EnTecnologia("TEC-SANTIAGO", "L1");
-        var deAzua = EnTecnologia("TEC-AZUA", "L2");
-        var libre = EnTecnologia("TEC-LIBRE", "L3");
-        var descartado = EnTecnologia("TEC-DESCARTADO", "L4");
+        var deSantiago = EnTecnologia("TEC-SANTIAGO", "L1", santiago);
+        var deAzua = EnTecnologia("TEC-AZUA", "L2", azua);
+        var libre = EnTecnologia("TEC-LIBRE", "L3", null);
+        // Quitado de su filial: sin filial y con el caso cerrado.
+        var descartado = EnTecnologia("TEC-DESCARTADO", "L4", null);
         var enSuFilial = new Equipo
         {
             TipoEquipoId = tipo.TipoEquipoId,
             UbicacionActualId = santiago.UbicacionId,
+            UbicacionAsignadaId = santiago.UbicacionId,
             Marca = "Dell",
             Modelo = "L5",
             NumeroSerie = "SN-EN-SU-FILIAL"
@@ -266,10 +356,11 @@ public sealed class EquiposEnTecnologiaTests
         await AbrirCasoAsync(db, descartado, santiago, tecnologia, estado, "700", cerrado: true);
         return db;
 
-        Equipo EnTecnologia(string serie, string modelo) => new()
+        Equipo EnTecnologia(string serie, string modelo, Ubicacion? asignada) => new()
         {
             TipoEquipoId = tipo.TipoEquipoId,
             UbicacionActualId = tecnologia.UbicacionId,
+            UbicacionAsignadaId = asignada?.UbicacionId,
             Marca = "Dell",
             Modelo = modelo,
             NumeroSerie = serie

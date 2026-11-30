@@ -120,6 +120,13 @@ const routes = [
         meta: { permission: "equipos.gestionar" },
       },
       {
+        // Quitar un equipo de su filial o descartarlo: inventario de Tecnología.
+        path: "equipos/descartes",
+        name: "equipos-descartes",
+        component: () => import("@/views/equipos/EquiposDescartes.vue"),
+        meta: { permission: "equipos.gestionar" },
+      },
+      {
         path: "equipos/:id",
         name: "equipo-detail",
         component: () => import("@/views/equipos/EquipoDetail.vue"),
@@ -174,14 +181,9 @@ const routes = [
         component: () => import("@/views/transportacion/TransportesCatalogos.vue"),
         meta: { permission: "transportes.administrar" },
       },
-      {
-        // Descartar es lo que cierra un caso que no va a terminar con el equipo de vuelta en
-        // su filial; exige gestionar equipos, no solo consultarlos.
-        path: "tecnologia/descartes",
-        name: "tecnologia-descartes",
-        component: () => import("@/views/tecnologia/TecnologiaDescartes.vue"),
-        meta: { permission: "equipos.gestionar" },
-      },
+      // El descarte de casos desapareció: se quita de la filial o se descarta desde Equipos.
+      // La ruta vieja redirige para no romper enlaces guardados.
+      { path: "tecnologia/descartes", redirect: "/equipos/descartes" },
       {
         // Una sola bandeja para todos los perfiles: el servidor decide qué avisos le tocan a
         // cada uno. La ruta vieja de Tecnología redirige aquí para no romper enlaces guardados.

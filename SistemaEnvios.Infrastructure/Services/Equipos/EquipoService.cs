@@ -112,8 +112,26 @@ public sealed class EquipoService(
         if (request.UbicacionActualId.HasValue)
             query = query.Where(x => x.UbicacionActualId == request.UbicacionActualId).SoloLosPresentes(db);
         if (request.SoloDisponibles)
+        {
             query = query.Where(x => !db.ReservasEquipoEnvio.Any(r =>
                 r.EquipoId == x.EquipoId && r.EnvioId != request.ExceptoEnvioId));
+            // Una filial solo envía los asignados a ella: el de otra filial que esté en su local no
+            // se le ofrece (ReglaAsignacion lo rechazaría al guardar).
+            if (perfil == PerfilAlcance.Filial)
+            {
+                var filialId = userContext.AffiliateId;
+                query = query.Where(x => x.UbicacionAsignada != null && x.UbicacionAsignada.FilialExternaId == filialId);
+            }
+        }
+        // La lista oculta los descartados salvo que se pidan; para armar un envío, nunca.
+        if (!request.IncluirDadosDeBaja || request.SoloDisponibles)
+            query = query.Where(x => x.EstadoInventario != EstadoInventarioEquipoEnum.DadoDeBaja);
+        if (request.UbicacionAsignadaId.HasValue)
+            query = query.Where(x => x.UbicacionAsignadaId == request.UbicacionAsignadaId);
+        if (request.SinFilial)
+            query = query.Where(x => x.UbicacionAsignadaId == null);
+        if (request.SoloEnTecnologia)
+            query = query.Where(PresenciaEnTecnologia.Expresion(db));
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
@@ -142,7 +160,11 @@ public sealed class EquipoService(
     private static readonly System.Linq.Expressions.Expression<Func<Equipo, EquipoResponse>> ProyeccionBasica =
         x => new EquipoResponse(x.EquipoId, x.CodigoActivo, x.NumeroSerie, x.TipoEquipoId,
             x.UbicacionActualId, x.Marca, x.Modelo, x.Observaciones,
-            false, false, null, null, null, false, false);
+            false, false, null, null, null, false, false,
+            x.UbicacionAsignadaId,
+            x.UbicacionAsignada == null ? null : x.UbicacionAsignada.Nombre,
+            x.EstadoInventario,
+            x.ValidadoEnGlpi);
 
     private System.Linq.Expressions.Expression<Func<Equipo, EquipoResponse>> Proyeccion()
     {
@@ -166,7 +188,11 @@ public sealed class EquipoService(
                 .FirstOrDefault(),
             viajes.Where(r => r.EquipoId == x.EquipoId).Select(r => r.Envio.NumeroEnvio).FirstOrDefault(),
             enTransportacion.Any(e => e.EquipoId == x.EquipoId),
-            pendienteDeRecibir.Any(e => e.EquipoId == x.EquipoId));
+            pendienteDeRecibir.Any(e => e.EquipoId == x.EquipoId),
+            x.UbicacionAsignadaId,
+            x.UbicacionAsignada == null ? null : x.UbicacionAsignada.Nombre,
+            x.EstadoInventario,
+            x.ValidadoEnGlpi);
     }
 
     public async Task<Result<int>> CrearAsync(CrearEquipoRequest request, CancellationToken cancellationToken = default)
@@ -178,9 +204,17 @@ public sealed class EquipoService(
         if (userContext.UserId is not Guid usuarioId)
             return Result<int>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
 
+        if (!(await alcance.ResolverPerfilAsync(cancellationToken)).EsTecnologia())
+            return Result<int>.Failure(SoloTecnologia, ErrorType.Forbidden);
+
         var referenciasValidas = await ReferenciasValidasAsync(request.TipoEquipoId, request.UbicacionActualId, cancellationToken);
         if (referenciasValidas.IsFailure)
             return Result<int>.Failure(referenciasValidas.Error!, referenciasValidas.ErrorType);
+
+        // Todo equipo entra al inventario por Tecnología; a una filial llega después, asignado y en un envío.
+        if (!await db.Ubicaciones.AnyAsync(x => x.UbicacionId == request.UbicacionActualId
+                && x.Tipo == TipoUbicacionEnum.Tecnologia, cancellationToken))
+            return Result<int>.Failure("Los equipos nuevos se registran en Tecnología.", ErrorType.Validation);
 
         var destinoPermitido = await alcance.VerificarUbicacionAsync(request.UbicacionActualId, cancellationToken);
         if (destinoPermitido.IsFailure)
@@ -205,7 +239,11 @@ public sealed class EquipoService(
             UsuarioCreacionId = usuarioId
         };
 
+        // Nace sin filial asignada y sin validar en GLPI (los valores por omisión de la entidad), y
+        // con su historial y su pendiente para GLPI en el mismo guardado.
         db.Equipos.Add(equipo);
+        MovimientoInventario.Registrar(db, equipo, AccionInventarioEnum.Alta, null, null, null, null, null,
+            usuarioId, equipo.FechaCreacion);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result<int>.Success(equipo.EquipoId);
     }
@@ -233,6 +271,9 @@ public sealed class EquipoService(
         if (userContext.UserId is not Guid usuarioId)
             return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
 
+        if (!(await alcance.ResolverPerfilAsync(cancellationToken)).EsTecnologia())
+            return Result.Failure(SoloTecnologia, ErrorType.Forbidden);
+
         var equipo = await db.Equipos.FindAsync([request.EquipoId], cancellationToken);
         if (equipo is null)
             return Result.Failure("El equipo no existe.", ErrorType.NotFound);
@@ -241,9 +282,11 @@ public sealed class EquipoService(
         if (origenPermitido.IsFailure)
             return Result.Failure("El equipo no pertenece a su filial.", origenPermitido.ErrorType);
 
-        var destinoPermitido = await alcance.VerificarUbicacionAsync(request.UbicacionActualId, cancellationToken);
-        if (destinoPermitido.IsFailure)
-            return destinoPermitido;
+        // Un equipo está donde está físicamente: su ubicación la mueven los envíos (al recibirlo en
+        // el destino), nunca la ficha. Cubre también al reservado en un envío activo. Por eso ya no
+        // hace falta comprobar el alcance de una ubicación nueva: no la hay.
+        if (equipo.UbicacionActualId != request.UbicacionActualId)
+            return Result.Failure("La ubicación de un equipo solo cambia con un envío.", ErrorType.Conflict);
 
         var referenciasValidas = await ReferenciasValidasAsync(request.TipoEquipoId, request.UbicacionActualId, cancellationToken);
         if (referenciasValidas.IsFailure)
@@ -255,16 +298,9 @@ public sealed class EquipoService(
         if (unicidad.IsFailure)
             return unicidad;
 
-        if (equipo.UbicacionActualId != request.UbicacionActualId &&
-            await db.ReservasEquipoEnvio.AnyAsync(x => x.EquipoId == request.EquipoId, cancellationToken))
-            return Result.Failure(
-                "No se puede cambiar la ubicación de un equipo reservado en un envío activo.",
-                ErrorType.Conflict);
-
         equipo.CodigoActivo = codigoActivo;
         equipo.NumeroSerie = numeroSerie;
         equipo.TipoEquipoId = request.TipoEquipoId;
-        equipo.UbicacionActualId = request.UbicacionActualId;
         equipo.Marca = request.Marca.Trim();
         equipo.Modelo = request.Modelo.Trim();
         equipo.Observaciones = NormalizarOpcional(request.Observaciones);
@@ -283,6 +319,8 @@ public sealed class EquipoService(
         }
         return Result.Success();
     }
+
+    private const string SoloTecnologia = "Solo Tecnología registra y modifica equipos.";
 
     private async Task<Result> ReferenciasValidasAsync(int tipoEquipoId, int ubicacionId, CancellationToken cancellationToken)
     {

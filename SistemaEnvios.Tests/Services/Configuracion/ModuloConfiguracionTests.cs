@@ -474,7 +474,7 @@ public sealed class ModuloConfiguracionTests
         var tipo = new TipoEquipo { Nombre = "Laptop", Activo = true };
         db.AddRange(estado, filial, tipo);
         await db.SaveChangesAsync();
-        var equipo = new Equipo { Marca = "Dell", Modelo = "Latitude", NumeroSerie = "SN-1", TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = filial.UbicacionId };
+        var equipo = new Equipo { Marca = "Dell", Modelo = "Latitude", NumeroSerie = "SN-1", TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = filial.UbicacionId, UbicacionAsignadaId = filial.UbicacionId };
         var envio = new Envio
         {
             NumeroEnvio = "ENV-1", UbicacionOrigenId = filial.UbicacionId, UbicacionDestinoId = filial.UbicacionId + 1,

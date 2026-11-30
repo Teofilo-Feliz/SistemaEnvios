@@ -50,7 +50,7 @@ defineProps({
         </option></select
       ><small v-if="destinoFijado" class="field-hint"
         >El equipo tiene un caso abierto con {{ destinoFijado }} y debe volver ahí. Para mandarlo a
-        otra filial hay que descartarlo primero.</small
+        otra filial hay que usar «Asignar a filial» en Equipos.</small
       ><small v-else-if="errors.destination" class="field-error">{{
         errors.destination
       }}</small></label

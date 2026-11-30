@@ -8,18 +8,13 @@ using SistemaEnvios.Application.Security;
 namespace SistemaEnvios.Api.Controllers.Casos;
 
 /// <summary>
-/// Casos abiertos y descarte. Descartar es lo que cierra un caso que no va a terminar con el
-/// equipo de vuelta en su filial, y la única vía para poder reasignarlo a otra.
+/// Casos abiertos de los equipos. Quitar un equipo de su filial o descartarlo (lo que cierra un
+/// caso que no termina con el equipo de vuelta) vive en el módulo de Equipos.
 /// </summary>
 [ApiController]
 [Route("api/casos")]
 public sealed class CasosController(ICasoEquipoService service) : ControllerBase
 {
-    [HttpGet]
-    [Authorize(Policy = PermissionNames.EnviosConsultar)]
-    public async Task<IActionResult> Listar([FromQuery] ConsultarCasosRequest request, CancellationToken cancellationToken) =>
-        (await service.ListarAbiertosEnTecnologiaAsync(request, cancellationToken)).ToActionResult(this);
-
     /// <summary>El caso abierto de un equipo: de aquí sale el ticket que hereda el envío.</summary>
     [HttpGet("equipo/{equipoId:int}")]
     [Authorize(Policy = PermissionNames.EnviosConsultar)]
@@ -46,9 +41,4 @@ public sealed class CasosController(ICasoEquipoService service) : ControllerBase
     public async Task<IActionResult> FueraDeMiFilial(
         [FromQuery] ConsultarEquiposFueraRequest request, CancellationToken cancellationToken) =>
         (await service.ListarFueraDeMiFilialAsync(request, cancellationToken)).ToActionResult(this);
-
-    [HttpPost("descartar")]
-    [Authorize(Policy = PermissionNames.EquiposGestionar)]
-    public async Task<IActionResult> Descartar([FromBody] DescartarEquipoRequest request, CancellationToken cancellationToken) =>
-        (await service.DescartarAsync(request.EquipoId, request.Motivo, cancellationToken)).ToActionResult(this);
 }

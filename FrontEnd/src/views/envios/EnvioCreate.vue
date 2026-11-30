@@ -34,14 +34,14 @@ const router = useRouter(),
   // chocaba con "El equipo ya pertenece a otro envío activo". Aquí se recuerda el creado para
   // que el reintento solo registre el transporte.
   envioCreadoId = ref(null),
-  registering = ref(false),
   confirmOpen = ref(false),
   locations = ref([]),
   types = ref([]),
   transportTypes = ref([]),
   drivers = ref([]),
   registeredEquipment = ref([]),
-  allEquipment = ref([]),
+  // Ya llegó la lista del origen elegido: hasta entonces vacía no quiere decir "sin equipos".
+  inventarioCargado = ref(false),
   errors = reactive({
     origin: "",
     destination: "",
@@ -92,37 +92,13 @@ const item = reactive({
   notes: "",
 });
 
-// Cubre tanto elegir del combo como escribir un serial que coincide con un equipo existente.
+// El equipo siempre sale del combo: nadie registra equipos desde el envío.
 watch(
   () => item.existingId,
-  (equipoId, anterior) => {
-    if (anterior && !equipoId) soltarEquipoAnterior();
-    heredarTicket(equipoId ? Number(equipoId) : null);
-  },
+  (equipoId) => heredarTicket(equipoId ? Number(equipoId) : null),
 );
-
-/**
- * Pasar a "Registrar equipo nuevo" deja el formulario limpio.
- *
- * Antes solo se vaciaba la selección: tipo, marca, modelo y serial del equipo anterior seguían
- * ahí, y con ese serial lookup()/ensure() volvían a reconocerlo, así que elegir "nuevo" no servía
- * para nada. El ticket heredado era del caso de ese equipo y también se va; el que escribió la
- * persona se queda, porque es el del equipo que viene a registrar.
- *
- * Elegir otro equipo del combo no pasa por aquí: fill() pisa los datos y heredarTicket() el
- * ticket. Corre antes que heredarTicket(), que es quien apaga ticketHeredado.
- */
-function soltarEquipoAnterior() {
-  if (item.equipoDeGlpi) return;
-  if (item.ticketHeredado) item.ticket = "";
-  for (const campo of ["typeId", "brand", "model", "serial", "assetCode"]) item[campo] = "";
-  Object.keys(itemErrors).forEach((k) => (itemErrors[k] = ""));
-}
 const itemErrors = reactive({
-  typeId: "",
-  brand: "",
-  model: "",
-  serial: "",
+  existingId: "",
   ticket: "",
 });
 const editing = computed(() => Boolean(route.params.id));
@@ -181,23 +157,27 @@ function fijarDestino(valor) {
 /**
  * Recarga el inventario disponible.
  *
- * Saliendo de Tecnología la lista depende también del destino: cada equipo con caso abierto
- * tiene una filial dueña y solo puede volver ahí, así que mostrar el inventario entero de la
- * sede obligaba a reconocer el equipo por el serial y dejaba elegir uno que el envío iba a
- * rechazar después. El endpoint devuelve solo los de la filial elegida; lo que esté en
- * Tecnología sin caso no es de nadie y se asigna por otra vía.
+ * Saliendo de Tecnología la lista depende también del destino: cada equipo está asignado a una
+ * filial y solo puede ir ahí, así que mostrar el inventario entero de la sede dejaba elegir uno
+ * que el envío iba a rechazar después. El endpoint devuelve solo los asignados a la filial
+ * elegida; los que no tienen caso abierto llegan sin ticket y hay que escribirlo.
  *
  * Se recorren todas las páginas porque esto llena un <select>: con una sola página de cien, el
  * equipo ciento uno no aparecía y nadie se enteraba.
  */
 async function cargarEquiposDelOrigen() {
   const ubicacionId = form.originId;
+  inventarioCargado.value = false;
   if (!ubicacionId) {
     registeredEquipment.value = [];
     return;
   }
   // Lo que ya va en otro envío activo no se ofrece; al editar, los de este mismo envío sí.
   const exceptoEnvioId = editing.value ? Number(route.params.id) : undefined;
+  // Desde una filial solo viajan los equipos que Tecnología le asignó. Al perfil de filial el
+  // servidor ya se los limita; a quien arma el envío por ella (Global, Tecnología) hay que pedirle
+  // ese mismo filtro, o la lista ofrecería equipos que el guardado va a rechazar.
+  const soloAsignadosAlOrigen = auth.esFilial ? {} : { ubicacionAsignadaId: Number(ubicacionId) };
   try {
     registeredEquipment.value = isTechnology(origin.value)
       ? (
@@ -215,8 +195,10 @@ async function cargarEquiposDelOrigen() {
             ubicacionActualId: Number(ubicacionId),
             soloDisponibles: true,
             exceptoEnvioId,
+            ...soloAsignadosAlOrigen,
           }),
         );
+    inventarioCargado.value = true;
   } catch (error) {
     ui.notify(error.userMessage || "No fue posible cargar los equipos del origen.", "error");
   }
@@ -302,6 +284,10 @@ const destinoFijado = computed(() => {
  * está decidido y el usuario no lo escribe. Solo un equipo sin caso estrena ticket.
  */
 async function heredarTicket(equipoId) {
+  // Desde Tecnología el ticket lo trae el equipo: si el anterior heredaba el suyo, ese número era
+  // de su caso y no puede quedarse escrito en uno sin caso. Desde la filial no se toca, porque el
+  // ticket lo escribe la persona y cambiarlo reinicia la búsqueda.
+  if (item.ticketHeredado && isTechnology(origin.value)) item.ticket = "";
   item.ticketHeredado = false;
   item.ticketFilial = "";
   item.casoFilialId = null;
@@ -329,81 +315,21 @@ function fill(e) {
   item.assetCode = e.codigoActivo || "";
 }
 /**
- * Reconoce un equipo que ya está en el inventario mientras se escribe.
- *
- * No corre cuando el equipo lo decidió el ticket: el serial que dio la mesa de ayuda dice qué
- * máquina es, y teclear un código de activo no puede cambiarla. Sin esta guarda, escribir un
- * código que pertenece a otro equipo reemplazaba marca, modelo y serial por los de esa otra —y
- * como fill() escribe por código, el readonly de los campos bloqueados no lo impedía.
- *
- * El serial manda sobre el código de activo. El primero identifica la máquina; el segundo es una
- * etiqueta administrativa que alguien teclea, y usarla como identidad es lo que permitía el cruce.
+ * El ticket buscado en la mesa de ayuda dijo qué máquina es: si está entre los equipos que el
+ * origen puede enviar, queda elegida. Se reconoce solo por el serial, que identifica la máquina;
+ * el código de activo es una etiqueta y usarlo como identidad permitía cruzar equipos. Si no está,
+ * no se elige nada y el formulario lo dice: desde el envío no se registran equipos.
  */
-function lookup() {
-  if (item.equipoDeGlpi) return;
-
+function reconocerEquipoDeGlpi() {
+  if (!item.equipoDeGlpi || item.existingId) return;
   const serial = item.serial?.trim().toLowerCase();
   const porSerial = serial
-    ? registeredEquipment.value.find((e) => e.numeroSerie?.toLowerCase() === serial)
+    ? availableEquipment.value.find((e) => e.numeroSerie?.toLowerCase() === serial)
     : null;
-  if (porSerial) return fill(porSerial);
-
-  const codigo = item.assetCode?.trim().toLowerCase();
-  const porCodigo = codigo
-    ? registeredEquipment.value.find((e) => e.codigoActivo?.toLowerCase() === codigo)
-    : null;
-  if (porCodigo) fill(porCodigo);
+  if (porSerial) fill(porSerial);
 }
-function ensure() {
-  if (item.existingId) return Promise.resolve(Number(item.existingId));
-  // Mismo orden que en lookup(): el serial identifica, el código de activo solo etiqueta. Con un
-  // find de dos condiciones ganaba el primero del arreglo, así que una coincidencia por código
-  // podía llevarse el envío a otro equipo sin que nadie lo notara.
-  const serial = item.serial?.trim().toLowerCase();
-  const porSerial = serial
-    ? registeredEquipment.value.find((e) => e.numeroSerie?.toLowerCase() === serial)
-    : null;
-  const codigo = item.assetCode?.trim().toLowerCase();
-  const d =
-    porSerial ||
-    (item.equipoDeGlpi || !codigo
-      ? null
-      : registeredEquipment.value.find((e) => e.codigoActivo?.toLowerCase() === codigo));
-  if (d) {
-    fill(d);
-    return Promise.resolve(d.equipoId);
-  }
-  registering.value = true;
-  return equipoService
-    .create({
-      tipoEquipoId: Number(item.typeId),
-      ubicacionActualId: Number(form.originId),
-      codigoActivo: item.assetCode || null,
-      numeroSerie: item.serial,
-      marca: item.brand,
-      modelo: item.model,
-      observaciones: item.notes || null,
-    })
-    .then((r) => {
-      registeredEquipment.value.push({
-        equipoId: r.data,
-        // Sin la ubicación el equipo recién creado no pasaría el filtro por origen.
-        ubicacionActualId: Number(form.originId),
-        tipoEquipoId: Number(item.typeId),
-        codigoActivo: item.assetCode,
-        numeroSerie: item.serial,
-        marca: item.brand,
-        modelo: item.model,
-      });
-      return r.data;
-    })
-    .finally(() => (registering.value = false));
-}
-async function addEquipment() {
-  itemErrors.typeId = item.typeId ? "" : "Tipo de equipo";
-  itemErrors.brand = item.brand ? "" : "Marca";
-  itemErrors.model = item.model ? "" : "Modelo";
-  itemErrors.serial = item.serial ? "" : "Serial";
+function addEquipment() {
+  itemErrors.existingId = item.existingId ? "" : "Equipo";
   itemErrors.ticket = !item.ticket
     ? "Ticket"
     : !/^\d+$/.test(item.ticket)
@@ -438,43 +364,56 @@ async function addEquipment() {
     return;
   }
   if (Object.values(itemErrors).some(Boolean)) return;
-  try {
-    const id = await ensure();
-    form.equipment.push({
-      id: Date.now(),
-      envioEquipoId: item.envioEquipoId || null,
-      existingId: id,
-      typeId: item.typeId,
-      brand: item.brand,
-      model: item.model,
-      serial: item.serial,
-      assetCode: item.assetCode,
-      ticket: item.ticket,
-      ticketHeredado: item.ticketHeredado,
-      ticketFilial: item.ticketFilial,
-      casoFilialId: item.casoFilialId,
-      notes: item.notes,
-      typeName:
-        types.value.find((x) => x.tipoEquipoId === Number(item.typeId))?.nombre ||
-        `Tipo #${item.typeId}`,
-    });
-    // El destino de un equipo con caso lo decide el caso, venga por donde venga: agregarlo
-    // por primera vez o volver a agregarlo tras editarlo. Así la regla no depende del camino.
-    if (item.casoFilialId && isTechnology(origin.value)) fijarDestino(item.casoFilialId);
-    ui.notify("Equipo listo para asociar al envío.", "success");
-    resetItem();
-    Object.keys(itemErrors).forEach((k) => (itemErrors[k] = ""));
-  } catch (e) {
-    ui.notify(e.userMessage || "No fue posible registrar el equipo.", "error");
+  form.equipment.push({
+    id: Date.now(),
+    envioEquipoId: item.envioEquipoId || null,
+    existingId: Number(item.existingId),
+    typeId: item.typeId,
+    brand: item.brand,
+    model: item.model,
+    serial: item.serial,
+    assetCode: item.assetCode,
+    ticket: item.ticket,
+    ticketHeredado: item.ticketHeredado,
+    ticketFilial: item.ticketFilial,
+    casoFilialId: item.casoFilialId,
+    notes: item.notes,
+    typeName:
+      types.value.find((x) => x.tipoEquipoId === Number(item.typeId))?.nombre ||
+      `Tipo #${item.typeId}`,
+  });
+  // El destino lo decide el equipo, venga por donde venga: agregarlo por primera vez o volver a
+  // agregarlo tras editarlo. Con caso abierto manda la filial del caso; sin caso (el camino
+  // normal), la filial a la que Tecnología lo asignó. Fijado el destino, la lista se recarga
+  // solo con los equipos de esa filial y ya no se pueden mezclar filiales en el envío.
+  if (isTechnology(origin.value)) {
+    const filial = item.casoFilialId ?? filialAsignadaDe(item.existingId);
+    if (filial) fijarDestino(filial);
   }
+  ui.notify("Equipo listo para asociar al envío.", "success");
+  resetItem();
+  Object.keys(itemErrors).forEach((k) => (itemErrors[k] = ""));
+}
+/** Filial a la que Tecnología asignó el equipo (FilialId de equiposEnTecnologia). */
+function filialAsignadaDe(equipoId) {
+  return registeredEquipment.value.find((x) => x.equipoId === Number(equipoId))?.filialId ?? null;
+}
+/** Filial que fija el destino un equipo del envío: la de su caso abierto o, si no, la asignada. */
+function filialQueFija(equipo) {
+  if (!equipo) return null;
+  return equipo.casoFilialId ?? filialAsignadaDe(equipo.existingId);
 }
 function removeEquipment(id) {
   // Si el equipo que sale es el que fijaba el destino, el destino deja de estar decidido y hay
-  // que limpiarlo. Sin esto el campo se desbloquea conservando la filial del caso anterior:
+  // que limpiarlo. Sin esto el campo se desbloquea conservando la filial del equipo anterior:
   // parece editable, viene relleno con un valor plausible, y el envío se va a otra filial.
-  const fijadoAntes = form.equipment.find((x) => x.id === id)?.casoFilialId ?? null;
+  const fijadoAntes = isTechnology(origin.value)
+    ? filialQueFija(form.equipment.find((x) => x.id === id))
+    : null;
   form.equipment = form.equipment.filter((x) => x.id !== id);
-  const sigueFijado = form.equipment.some((x) => x.ticketHeredado && x.casoFilialId);
+  const sigueFijado = form.equipment.some(
+    (x) => Number(filialQueFija(x) || 0) === Number(fijadoAntes || 0),
+  );
   if (fijadoAntes && !sigueFijado && Number(form.destinationId) === Number(fijadoAntes)) {
     fijarDestino("");
   }
@@ -582,12 +521,17 @@ async function actualizarEquipoEnSitio(anterior, actualizado) {
     (x) => Number(x.equipoId) === Number(actualizado.existingId),
   );
 
+  // La ubicación cambia solo con un envío: el backend rechaza cualquier valor distinto del que
+  // tiene guardado. Si el equipo no está en el inventario en memoria se pide su ficha, en vez de
+  // suponer que está en el origen del formulario.
+  const ubicacionActualId =
+    enInventario?.ubicacionActualId ??
+    (await equipoService.get(Number(actualizado.existingId))).data?.ubicacionActualId;
+
   await equipoService.update(Number(actualizado.existingId), {
     equipoId: Number(actualizado.existingId),
     tipoEquipoId: Number(actualizado.typeId),
-    // La edición no mueve el equipo: conserva su ubicación actual en vez del origen del
-    // formulario, que no tiene por qué ser la misma.
-    ubicacionActualId: Number(enInventario?.ubicacionActualId ?? form.originId),
+    ubicacionActualId: Number(ubicacionActualId),
     codigoActivo: actualizado.assetCode || null,
     numeroSerie: actualizado.serial,
     marca: actualizado.brand,
@@ -595,8 +539,8 @@ async function actualizarEquipoEnSitio(anterior, actualizado) {
     observaciones: actualizado.notes || null,
   });
 
-  // El inventario en memoria alimenta el combo y a ensure(): si no se refresca, agregar otro
-  // equipo con este serial lo reconocería con los datos viejos.
+  // El inventario en memoria alimenta el combo: si no se refresca, el equipo se seguiría
+  // ofreciendo con los datos viejos.
   if (enInventario) {
     Object.assign(enInventario, {
       tipoEquipoId: Number(actualizado.typeId),
@@ -610,40 +554,25 @@ async function actualizarEquipoEnSitio(anterior, actualizado) {
   return actualizado;
 }
 
-/** Otra máquina: se busca en el inventario y, si no está, se registra. */
-async function reapuntarAOtroEquipo(actualizado) {
+/**
+ * Otra máquina: tiene que estar entre los equipos que el origen puede enviar. Desde el envío no
+ * se registran equipos, así que si no está la edición se rechaza y la fila queda como estaba.
+ */
+function reapuntarAOtroEquipo(actualizado) {
   const existente = registeredEquipment.value.find(
     (x) =>
       (actualizado.serial && x.numeroSerie?.toLowerCase() === actualizado.serial.toLowerCase()) ||
       (actualizado.assetCode &&
         x.codigoActivo?.toLowerCase() === actualizado.assetCode.toLowerCase()),
   );
-
-  let equipoId = existente?.equipoId;
-  if (!equipoId) {
-    const { data } = await equipoService.create({
-      tipoEquipoId: Number(actualizado.typeId),
-      ubicacionActualId: Number(form.originId),
-      codigoActivo: actualizado.assetCode || null,
-      numeroSerie: actualizado.serial,
-      marca: actualizado.brand,
-      modelo: actualizado.model,
-      observaciones: actualizado.notes || null,
-    });
-    equipoId = data;
-    registeredEquipment.value.push({
-      equipoId,
-      ubicacionActualId: Number(form.originId),
-      tipoEquipoId: Number(actualizado.typeId),
-      codigoActivo: actualizado.assetCode,
-      numeroSerie: actualizado.serial,
-      marca: actualizado.brand,
-      modelo: actualizado.model,
-    });
+  if (!existente) {
+    const mensaje =
+      "Ese equipo no está entre los equipos disponibles del origen. Tecnología asigna los equipos.";
+    throw Object.assign(new Error(mensaje), { userMessage: mensaje });
   }
 
   // Sin envioEquipoId, guardarEquipos() ve la asociación vieja como quitada y esta como nueva.
-  return { ...actualizado, existingId: equipoId, envioEquipoId: null };
+  return { ...actualizado, existingId: existente.equipoId, envioEquipoId: null };
 }
 
 async function load() {
@@ -940,7 +869,9 @@ watch(
     }
   },
 );
-watch(() => [item.serial, item.assetCode], lookup);
+// También depende del inventario: si el serial de GLPI llega antes que la lista del origen, se
+// reintenta cuando esta llega.
+watch(() => [item.serial, item.equipoDeGlpi, availableEquipment.value], reconocerEquipoDeGlpi);
 watch(
   () => item.existingId,
   (id) => {
@@ -987,13 +918,12 @@ onMounted(load);
             :equipments="form.equipment"
             :types="types"
             :registered-equipment="availableEquipment"
-            :registering="registering"
             :origen-es-tecnologia="isTechnology(origin)"
             :nombre-filial-destino="destination?.nombre || ''"
+            :inventario-cargado="inventarioCargado"
             @add="addEquipment"
             @remove="removeEquipment"
             @edit="editEquipment"
-            @new="resetItem"
         /></ShipmentSection>
       </main>
       <ShipmentSummary

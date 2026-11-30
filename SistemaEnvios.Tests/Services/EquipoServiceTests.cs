@@ -72,6 +72,46 @@ public sealed class EquipoServiceTests
         Assert.Equal(origen.UbicacionId, equipo.UbicacionActualId);
     }
 
+    /// <summary>
+    /// Un equipo está donde está físicamente: su ubicación la mueven los envíos, no la ficha.
+    /// </summary>
+    [Fact]
+    public async Task Actualizar_CambiaUbicacion_Conflict()
+    {
+        await using var db = CrearContexto();
+        var usuarioId = Guid.NewGuid();
+        var tecnologia = new Ubicacion { Nombre = "Tecnología", CodigoCentro = "TEC", Tipo = TipoUbicacionEnum.Tecnologia, Activo = true };
+        var otra = new Ubicacion { Nombre = "Tecnología 2", CodigoCentro = "TEC2", Tipo = TipoUbicacionEnum.Tecnologia, Activo = true };
+        var tipo = new TipoEquipo { Nombre = "Laptop", Activo = true };
+        db.AddRange(tecnologia, otra, tipo);
+        await db.SaveChangesAsync();
+        var equipo = new Equipo
+        {
+            Marca = "Marca", Modelo = "Modelo", TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = tecnologia.UbicacionId
+        };
+        db.Equipos.Add(equipo);
+        await db.SaveChangesAsync();
+        var service = new EquipoService(db, new UnitOfWork(db),
+            new CrearEquipoRequestValidator(), new ActualizarEquipoRequestValidator(),
+            FakeUserContext.Global(usuarioId), AlcanceDePrueba.Crear(db, FakeUserContext.Global(usuarioId)));
+
+        var resultado = await service.ActualizarAsync(new ActualizarEquipoRequest
+        {
+            EquipoId = equipo.EquipoId,
+            TipoEquipoId = tipo.TipoEquipoId,
+            UbicacionActualId = otra.UbicacionId,
+            Marca = "Otra marca",
+            Modelo = equipo.Modelo
+        });
+
+        Assert.True(resultado.IsFailure);
+        Assert.Equal(ErrorType.Conflict, resultado.ErrorType);
+        Assert.Equal("La ubicación de un equipo solo cambia con un envío.", resultado.Error);
+        var guardado = await db.Equipos.AsNoTracking().SingleAsync(x => x.EquipoId == equipo.EquipoId);
+        Assert.Equal(tecnologia.UbicacionId, guardado.UbicacionActualId);
+        Assert.Equal("Marca", guardado.Marca);
+    }
+
     private static SistemaEnviosDbContext CrearContexto() => new(
         new DbContextOptionsBuilder<SistemaEnviosDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())

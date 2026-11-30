@@ -1,19 +1,25 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowLeft, RefreshCw, Ticket } from "lucide-vue-next";
+import { ArrowLeft, Ban, MapPinned, RefreshCw, Ticket, Undo2 } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
 import LoadingSpinner from "@/components/common/LoadingSpinner.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import EquipoInfoCard from "@/components/equipos/EquipoInfoCard.vue";
+import AsignarEquiposModal from "@/components/equipos/AsignarEquiposModal.vue";
+import RetirarEquipoModal from "@/components/equipos/RetirarEquipoModal.vue";
 import { equipoService } from "@/services/equipoService";
 import { catalogoService } from "@/services/catalogoService";
 import { aPagina, filas } from "@/services/paginacion";
+import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
+import { dondeEstaEquipo } from "@/utils/dondeEstaEquipo";
+import { equipoEnTecnologia } from "@/utils/equipoEnTecnologia";
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const ui = useUiStore();
 
 const loading = ref(true);
@@ -50,7 +56,8 @@ const fecha = (valor) =>
     : "—";
 
 async function load() {
-  loading.value = true;
+  // Al recargar tras una acción la ficha no se vacía: solo se muestra el spinner la primera vez.
+  if (!equipo.value) loading.value = true;
   error.value = "";
   try {
     const [{ data: item }, ubicaciones, tipos] = await Promise.all([
@@ -87,11 +94,100 @@ async function loadViajes() {
   }
 }
 
-onMounted(() => {
+// ── Inventario: filial asignada, estado y GLPI ──────────────────────────────────────────────
+// La API manda los enums como texto (JsonStringEnumConverter); se acepta también el número.
+const dadoDeBaja = computed(
+  () => equipo.value?.estadoInventario === 2 || equipo.value?.estadoInventario === "DadoDeBaja",
+);
+const sinValidarGlpi = computed(() => equipo.value?.validadoEnGlpi === false);
+const puedeGestionar = computed(() => auth.can("equipos.gestionar"));
+// Un equipo descartado ya no se mueve en el inventario: no se ofrecen acciones.
+const conAcciones = computed(
+  () => puedeGestionar.value && Boolean(equipo.value) && !error.value && !dadoDeBaja.value,
+);
+// Asignar, quitar de la filial y descartar solo se hacen con el equipo quieto en Tecnología:
+// la misma regla que la lista (helper compartido). Fuera de ahí los botones se ven pero quedan
+// deshabilitados, y el tooltip dice dónde está el equipo.
+const enTecnologia = computed(() => equipoEnTecnologia(equipo.value, locations.value));
+const motivoSinAcciones = computed(() => {
+  if (enTecnologia.value || !equipo.value) return "";
+  const { texto } = dondeEstaEquipo(equipo.value, locations.value);
+  return `Solo se puede con el equipo en Tecnología. Dónde está ahora: ${texto}.`;
+});
+const asignadoAFilial = computed(() => equipo.value?.ubicacionAsignadaId != null);
+
+// ── Historial de asignaciones (paginado aparte, como los viajes) ────────────────────────────
+const asignaciones = ref([]);
+const asignacionesPage = ref(1);
+const asignacionesPageSize = 10;
+const asignacionesTotal = ref(0);
+const asignacionesLoading = ref(true);
+
+const ACCIONES = ["CargaInicial", "Alta", "Asignacion", "QuitarDeFilial", "Baja"];
+const ETIQUETA_ACCION = {
+  CargaInicial: "Carga inicial",
+  Alta: "Alta en Tecnología",
+  Asignacion: "Asignado a filial",
+  QuitarDeFilial: "Quitado de la filial",
+  Baja: "Descartado",
+};
+const TONO_ACCION = {
+  CargaInicial: "tone-neutral",
+  Alta: "tone-primary",
+  Asignacion: "tone-success",
+  QuitarDeFilial: "tone-warning",
+  Baja: "tone-neutral",
+};
+const claveAccion = (accion) =>
+  typeof accion === "number" ? ACCIONES[accion - 1] || "" : String(accion ?? "");
+const etiquetaAccion = (accion) => ETIQUETA_ACCION[claveAccion(accion)] || String(accion ?? "—");
+const tonoAccion = (accion) => TONO_ACCION[claveAccion(accion)] || "tone-neutral";
+
+async function loadAsignaciones() {
+  asignacionesLoading.value = true;
+  try {
+    const pagina = await equipoService.asignaciones(equipoId, {
+      page: asignacionesPage.value,
+      pageSize: asignacionesPageSize,
+    });
+    asignaciones.value = filas(pagina);
+    asignacionesTotal.value = aPagina(pagina).totalItems;
+  } catch (exception) {
+    asignaciones.value = [];
+    ui.notify(
+      exception.userMessage || "No fue posible cargar el historial de asignaciones.",
+      "error",
+    );
+  } finally {
+    asignacionesLoading.value = false;
+  }
+}
+
+function recargarTodo() {
   load();
   loadViajes();
-});
+  loadAsignaciones();
+}
+
+// ── Asignar a filial (mismo modal que la lista, con este equipo) ───────────────────────────
+const asignarAbierto = ref(false);
+const equiposParaAsignar = computed(() => (equipo.value ? [equipo.value] : []));
+
+function onAsignado() {
+  // El modal sigue abierto mostrando el envío creado; la ficha ya se pone al día por detrás.
+  recargarTodo();
+}
+
+// ── Quitar de la filial / Descartar (diálogo compartido con "Descarte de equipos") ───
+const accion = ref(null); // "quitar" | "baja" | null
+
+function abrirAccion(tipo) {
+  accion.value = tipo;
+}
+
+onMounted(recargarTodo);
 watch(viajesPage, loadViajes);
+watch(asignacionesPage, loadAsignaciones);
 </script>
 
 <template>
@@ -100,19 +196,39 @@ watch(viajesPage, loadViajes);
       <button class="btn btn-ghost" type="button" @click="router.push('/equipos')">
         <ArrowLeft :size="15" /> Volver a equipos
       </button>
-      <button
-        class="btn btn-ghost"
-        type="button"
-        :disabled="loading"
-        @click="
-          () => {
-            load();
-            loadViajes();
-          }
-        "
-      >
+      <button class="btn btn-ghost" type="button" :disabled="loading" @click="recargarTodo">
         <RefreshCw :size="15" /> Actualizar
       </button>
+      <template v-if="conAcciones">
+        <button
+          class="btn btn-secondary"
+          type="button"
+          :disabled="!enTecnologia"
+          :title="motivoSinAcciones || undefined"
+          @click="abrirAccion('baja')"
+        >
+          <Ban :size="15" /> Descartar
+        </button>
+        <button
+          v-if="asignadoAFilial"
+          class="btn btn-secondary"
+          type="button"
+          :disabled="!enTecnologia"
+          :title="motivoSinAcciones || undefined"
+          @click="abrirAccion('quitar')"
+        >
+          <Undo2 :size="15" /> Quitar de la filial
+        </button>
+        <button
+          class="btn btn-primary"
+          type="button"
+          :disabled="!enTecnologia"
+          :title="motivoSinAcciones || undefined"
+          @click="asignarAbierto = true"
+        >
+          <MapPinned :size="15" /> Asignar a filial
+        </button>
+      </template>
     </PageHeader>
 
     <BaseCard v-if="error" class="error-banner">{{ error }}</BaseCard>
@@ -120,7 +236,61 @@ watch(viajesPage, loadViajes);
 
     <template v-else-if="equipo">
       <BaseCard title="Información del equipo">
+        <dl class="inventario">
+          <div>
+            <dt>Filial asignada</dt>
+            <dd :class="{ ausente: !equipo.ubicacionAsignadaNombre }">
+              {{ equipo.ubicacionAsignadaNombre || "Sin asignar (de Tecnología)" }}
+            </dd>
+          </div>
+          <div>
+            <dt>Estado</dt>
+            <dd class="inventario-estado">
+              <span class="status-badge" :class="dadoDeBaja ? 'tone-neutral' : 'tone-success'">{{
+                dadoDeBaja ? "Descartado" : "Activo"
+              }}</span>
+              <span
+                v-if="sinValidarGlpi"
+                class="status-badge tone-warning"
+                title="El equipo no se ha validado contra el inventario de GLPI"
+                >Sin validar en GLPI</span
+              >
+            </dd>
+          </div>
+        </dl>
         <EquipoInfoCard :equipo="equipo" :types="types" :locations="locations" />
+      </BaseCard>
+
+      <BaseCard title="Historial de asignaciones">
+        <LoadingSpinner v-if="asignacionesLoading" />
+        <div v-else-if="!asignaciones.length" class="empty-state">
+          Este equipo no tiene movimientos de inventario.
+        </div>
+        <ol v-else class="viajes">
+          <li v-for="(a, i) in asignaciones" :key="`${a.fecha}-${i}`">
+            <div class="viaje-linea">
+              <span class="status-badge" :class="tonoAccion(a.accion)">{{
+                etiquetaAccion(a.accion)
+              }}</span>
+              <span class="viaje-fecha">{{ fecha(a.fecha) }}</span>
+            </div>
+            <div v-if="a.anterior || a.nueva" class="viaje-ruta">
+              {{ a.anterior || "—" }} <span aria-hidden="true">→</span> {{ a.nueva || "—" }}
+            </div>
+            <div v-if="a.numeroEnvio || a.usuario" class="viaje-pie asignacion-pie">
+              <span v-if="a.numeroEnvio">Envío {{ a.numeroEnvio }}</span>
+              <span v-if="a.usuario">Por {{ a.usuario }}</span>
+            </div>
+            <p v-if="a.motivo" class="viaje-nota">{{ a.motivo }}</p>
+          </li>
+        </ol>
+        <Pagination
+          v-if="asignacionesTotal > asignacionesPageSize"
+          :page="asignacionesPage"
+          :total="asignacionesTotal"
+          :page-size="asignacionesPageSize"
+          @update:page="asignacionesPage = $event"
+        />
       </BaseCard>
 
       <BaseCard title="Historial de viajes">
@@ -158,10 +328,61 @@ watch(viajesPage, loadViajes);
         />
       </BaseCard>
     </template>
+
+    <!-- Fuera del bloque condicional: recargar la ficha no debe desmontar los modales. -->
+    <AsignarEquiposModal
+      v-if="puedeGestionar"
+      :open="asignarAbierto"
+      :equipos="equiposParaAsignar"
+      @close="asignarAbierto = false"
+      @quitar="asignarAbierto = false"
+      @asignado="onAsignado"
+    />
+
+    <RetirarEquipoModal
+      v-if="puedeGestionar"
+      :open="Boolean(accion)"
+      :equipo="equipo"
+      :accion="accion"
+      @close="accion = null"
+      @hecho="recargarTodo"
+    />
   </div>
 </template>
 
 <style scoped>
+.inventario {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px 18px;
+  margin: 0 0 18px;
+}
+.inventario dt {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted, #6b7c87);
+}
+.inventario dd {
+  margin: 3px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.inventario dd.ausente {
+  color: var(--muted, #6b7c87);
+  font-weight: 400;
+  font-style: italic;
+}
+.inventario-estado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.asignacion-pie {
+  font-size: 12.5px;
+  color: var(--muted, #6b7c87);
+}
 .viajes {
   list-style: none;
   margin: 0;

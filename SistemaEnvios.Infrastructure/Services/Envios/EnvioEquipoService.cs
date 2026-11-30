@@ -14,6 +14,7 @@ using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Configuracion;
 using SistemaEnvios.Infrastructure.Services.Custodia;
+using SistemaEnvios.Infrastructure.Services.Equipos;
 
 namespace SistemaEnvios.Infrastructure.Services.Envios;
 
@@ -52,7 +53,8 @@ public sealed class EnvioEquipoService(
         var enAlcanceEnvio = await alcance.VerificarAsync(envio.EnvioId, cancellationToken);
         if (enAlcanceEnvio.IsFailure) return Result<int>.Failure(enAlcanceEnvio.Error!, enAlcanceEnvio.ErrorType);
 
-        var equipo = await db.Equipos.FindAsync([request.EquipoId], cancellationToken);
+        var equipo = await db.Equipos.Include(x => x.UbicacionAsignada)
+            .FirstOrDefaultAsync(x => x.EquipoId == request.EquipoId, cancellationToken);
         if (equipo is null)
             return Result<int>.Failure("El equipo no existe.", ErrorType.NotFound);
 
@@ -64,14 +66,15 @@ public sealed class EnvioEquipoService(
                 "El equipo no se encuentra en la ubicación de origen del envío.",
                 ErrorType.Conflict);
 
+        // Descartado, de otra filial o (desde Tecnología) no asignado al destino: no va.
+        var asignacion = ReglaAsignacion.Validar(equipo, envio);
+        if (asignacion.IsFailure)
+            return Result<int>.Failure(asignacion.Error!, asignacion.ErrorType);
+
         if (await repository.ExisteEnEnvioAsync(request.EnvioId, request.EquipoId, cancellationToken))
             return Result<int>.Failure("El equipo ya pertenece a este envío.", ErrorType.Conflict);
 
         var caso = await casos.BuscarAbiertoAsync(request.EquipoId, cancellationToken);
-        if (caso is not null && envio.Direccion == DireccionEnvioEnum.HaciaFilial && envio.UbicacionDestinoId != caso.FilialId)
-            return Result<int>.Failure(
-                "El equipo tiene un caso abierto con otra filial y debe volver a ella. Descártelo de esa filial para poder reasignarlo.",
-                ErrorType.Conflict);
 
         // Un ticket solo se estrena una vez, y solo las aperturas lo estrenan: las
         // continuaciones repiten el del caso a propósito.
@@ -385,7 +388,7 @@ public sealed class EnvioEquipoService(
         if (agregar.GroupBy(a => a.EquipoId).Any(g => g.Count() > 1))
             return Result.Failure("El equipo ya pertenece a este envío.", ErrorType.Conflict);
         var idsAgregar = agregar.Select(a => a.EquipoId).ToArray();
-        var equipos = await db.Equipos.Where(x => idsAgregar.Contains(x.EquipoId))
+        var equipos = await db.Equipos.Include(x => x.UbicacionAsignada).Where(x => idsAgregar.Contains(x.EquipoId))
             .ToDictionaryAsync(x => x.EquipoId, cancellationToken);
         var casosDe = await casos.BuscarAbiertosAsync(idsAgregar, cancellationToken);
         var reservados = (await db.ReservasEquipoEnvio.AsNoTracking()
@@ -402,13 +405,11 @@ public sealed class EnvioEquipoService(
                 return Result.Failure("El equipo no existe.", ErrorType.NotFound);
             if (equipo.UbicacionActualId != envio.UbicacionOrigenId)
                 return Result.Failure("El equipo no se encuentra en la ubicación de origen del envío.", ErrorType.Conflict);
+            var asignacion = ReglaAsignacion.Validar(equipo, envio);
+            if (asignacion.IsFailure) return asignacion;
             if (quedan.Any(f => f.EquipoId == a.EquipoId))
                 return Result.Failure("El equipo ya pertenece a este envío.", ErrorType.Conflict);
             var caso = casosDe[a.EquipoId];
-            if (caso is not null && envio.Direccion == DireccionEnvioEnum.HaciaFilial && envio.UbicacionDestinoId != caso.FilialId)
-                return Result.Failure(
-                    "El equipo tiene un caso abierto con otra filial y debe volver a ella. Descártelo de esa filial para poder reasignarlo.",
-                    ErrorType.Conflict);
             if (reservados.Contains(a.EquipoId))
                 return Result.Failure("El equipo ya pertenece a otro envío activo.", ErrorType.Conflict);
             altas.Add((a, equipo, caso, caso?.NumeroTicket ?? a.NumeroTicket.Trim()));

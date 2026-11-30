@@ -2,6 +2,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Envios;
+using SistemaEnvios.Application.DTOs.Equipos;
 using SistemaEnvios.Application.DTOs.Estados;
 using SistemaEnvios.Application.Validators.Envios;
 using SistemaEnvios.Domain.Constants;
@@ -13,6 +14,7 @@ using SistemaEnvios.Infrastructure.Services.Casos;
 using SistemaEnvios.Infrastructure.Services.Envios;
 using SistemaEnvios.Infrastructure.Services.Estados;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Equipos;
 
 namespace SistemaEnvios.Tests.Integracion;
 
@@ -91,6 +93,7 @@ public sealed class ConcurrenciaSqlServerTests : IAsyncLifetime
             {
                 TipoEquipoId = _tipoEquipoId,
                 UbicacionActualId = _filialId,
+                UbicacionAsignadaId = _filialId,
                 Marca = "Dell",
                 Modelo = "Latitude",
                 NumeroSerie = $"SN-CONC-{i}",
@@ -234,12 +237,12 @@ public sealed class ConcurrenciaSqlServerTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Ocho descartes del mismo equipo a la vez. El cierre se declara idempotente, pero la
-    /// comprobación solo cubre las llamadas en orden: simultáneas, la segunda choca con el
-    /// RowVersion y antes esa excepción se escapaba del servicio.
+    /// Ocho personas quitan el mismo equipo de su filial a la vez (antes: el descarte de Casos).
+    /// Simultáneas, las que pierden chocan con el RowVersion: esa excepción no debe escaparse del
+    /// servicio, y el equipo se quita y su caso se cierra una sola vez, con un solo historial.
     /// </summary>
     [SkippableFact]
-    public async Task ElMismoEquipoDescartadoALaVez_SeCierraUnaSolaVez()
+    public async Task ElMismoEquipoQuitadoDeSuFilialALaVez_SeQuitaUnaSolaVez()
     {
         Saltar();
         var equipoId = await UnEquipoEnTecnologiaConCasoAsync();
@@ -248,22 +251,25 @@ public sealed class ConcurrenciaSqlServerTests : IAsyncLifetime
         {
             await using var db = Contexto();
             var usuario = FakeUserContext.Global(Guid.NewGuid());
-            var servicio = new CasoEquipoService(
-                db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario));
-            return await servicio.DescartarAsync(equipoId, $"Motivo del usuario {i}");
+            return await InventarioDePrueba.Crear(db, usuario).QuitarDeFilialAsync(
+                equipoId, new RetirarEquipoRequest("Retenido en Tecnología", $"Usuario {i}"), default);
         }).ToArray();
 
         var resultados = await Task.WhenAll(tareas);
 
         Assert.All(resultados, x => Assert.True(
             x.IsSuccess || x.ErrorType == ErrorType.Conflict, x.Error));
+        Assert.Equal(1, resultados.Count(x => x.IsSuccess));
 
         await using var db2 = Contexto();
         var apertura = await db2.EnvioEquipos.AsNoTracking()
             .SingleAsync(x => x.EquipoId == equipoId && x.EnvioEquipoOrigenId == null);
-
         Assert.NotNull(apertura.FechaCierreCaso);
-        Assert.StartsWith("Descartado de la filial: Motivo del usuario", apertura.MotivoCierreCaso);
+        Assert.StartsWith("Quitado de la filial: Retenido en Tecnología: Usuario", apertura.MotivoCierreCaso);
+
+        var equipo = await db2.Equipos.AsNoTracking().SingleAsync(x => x.EquipoId == equipoId);
+        Assert.Null(equipo.UbicacionAsignadaId);
+        Assert.Equal(1, await db2.AsignacionesEquipo.CountAsync(x => x.EquipoId == equipoId));
     }
 
     private async Task<int> UnEquipoEnTecnologiaConCasoAsync()

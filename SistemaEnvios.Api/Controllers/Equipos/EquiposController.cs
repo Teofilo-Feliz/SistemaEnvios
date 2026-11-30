@@ -10,7 +10,7 @@ namespace SistemaEnvios.Api.Controllers.Equipos;
 
 [ApiController]
 [Route("api/equipos")]
-public sealed class EquiposController(IEquipoService service) : ControllerBase
+public sealed class EquiposController(IEquipoService service, IInventarioEquipoService inventario) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = PermissionNames.EnviosConsultar)]
@@ -72,4 +72,30 @@ public sealed class EquiposController(IEquipoService service) : ControllerBase
         };
         return (await service.ActualizarAsync(command, cancellationToken)).ToActionResult(this);
     }
+
+    /// <summary>Asigna los equipos a una filial y devuelve el envío que los lleva.</summary>
+    [HttpPost("asignar")]
+    [Authorize(Policy = PermissionNames.EquiposGestionar)]
+    public async Task<IActionResult> Asignar(
+        [FromBody] AsignarEquiposRequest request, CancellationToken cancellationToken) =>
+        (await inventario.AsignarAsync(request, cancellationToken)).ToActionResult(this);
+
+    [HttpPost("{equipoId:int}/quitar-de-filial")]
+    [Authorize(Policy = PermissionNames.EquiposGestionar)]
+    public async Task<IActionResult> QuitarDeFilial(
+        int equipoId, [FromBody] RetirarEquipoRequest request, CancellationToken cancellationToken) =>
+        (await inventario.QuitarDeFilialAsync(equipoId, request, cancellationToken)).ToActionResult(this);
+
+    [HttpPost("{equipoId:int}/dar-de-baja")]
+    [Authorize(Policy = PermissionNames.EquiposGestionar)]
+    public async Task<IActionResult> DarDeBaja(
+        int equipoId, [FromBody] RetirarEquipoRequest request, CancellationToken cancellationToken) =>
+        (await inventario.DarDeBajaAsync(equipoId, request, cancellationToken)).ToActionResult(this);
+
+    /// <summary>Historial de asignación. Mismo permiso que la ficha; el alcance lo aplica el servicio.</summary>
+    [HttpGet("{equipoId:int}/asignaciones")]
+    [Authorize(Policy = PermissionNames.EnviosConsultar)]
+    public async Task<IActionResult> Asignaciones(
+        int equipoId, [FromQuery] ParametrosPaginaSimple request, CancellationToken cancellationToken) =>
+        (await inventario.ListarAsignacionesAsync(equipoId, request, cancellationToken)).ToActionResult(this);
 }

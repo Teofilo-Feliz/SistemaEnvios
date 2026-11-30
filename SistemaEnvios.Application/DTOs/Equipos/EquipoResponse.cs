@@ -1,3 +1,5 @@
+using SistemaEnvios.Domain.Enums;
+
 namespace SistemaEnvios.Application.DTOs.Equipos;
 
 public sealed record EquipoResponse(
@@ -22,4 +24,9 @@ public sealed record EquipoResponse(
     // En la base de Transportación, de paso hacia su destino.
     bool EnTransportacion = false,
     // Ya llegó al destino (está ahí), pero la recepción no se ha completado.
-    bool PendienteDeRecibir = false);
+    bool PendienteDeRecibir = false,
+    // La filial dueña del equipo (null: sin filial).
+    int? UbicacionAsignadaId = null,
+    string? UbicacionAsignadaNombre = null,
+    EstadoInventarioEquipoEnum EstadoInventario = EstadoInventarioEquipoEnum.Activo,
+    bool ValidadoEnGlpi = false);

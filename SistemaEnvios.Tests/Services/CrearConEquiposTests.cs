@@ -135,6 +135,7 @@ public sealed class CrearConEquiposTests
         {
             TipoEquipoId = tipo.TipoEquipoId,
             UbicacionActualId = filial.UbicacionId,
+            UbicacionAsignadaId = filial.UbicacionId,
             Marca = "Dell",
             Modelo = "Latitude",
             NumeroSerie = "SN-1",

@@ -139,6 +139,7 @@ public sealed class CasoCerradoDuranteElEnvioTests
         {
             TipoEquipoId = tipo.TipoEquipoId,
             UbicacionActualId = filial.UbicacionId,
+            UbicacionAsignadaId = filial.UbicacionId,
             Marca = "Dell",
             Modelo = "Latitude",
             NumeroSerie = "SN-CASO",

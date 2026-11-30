@@ -36,7 +36,13 @@ export const GRUPOS = [
     icon: Boxes,
     items: [
       { label: "Todos los equipos", to: "/equipos" },
-      { label: "Registrar equipo", to: "/equipos/nuevo", permission: "canCreateShipment" },
+      // El inventario lo gobierna Tecnología: la filial no registra equipos, se los asignan.
+      { label: "Registrar equipo", to: "/equipos/nuevo", permission: "equipos.gestionar" },
+      {
+        label: "Descarte de equipos",
+        to: "/equipos/descartes",
+        permission: "equipos.gestionar",
+      },
     ],
   },
   {
@@ -86,11 +92,6 @@ export const GRUPOS = [
       { label: "En revisión", to: "/tecnologia/revision" },
       { label: "Revisados", to: "/tecnologia/revisados" },
       { label: "Equipos en Tecnología", to: "/tecnologia/equipos" },
-      {
-        label: "Descarte de equipos",
-        to: "/tecnologia/descartes",
-        permission: "equipos.gestionar",
-      },
       { label: "Incidencias", to: "/incidencias" },
     ],
   },

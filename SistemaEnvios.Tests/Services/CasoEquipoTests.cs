@@ -99,11 +99,11 @@ public sealed class CasoEquipoTests
         await using var db = await SembrarAsync();
         var apertura = await MoverAsync(db, DireccionEnvioEnum.HaciaTecnologia, "145");
 
-        await Servicio(db).CerrarAsync(apertura.EnvioEquipoId, "Descartado: equipo dado de baja.", UsuarioId);
+        await Servicio(db).CerrarAsync(apertura.EnvioEquipoId, "Descartado: Obsoleto", UsuarioId);
 
         var fila = await db.EnvioEquipos.FirstAsync(x => x.EnvioEquipoId == apertura.EnvioEquipoId);
         Assert.NotNull(fila.FechaCierreCaso);
-        Assert.Equal("Descartado: equipo dado de baja.", fila.MotivoCierreCaso);
+        Assert.Equal("Descartado: Obsoleto", fila.MotivoCierreCaso);
     }
 
     [Fact]

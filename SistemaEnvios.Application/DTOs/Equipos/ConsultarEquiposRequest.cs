@@ -35,4 +35,22 @@ public sealed class ConsultarEquiposRequest : ParametrosPagina
 
     /// <summary>Con <see cref="SoloDisponibles"/>: al editar un envío, sus propios equipos sí se ofrecen.</summary>
     public int? ExceptoEnvioId { get; init; }
+
+    /// <summary>Solo los asignados a esta filial (<c>Equipo.UbicacionAsignadaId</c>).</summary>
+    public int? UbicacionAsignadaId { get; init; }
+
+    /// <summary>Solo los que no están asignados a ninguna filial.</summary>
+    public bool SinFilial { get; init; }
+
+    /// <summary>
+    /// Solo los que están físicamente en Tecnología y libres (sin reserva en ningún envío): los que
+    /// se pueden asignar a una filial, quitar de ella o descartar.
+    /// </summary>
+    public bool SoloEnTecnologia { get; init; }
+
+    /// <summary>
+    /// Por omisión la lista oculta los descartados; con esto se muestran. Para armar un envío
+    /// (<see cref="SoloDisponibles"/>) nunca se ofrecen.
+    /// </summary>
+    public bool IncluirDadosDeBaja { get; init; }
 }

@@ -39,7 +39,12 @@ async function load() {
   try {
     const [t, l] = await Promise.all([catalogoService.allTypes(), catalogoService.allLocations()]);
     types.value = t;
-    locations.value = l;
+    // Los equipos nuevos se registran en Tecnología (el backend lo exige); a una filial llegan
+    // después, con la asignación y su envío.
+    locations.value = l.filter(
+      (x) => (x.tipo === 2 || String(x.tipo).toLowerCase() === "tecnologia") && x.activo !== false,
+    );
+    if (locations.value.length === 1) form.locationId = locations.value[0].ubicacionId;
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible cargar los catálogos.", "error");
   } finally {
@@ -130,6 +135,8 @@ onMounted(load);
                 >
                   {{ location.nombre }}
                 </option></select
+              ><small class="form-hint"
+                >Se registra en Tecnología. La ubicación cambia solo con un envío.</small
               ><small v-if="errors.location" class="field-error">{{
                 errors.location
               }}</small></label

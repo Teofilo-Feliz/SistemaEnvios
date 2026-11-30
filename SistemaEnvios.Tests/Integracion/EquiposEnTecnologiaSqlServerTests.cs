@@ -13,9 +13,11 @@ namespace SistemaEnvios.Tests.Integracion;
 /// El inventario de Tecnología contra el motor real.
 ///
 /// El proveedor InMemory ejecuta cualquier LINQ en memoria, así que una consulta que SQL Server no
-/// sepa traducir pasa verde en las pruebas unitarias y revienta en QA. Esta lleva el condicional
-/// sobre la dirección del envío dentro del Where y dentro de la proyección, que es la forma que
-/// puede no traducirse.
+/// sepa traducir pasa verde en las pruebas unitarias y revienta en QA. Esta lleva la expresión de
+/// presencia física en Tecnología (armada a mano con <c>Expression</c>, con y sin
+/// <c>ExceptoEnvioId</c>), la búsqueda por ticket con una subconsulta <c>Any</c> sobre los casos
+/// abiertos y el ticket proyectado con <c>FirstOrDefault</c> sobre otra subconsulta: las formas que
+/// pueden no traducirse.
 ///
 /// Solo lee. El alcance va con un doble en vez del real porque el real siembra filas en
 /// PerfilesPorPosicion, y esta prueba no escribe en la base a la que se conecte.
@@ -24,10 +26,17 @@ public sealed class EquiposEnTecnologiaSqlServerTests
 {
     private static string? Cadena => Environment.GetEnvironmentVariable("SISTEMAENVIOS_TEST_SQL");
 
+    /// <remarks>
+    /// Cada fila es un árbol de consulta distinto: sin filtros, con filial asignada, con búsqueda
+    /// (ticket por subconsulta) y con <c>ExceptoEnvioId</c> (la variante de la presencia que ignora
+    /// la reserva de ese envío). El id de envío no tiene que existir: solo se prueba la traducción.
+    /// </remarks>
     [SkippableTheory]
-    [InlineData(null)]
-    [InlineData(1)]
-    public async Task LaConsultaDelInventarioSeTraduceASql(int? filialId)
+    [InlineData(null, null, null)]
+    [InlineData(1, null, null)]
+    [InlineData(null, "1", null)]
+    [InlineData(null, null, 1)]
+    public async Task LaConsultaDelInventarioSeTraduceASql(int? filialId, string? search, int? exceptoEnvioId)
     {
         Skip.If(string.IsNullOrWhiteSpace(Cadena), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
 
@@ -40,16 +49,22 @@ public sealed class EquiposEnTecnologiaSqlServerTests
             new FakeUserContext(Guid.NewGuid(), "1,AZUA", roles: ["Programador Senior"]),
             new AlcanceDeTecnologia());
 
-        // Con y sin filtro de filial: son dos árboles de consulta distintos, y el segundo mete el
-        // condicional de la dirección también en el Where.
-        var resultado = await servicio.ListarEquiposEnTecnologiaAsync(
-            new ConsultarEquiposEnTecnologiaRequest { FilialId = filialId, PageSize = 5 });
+        var resultado = await servicio.ListarEquiposEnTecnologiaAsync(new ConsultarEquiposEnTecnologiaRequest
+        {
+            FilialId = filialId,
+            Search = search,
+            ExceptoEnvioId = exceptoEnvioId,
+            PageSize = 5
+        });
 
         Assert.True(resultado.IsSuccess, resultado.Error);
 
         // Lo que se comprueba es que la consulta corra y proyecte; cuántas filas haya depende de
-        // la base a la que se apunte. Todas tienen que traer ticket: sin caso abierto no salen.
-        Assert.All(resultado.Value!.Items, x => Assert.False(string.IsNullOrWhiteSpace(x.NumeroTicket)));
+        // la base a la que se apunte. El ticket puede venir null (asignado sin caso abierto), pero
+        // todas tienen filial asignada.
+        Assert.All(resultado.Value!.Items, x => Assert.True(x.FilialId > 0));
+        if (filialId is int filial)
+            Assert.All(resultado.Value!.Items, x => Assert.Equal(filial, x.FilialId));
     }
 
     /// <summary>Tecnología fija, para no tocar las tablas de autoridad de la base real.</summary>

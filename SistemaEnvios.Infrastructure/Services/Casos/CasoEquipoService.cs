@@ -13,7 +13,7 @@ namespace SistemaEnvios.Infrastructure.Services.Casos;
 
 /// <summary>
 /// Un caso es la vida de un equipo fuera de su filial por un mismo asunto: abre cuando el
-/// equipo sale y cierra cuando esa misma filial lo recibe conforme, o cuando lo descarta.
+/// equipo sale y cierra cuando esa misma filial lo recibe conforme, o cuando Tecnología lo quita de la filial o lo descarta.
 /// Mientras siga abierto, todo movimiento del equipo hereda su ticket.
 ///
 /// El cierre se sella en la fila de apertura en el momento en que ocurre. La alternativa era
@@ -118,7 +118,7 @@ public sealed class CasoEquipoService(
 
     /// <summary>
     /// Sella el cierre en la apertura. Es idempotente a propósito: la recepción conforme y un
-    /// descarte podrían llegar en cualquier orden, y el primer motivo es el que vale.
+    /// cierre desde Inventario podrían llegar en cualquier orden, y el primer motivo es el que vale.
     /// </summary>
     /// <remarks>
     /// "En cualquier orden" incluye a la vez, y ahí la comprobación de arriba no alcanza: las dos
@@ -159,56 +159,6 @@ public sealed class CasoEquipoService(
     }
 
     /// <summary>
-    /// Los casos abiertos cuyo equipo está físicamente en Tecnología. Son los únicos que se
-    /// pueden descartar: el descarte decide que el equipo no vuelve a su filial, y eso solo
-    /// tiene sentido mientras Tecnología lo tenga en la mano.
-    /// </summary>
-    public async Task<Result<PaginaResponse<CasoListadoResponse>>> ListarAbiertosEnTecnologiaAsync(
-        ConsultarCasosRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!(await alcance.ResolverPerfilAsync(cancellationToken)).EsTecnologia())
-            return Result<PaginaResponse<CasoListadoResponse>>.Failure(
-                "Solo Tecnología puede consultar los casos abiertos para descarte.", ErrorType.Forbidden);
-
-        var query = db.EnvioEquipos.AsNoTracking()
-            .Where(x => x.EnvioEquipoOrigenId == null
-                        && x.FechaCierreCaso == null
-                        && x.Equipo.UbicacionActual.Tipo == TipoUbicacionEnum.Tecnologia);
-
-        if (request.FilialId.HasValue)
-            query = query.Where(x => (x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
-                ? x.Envio.UbicacionOrigenId
-                : x.Envio.UbicacionDestinoId) == request.FilialId);
-
-        if (!string.IsNullOrWhiteSpace(request.Search))
-        {
-            var termino = request.Search.Trim();
-            query = query.Where(x =>
-                x.NumeroTicket.Contains(termino) ||
-                (x.Equipo.NumeroSerie != null && x.Equipo.NumeroSerie.Contains(termino)) ||
-                (x.Equipo.CodigoActivo != null && x.Equipo.CodigoActivo.Contains(termino)));
-        }
-
-        var ahora = DateTime.UtcNow;
-        var pagina = await query
-            .OrderBy(x => x.FechaCreacion).ThenBy(x => x.EnvioEquipoId)
-            .PaginarAsync(request, x => new CasoListadoResponse(
-                x.EquipoId,
-                x.Equipo.NumeroSerie,
-                x.Equipo.CodigoActivo,
-                x.Equipo.Marca,
-                x.Equipo.Modelo,
-                x.NumeroTicket,
-                x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia ? x.Envio.UbicacionOrigenId : x.Envio.UbicacionDestinoId,
-                x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia ? x.Envio.UbicacionOrigen.Nombre : x.Envio.UbicacionDestino.Nombre,
-                db.EnvioEquipos.Count(y => y.EnvioEquipoId == x.EnvioEquipoId || y.EnvioEquipoOrigenId == x.EnvioEquipoId),
-                x.FechaCreacion,
-                EF.Functions.DateDiffDay(x.FechaCreacion, ahora)), cancellationToken);
-
-        return Result<PaginaResponse<CasoListadoResponse>>.Success(pagina);
-    }
-
-    /// <summary>
     /// El inventario de Tecnología para armar un envío hacia una filial.
     /// </summary>
     /// <remarks>
@@ -216,11 +166,13 @@ public sealed class CasoEquipoService(
     /// pintaba en un desplegable plano. Con cien equipos arriba, el ciento uno no aparecía y
     /// nadie se enteraba; y para encontrar el de una filial había que reconocerlo por el serial.
     ///
-    /// Solo salen los que tienen caso abierto, que son los que una filial está esperando. Lo que
-    /// esté en Tecnología sin caso se asigna por otra vía.
+    /// Salen los equipos activos asignados a una filial (<c>UbicacionAsignadaId</c>), físicamente
+    /// en Tecnología y libres (<see cref="PresenciaEnTecnologia"/>). Lo que no tiene filial se
+    /// asigna por «Asignar a filial» (módulo de Equipos).
     ///
-    /// Cada equipo trae el ticket de su caso, que es como la filial lo llama: dos máquinas del
-    /// mismo modelo no se distinguen de otra forma.
+    /// Cada equipo trae el ticket de su caso abierto, que es como la filial lo llama: dos
+    /// máquinas del mismo modelo no se distinguen de otra forma. Sin caso abierto viene null y el
+    /// formulario pide uno nuevo.
     /// </remarks>
     public async Task<Result<PaginaResponse<EquipoEnTecnologiaResponse>>> ListarEquiposEnTecnologiaAsync(
         ConsultarEquiposEnTecnologiaRequest request, CancellationToken cancellationToken = default)
@@ -230,47 +182,49 @@ public sealed class CasoEquipoService(
                 "Solo Tecnología puede consultar el inventario de la sede para armar un envío.",
                 ErrorType.Forbidden);
 
-        // La ubicación se mueve al recibir, no al salir: el que ya va con el chofer hacia su
-        // filial sigue "en Tecnología" en la base, pero no está aquí y no se puede volver a enviar.
-        var presentes = db.Equipos.SoloLosPresentes(db);
-        var query = db.EnvioEquipos.AsNoTracking()
-            .Where(x => x.EnvioEquipoOrigenId == null
-                        && x.FechaCierreCaso == null
-                        && x.Equipo.UbicacionActual.Tipo == TipoUbicacionEnum.Tecnologia
-                        && presentes.Any(e => e.EquipoId == x.EquipoId)
-                        // Sigue en la sede pero ya va en otro envío: elegirlo solo llevaba al rechazo al guardar.
-                        && !db.ReservasEquipoEnvio.Any(r => r.EquipoId == x.EquipoId && r.EnvioId != request.ExceptoEnvioId));
+        // Físicamente en Tecnología y libre (el que ya va con el chofer sigue "en Tecnología" en la
+        // base, pero no está aquí); la reserva del envío que se edita no cuenta.
+        var query = db.Equipos.AsNoTracking()
+            .Where(x => x.UbicacionAsignadaId != null
+                        && x.EstadoInventario == EstadoInventarioEquipoEnum.Activo)
+            .Where(PresenciaEnTecnologia.Expresion(db, request.ExceptoEnvioId));
 
         if (request.FilialId is int filial)
-            query = query.Where(x => (x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
-                ? x.Envio.UbicacionOrigenId
-                : x.Envio.UbicacionDestinoId) == filial);
+            query = query.Where(x => x.UbicacionAsignadaId == filial);
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var termino = request.Search.Trim();
             query = query.Where(x =>
-                x.NumeroTicket.Contains(termino) ||
-                (x.Equipo.NumeroSerie != null && x.Equipo.NumeroSerie.Contains(termino)) ||
-                (x.Equipo.CodigoActivo != null && x.Equipo.CodigoActivo.Contains(termino)) ||
-                x.Equipo.Marca.Contains(termino) ||
-                x.Equipo.Modelo.Contains(termino));
+                db.EnvioEquipos.Any(e => e.EquipoId == x.EquipoId
+                                         && e.EnvioEquipoOrigenId == null
+                                         && e.FechaCierreCaso == null
+                                         && e.NumeroTicket.Contains(termino)) ||
+                (x.NumeroSerie != null && x.NumeroSerie.Contains(termino)) ||
+                (x.CodigoActivo != null && x.CodigoActivo.Contains(termino)) ||
+                x.Marca.Contains(termino) ||
+                x.Modelo.Contains(termino));
         }
 
         var pagina = await query
-            .OrderBy(x => x.Equipo.NumeroSerie)
-            .ThenBy(x => x.EnvioEquipoId)
+            .OrderBy(x => x.NumeroSerie)
+            .ThenBy(x => x.EquipoId)
             .PaginarAsync(request, x => new EquipoEnTecnologiaResponse(
                 x.EquipoId,
-                x.Equipo.NumeroSerie,
-                x.Equipo.CodigoActivo,
-                x.Equipo.Marca,
-                x.Equipo.Modelo,
-                x.Equipo.TipoEquipoId,
-                x.NumeroTicket,
-                x.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
-                    ? x.Envio.UbicacionOrigenId
-                    : x.Envio.UbicacionDestinoId), cancellationToken);
+                x.NumeroSerie,
+                x.CodigoActivo,
+                x.Marca,
+                x.Modelo,
+                x.TipoEquipoId,
+                // Ticket del caso abierto (el más reciente, como BuscarAbiertoAsync); sin caso, null.
+                db.EnvioEquipos
+                    .Where(e => e.EquipoId == x.EquipoId
+                                && e.EnvioEquipoOrigenId == null
+                                && e.FechaCierreCaso == null)
+                    .OrderByDescending(e => e.EnvioEquipoId)
+                    .Select(e => e.NumeroTicket)
+                    .FirstOrDefault(),
+                x.UbicacionAsignadaId!.Value), cancellationToken);
 
         return Result<PaginaResponse<EquipoEnTecnologiaResponse>>.Success(pagina);
     }
@@ -359,31 +313,5 @@ public sealed class CasoEquipoService(
 
         return Result<PaginaResponse<EquipoFueraDeFilialResponse>>.Success(
             PaginaResponse<EquipoFueraDeFilialResponse>.Crear(items, request, pagina.TotalItems));
-    }
-
-    /// <summary>
-    /// Descarte: la filial deja de ser dueña del equipo. Cierra el caso y deja el equipo libre
-    /// para una asignación inicial nueva, que es la única vía para mandarlo a otra filial.
-    /// </summary>
-    public async Task<Result> DescartarAsync(
-        int equipoId, string motivo, CancellationToken cancellationToken = default)
-    {
-        if (userContext.UserId is not Guid usuarioId)
-            return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
-        if (string.IsNullOrWhiteSpace(motivo))
-            return Result.Failure("El descarte requiere un motivo.", ErrorType.Validation);
-        if (!(await alcance.ResolverPerfilAsync(cancellationToken)).EsTecnologia())
-            return Result.Failure("Solo Tecnología puede descartar un equipo de una filial.", ErrorType.Forbidden);
-
-        var caso = await BuscarAbiertoAsync(equipoId, cancellationToken);
-        if (caso is null)
-            return Result.Failure("El equipo no tiene un caso abierto que descartar.", ErrorType.Conflict);
-
-        if (await db.ReservasEquipoEnvio.AnyAsync(x => x.EquipoId == equipoId, cancellationToken))
-            return Result.Failure(
-                "El equipo está reservado en un envío activo. Resuelva ese envío antes de descartarlo.",
-                ErrorType.Conflict);
-
-        return await CerrarAsync(caso.EnvioEquipoAperturaId, $"Descartado de la filial: {motivo.Trim()}", usuarioId, cancellationToken);
     }
 }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Envios;
+using SistemaEnvios.Application.DTOs.Equipos;
 using SistemaEnvios.Application.Validators.Envios;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
@@ -11,6 +12,7 @@ using SistemaEnvios.Infrastructure.Security;
 using SistemaEnvios.Infrastructure.Services.Casos;
 using SistemaEnvios.Infrastructure.Services.Envios;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Equipos;
 
 namespace SistemaEnvios.Tests.Services;
 
@@ -83,14 +85,19 @@ public sealed class HerenciaTicketTests
     }
 
     [Fact]
-    public async Task TrasDescartarloElEquipoPuedeIrAOtraFilialConTicketNuevo()
+    public async Task TrasQuitarloDeSuFilialElEquipoPuedeIrAOtraFilialConTicketNuevo()
     {
         await using var db = await SembrarAsync();
         var e = Datos(db);
         await Servicio(db).CrearConEquiposAsync(Solicitud(e.Filial, e.Tecnologia, e.Equipo, "145"));
         await MoverEquipoAsync(db, e.Equipo, e.Tecnologia);
         await LiberarReservasAsync(db);
-        Assert.True((await Caso(db).DescartarAsync(e.Equipo, "Reasignado a otra filial.")).IsSuccess);
+        var quitado = await InventarioDePrueba.Crear(db, FakeUserContext.Global(UsuarioId)).QuitarDeFilialAsync(
+            e.Equipo, new RetirarEquipoRequest("Se reasigna a otra filial", null), default);
+        Assert.True(quitado.IsSuccess, quitado.Error);
+        // Ir a otra filial exige además estar asignado a ella (lo hace «Asignar a filial»).
+        (await db.Equipos.FirstAsync(x => x.EquipoId == e.Equipo)).UbicacionAsignadaId = e.OtraFilial;
+        await db.SaveChangesAsync();
 
         var resultado = await Servicio(db).CrearConEquiposAsync(Solicitud(e.Tecnologia, e.OtraFilial, e.Equipo, "500"));
 
@@ -177,8 +184,8 @@ public sealed class HerenciaTicketTests
         await db.SaveChangesAsync();
 
         db.Equipos.AddRange(
-            new Equipo { TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = bani.UbicacionId, Marca = "Dell", Modelo = "L1", NumeroSerie = "SN-BANI" },
-            new Equipo { TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = bani.UbicacionId, Marca = "Dell", Modelo = "L2", NumeroSerie = "SN-OTRO" });
+            new Equipo { TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = bani.UbicacionId, UbicacionAsignadaId = bani.UbicacionId, Marca = "Dell", Modelo = "L1", NumeroSerie = "SN-BANI" },
+            new Equipo { TipoEquipoId = tipo.TipoEquipoId, UbicacionActualId = bani.UbicacionId, UbicacionAsignadaId = bani.UbicacionId, Marca = "Dell", Modelo = "L2", NumeroSerie = "SN-OTRO" });
         await db.SaveChangesAsync();
         return db;
     }
