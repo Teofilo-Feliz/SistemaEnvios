@@ -1,7 +1,7 @@
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch, nextTick } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { Bell, CheckCheck, RefreshCw } from "lucide-vue-next";
+import { Bell, CheckCheck, ChevronDown, ChevronRight, RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
@@ -38,8 +38,16 @@ const totalItems = ref(0);
 const idDe = (codigo) => states.value.find((x) => x.codigo === codigo)?.estadoEnvioId;
 const codigoDe = (id) => states.value.find((x) => x.estadoEnvioId === id)?.codigo || "";
 
-const filasEnvios = computed(() =>
-  shipments.value.map((x) => {
+// Sección de respaldo ("Sin recoger por Trámite"), solo en las pantallas que la declaran. Es una
+// consulta aparte con su propio total y paginación, plegada de entrada: no es trabajo normal.
+const respaldo = computed(() => vista.value?.respaldo ?? null);
+const respaldoAbierto = ref(false);
+const respaldoEnvios = ref([]);
+const respaldoPage = ref(1);
+const respaldoTotal = ref(0);
+
+function aFilas(lista, { estados, textoAccion }) {
+  return lista.map((x) => {
     const codigo = codigoDe(x.estadoEnvioId);
     // El botón depende del estado de ESTA fila, no solo de la pantalla. Antes bastaba con que la
     // vista tuviera acción para pintarlo en todas, así que la tabla ofrecía una acción cada vez
@@ -47,8 +55,7 @@ const filasEnvios = computed(() =>
     // estado en otra pestaña, o el propio envío justo después de accionarlo y antes de recargar.
     // El backend lo rechazaba —el guardia de transiciones hace su trabajo—, pero el usuario ya
     // había pulsado. Una tabla no debe prometer lo que el flujo no permite.
-    const accionable =
-      Boolean(vista.value?.accion) && (vista.value?.estados ?? []).includes(codigo);
+    const accionable = Boolean(vista.value?.accion) && (estados ?? []).includes(codigo);
     return {
       id: x.envioId,
       number: x.numeroEnvio,
@@ -56,16 +63,23 @@ const filasEnvios = computed(() =>
       description: x.observaciones || "Sin descripción",
       status: codigo,
       canConfirm: accionable,
-      confirmTitle: vista.value?.textoAccion,
+      confirmTitle: textoAccion,
+      // Respaldo: Trámite lo reportó sin ninguno de sus equipos y no lo recogerá; es de Tecnología.
+      sinEquiposParaRecoger: x.sinEquiposParaRecoger === true,
     };
-  }),
+  });
+}
+
+const filasEnvios = computed(() => (vista.value ? aFilas(shipments.value, vista.value) : []));
+const filasRespaldo = computed(() =>
+  respaldo.value ? aFilas(respaldoEnvios.value, respaldo.value) : [],
 );
 
 async function load() {
   if (!vista.value) return;
   loading.value = true;
   try {
-    const [enviosPagina, estados, notificaciones] = await Promise.all([
+    const [enviosPagina, estados, notificaciones, respaldoPagina] = await Promise.all([
       // Solo los estados de esta pantalla: así el total y la paginación son los suyos y no los
       // de un montón mezclado.
       envioService.paged({
@@ -78,11 +92,35 @@ async function load() {
       }),
       catalogoService.allStates(),
       notificacionService.listTechnology({ pageSize: 1 }),
+      // Se pide aunque esté plegada: el encabezado dice cuántos hay sin tener que abrirla.
+      respaldo.value
+        ? envioService.paged({
+            page: respaldoPage.value,
+            pageSize,
+            estadoCodigos: respaldo.value.estados,
+            estrategiaTransporte: respaldo.value.estrategia,
+          })
+        : null,
     ]);
     shipments.value = filas(enviosPagina);
     totalItems.value = aPagina(enviosPagina).totalItems;
     states.value = estados;
     notificationCount.value = aPagina(notificaciones).totalItems;
+    respaldoEnvios.value = respaldoPagina ? filas(respaldoPagina) : [];
+    respaldoTotal.value = respaldoPagina ? aPagina(respaldoPagina).totalItems : 0;
+    // Se abre sola si viene del aviso (?respaldo=1) o si hay envíos que Trámite reportó sin
+    // equipos: esos ya no los recogerá nadie, solo Tecnología. Plegada escondía el único camino.
+    if (
+      respaldoTotal.value > 0 &&
+      (route.query.respaldo || respaldoEnvios.value.some((x) => x.sinEquiposParaRecoger === true))
+    ) {
+      respaldoAbierto.value = true;
+      // Desde el aviso: además se lleva la vista a la sección, que está debajo de la lista.
+      if (route.query.respaldo)
+        nextTick(() =>
+          document.getElementById("respaldo-tramite")?.scrollIntoView({ block: "start" }),
+        );
+    }
   } catch (error) {
     ui.notify(error.userMessage || "No fue posible cargar Tecnología.", "error");
   } finally {
@@ -204,12 +242,18 @@ function confirmar(row) {
 
 onMounted(load);
 useRefrescoAlVolver(load);
-watch(page, load);
+// Un solo watch para las dos paginaciones: si ambas cambian a la vez se carga una vez, no dos.
+watch([page, respaldoPage], load);
 // Al pasar de una pantalla a otra cambia la ruta pero no el componente: sin esto la lista se
 // quedaría con los envíos de la pantalla anterior.
 watch(
   () => route.meta.vista,
-  () => volverAPrimeraPagina(page, load),
+  () => {
+    respaldoAbierto.value = false;
+    if (page.value === 1 && respaldoPage.value === 1) return load();
+    page.value = 1;
+    respaldoPage.value = 1;
+  },
 );
 </script>
 
@@ -249,5 +293,49 @@ watch(
       :page-size="pageSize"
       @update:page="page = $event"
     />
+
+    <!-- Respaldo: sin casillas ni recepción en lote; cada uno se recibe solo, con motivo. -->
+    <BaseCard v-if="respaldo" id="respaldo-tramite" :padded="false">
+      <template #header>
+        <h2>{{ respaldo.titulo }} ({{ respaldoTotal }})</h2>
+      </template>
+      <template #actions>
+        <button
+          class="btn btn-ghost"
+          type="button"
+          :aria-expanded="respaldoAbierto"
+          @click="respaldoAbierto = !respaldoAbierto"
+        >
+          <ChevronDown v-if="respaldoAbierto" :size="15" /><ChevronRight v-else :size="15" />
+          {{ respaldoAbierto ? "Ocultar" : "Mostrar" }}
+        </button>
+      </template>
+      <template v-if="respaldoAbierto">
+        <p class="respaldo-nota">{{ respaldo.subtitulo }}</p>
+        <BaseTable
+          :columns="vista.columnas"
+          :rows="filasRespaldo"
+          :loading="loading"
+          @confirm="confirmar"
+          @view="(row) => router.push(`/envios/${row.id}`)"
+        />
+      </template>
+    </BaseCard>
+    <Pagination
+      v-if="respaldo && respaldoAbierto"
+      :page="respaldoPage"
+      :total="respaldoTotal"
+      :page-size="pageSize"
+      @update:page="respaldoPage = $event"
+    />
   </div>
 </template>
+
+<style scoped>
+.respaldo-nota {
+  margin: 0;
+  padding: 12px 18px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+</style>

@@ -21,6 +21,10 @@ export const statusMap = {
     label: "Recibido por transportación",
     tone: "success",
   },
+  // Trámite y Archivo lo tiene: recogido en Transportación (como el recibido por chofer) y
+  // entregado en Tecnología, falta que Tecnología lo verifique (como el entregado en filial).
+  RECIBIDO_TRAMITE_ARCHIVO: { label: "Recibido por Trámite y Archivo", tone: "info" },
+  ENTREGADO_TECNOLOGIA: { label: "Entregado a Tecnología", tone: "warning" },
   ESPERA_TECNOLOGIA: { label: "En espera de tecnología", tone: "warning" },
   // El código en base es EN_REVISION; EN_REVISION_TECNOLOGIA nunca existió como estado, pero
   // se conserva por si alguna vista todavía lo pasa a mano.

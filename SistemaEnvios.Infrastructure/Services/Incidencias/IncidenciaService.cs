@@ -57,6 +57,10 @@ public sealed class IncidenciaService : IIncidenciaService
 
         var enAlcanceEnvio = await _alcance.VerificarAsync(envio.EnvioId, cancellationToken);
         if (enAlcanceEnvio.IsFailure) return Result<int>.Failure(enAlcanceEnvio.Error!, enAlcanceEnvio.ErrorType);
+        // Transportación ve, solo para consulta, lo que Trámite recogió con faltantes: ya no es de su tramo.
+        if (await _alcance.ResolverPerfilAsync(cancellationToken) == PerfilAlcance.Transportacion
+            && !EstadoEnvioCodigos.EtapasTransportacion.Contains(envio.EstadoEnvio.Codigo))
+            return Result<int>.Failure("El envío ya salió del tramo de Transportación: solo puede consultarlo.", ErrorType.Forbidden);
 
         if (envio.EstadoEnvio.EsFinal)
             return Result<int>.Failure("El envío está finalizado y no admite nuevas incidencias.", ErrorType.Conflict);

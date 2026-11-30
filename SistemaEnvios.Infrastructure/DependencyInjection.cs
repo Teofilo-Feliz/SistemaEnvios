@@ -73,6 +73,7 @@ public static class DependencyInjection
         services.AddScoped<RegistroCustodia>();
         services.AddScoped<IEntregaChoferService, EntregaChoferService>();
         services.AddScoped<IChoferService, ChoferService>();
+        services.AddScoped<ITramiteService, TramiteService>();
         services.AddScoped<IParametrosSistemaService, ParametrosSistemaService>();
         services.AddScoped<ProcesadorAlertasCustodia>();
         services.AddScoped<IMonitorCustodiaService, MonitorCustodiaService>();

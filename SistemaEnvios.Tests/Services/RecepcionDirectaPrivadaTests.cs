@@ -65,13 +65,16 @@ public sealed class RecepcionDirectaPrivadaTests
         Assert.Equal(EstadoEnvioCodigos.EnTransito, await EstadoFinalAsync(db));
     }
 
-    /// <summary>El camino del institucional no cambia: se recibe tras la llegada.</summary>
+    /// <summary>
+    /// El institucional se sigue recibiendo tras la llegada a Transportación, pero sin pasar por
+    /// Trámite y Archivo es el respaldo y pide motivo (RecepcionConTramiteTests).
+    /// </summary>
     [Fact]
     public async Task InstitucionalSigueRecibiendoseDesdeRecibidoPorTransportacion()
     {
         await using var db = await SembrarAsync(EstrategiaTransporteEnum.TransportacionInstitucional, EstadoEnvioCodigos.RecibidoPorTransportacion);
 
-        var resultado = await RecibirAsync(db, EstadoRecepcionEquipoEnum.Verificado);
+        var resultado = await RecibirAsync(db, EstadoRecepcionEquipoEnum.Verificado, motivoSinTramite: "Trámite no vino hoy");
 
         Assert.True(resultado.IsSuccess, resultado.Error);
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, await EstadoFinalAsync(db));
@@ -86,7 +89,7 @@ public sealed class RecepcionDirectaPrivadaTests
     }
 
     private static async Task<Application.Common.Result> RecibirAsync(
-        SistemaEnviosDbContext db, EstadoRecepcionEquipoEnum estado)
+        SistemaEnviosDbContext db, EstadoRecepcionEquipoEnum estado, string? motivoSinTramite = null)
     {
         var servicio = Servicio(db);
         var envioId = db.Envios.First().EnvioId;
@@ -95,7 +98,7 @@ public sealed class RecepcionDirectaPrivadaTests
         // El primer guardia está al crear la recepción. Si rechaza, se devuelve ESE motivo: pasar
         // un id vacío al siguiente paso solo produciría un error de validación que esconde la
         // causa real.
-        var creada = await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = envioId });
+        var creada = await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = envioId, MotivoSinTramite = motivoSinTramite });
         if (creada.IsFailure) return Application.Common.Result.Failure(creada.Error!, creada.ErrorType);
 
         var verificado = await servicio.VerificarEquipoAsync(new VerificarEquipoRequest

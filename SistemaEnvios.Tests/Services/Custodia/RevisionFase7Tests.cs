@@ -47,7 +47,7 @@ public sealed class RevisionFase7Tests
         Assert.NotEqual(EscenarioCustodia.UsuarioChofer, evento.UsuarioId); // lo hizo Transportación, no el chofer
         Assert.Contains("Ramón Castillo", evento.Observaciones);
         Assert.Contains("no tiene usuario", evento.Observaciones);
-        Assert.Single(await db.Notificaciones.Where(x => x.Tipo == AvisosDeCustodia.TipoDisponibleParaTecnologia).ToListAsync());
+        Assert.Single(await db.Notificaciones.Where(x => x.Tipo == AvisosDeCustodia.TipoDisponibleParaTramite).ToListAsync());
     }
 
     [Fact]

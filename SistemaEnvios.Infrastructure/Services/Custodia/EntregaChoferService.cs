@@ -708,7 +708,7 @@ public sealed class EntregaChoferService(
         a.FechaFin = fecha;
         registro.Registrar(envioId, TiposEventoCustodia.EntregaEnDestino, usuarioId, fecha, a.AsignacionChoferId, a.ChoferInternoId,
             observaciones: $"Registrada por Transportación en nombre del chofer {chofer}: {motivo}");
-        db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTecnologia(a.Envio, fecha));
+        db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTramite(a.Envio, fecha));
         return await GuardarAsync(ct);
     }
 

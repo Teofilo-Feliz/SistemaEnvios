@@ -46,10 +46,11 @@ public sealed class AccesoChoferSqlServerTests
 
     /// <summary>
     /// El modelo de EF también declara el CHECK: una base creada desde el modelo (las pruebas de
-    /// concurrencia lo hacen) tiene que admitir Tecnología (4) y Chofer (5).
+    /// concurrencia lo hacen) tiene que admitir Tecnología (4), Chofer (5) y Trámite y Archivo (6),
+    /// igual que 20261127_RolTramiteArchivo.sql.
     /// </summary>
     [Fact]
-    public void ElModeloAdmiteLosCincoPerfiles()
+    public void ElModeloAdmiteLosSeisPerfiles()
     {
         // Construir el modelo no abre conexión: corre sin SQL Server.
         using var db = new SistemaEnviosDbContext(new DbContextOptionsBuilder<SistemaEnviosDbContext>()
@@ -58,7 +59,7 @@ public sealed class AccesoChoferSqlServerTests
         var check = db.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model.FindEntityType(typeof(Domain.Entities.PerfilPosicion))!
             .GetCheckConstraints().Single(x => x.ModelName == "CK_PerfilPosicion_Perfil");
 
-        Assert.Equal("Perfil IN (1, 2, 3, 4, 5)", check.Sql);
+        Assert.Equal("Perfil IN (1, 2, 3, 4, 5, 6)", check.Sql);
     }
 
     private static SistemaEnviosDbContext Contexto() => new(

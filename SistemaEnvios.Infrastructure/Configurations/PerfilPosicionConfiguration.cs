@@ -11,6 +11,6 @@ public sealed class PerfilPosicionConfiguration : IEntityTypeConfiguration<Perfi
         b.ToTable("PerfilesPorPosicion");
         b.HasKey(x => x.Posicion);
         b.Property(x => x.Posicion).HasMaxLength(150);
-        b.ToTable(t => t.HasCheckConstraint("CK_PerfilPosicion_Perfil", "Perfil IN (1, 2, 3, 4, 5)"));
+        b.ToTable(t => t.HasCheckConstraint("CK_PerfilPosicion_Perfil", "Perfil IN (1, 2, 3, 4, 5, 6)"));
     }
 }

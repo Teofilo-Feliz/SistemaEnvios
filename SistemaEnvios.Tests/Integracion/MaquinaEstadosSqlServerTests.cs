@@ -56,6 +56,16 @@ public sealed class MaquinaEstadosSqlServerTests
             datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilialConIncidencia);
             // Deshacer un "entregué en la filial" marcado por error (Transportación).
             datos.Add(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.EnTransito);
+            // Trámite y Archivo (20261127_TramiteArchivo.sql): recoge en Transportación y entrega
+            // en Tecnología, que verifica; Tecnología también recibe si Trámite no marcó la
+            // entrega. RECIBIDO_TRANSPORTACION -> RECIBIDO_TECNOLOGIA(_INCIDENCIA), arriba, sigue
+            // como respaldo con motivo.
+            datos.Add(EstadoEnvioCodigos.RecibidoPorTransportacion, EstadoEnvioCodigos.RecibidoPorTramiteArchivo);
+            datos.Add(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.EntregadoATecnologia);
+            datos.Add(EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTecnologia);
+            datos.Add(EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia);
+            datos.Add(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.RecibidoPorTecnologia);
+            datos.Add(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia);
             return datos;
         }
     }

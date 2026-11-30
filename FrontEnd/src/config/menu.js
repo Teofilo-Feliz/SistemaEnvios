@@ -1,4 +1,5 @@
 import {
+  Archive,
   Boxes,
   Building2,
   ClipboardCheck,
@@ -111,6 +112,19 @@ export const GRUPOS = [
       { label: "Recibir envíos", to: "/filial/recepciones", permission: "canReceiveShipment" },
       { label: "Mis equipos", to: "/filial/equipos" },
       // "Equipos fuera" (/filial/equipos-fuera) se abre solo desde el tablero de la filial.
+    ],
+  },
+  {
+    // Trámite y Archivo trabaja en su pantalla sin menú (TramiteLayout). Este grupo es para
+    // cuando abre sus avisos —/notificaciones va dentro del layout general— y quiere volver.
+    // Sin permiso de grupo: lo acota config/modulos.js (solo TramiteArchivo y Global lo ven), y
+    // Global entra a supervisar en solo consulta.
+    key: "tramite",
+    label: "Trámite y Archivo",
+    icon: Archive,
+    items: [
+      { label: "Por recoger y en traslado", to: "/tramite" },
+      { label: "Mi historial", to: "/tramite/historial", permission: "tramite.traslado" },
     ],
   },
   {

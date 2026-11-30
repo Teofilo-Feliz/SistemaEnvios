@@ -58,9 +58,15 @@ public sealed class MaquinaEstados(SistemaEnviosDbContext db)
             && x.EstadoOrigen.Codigo == codigoOrigen && x.EstadoOrigen.Activo
             && x.EstadoDestino.Codigo == codigoDestino && x.EstadoDestino.Activo, ct);
 
-    /// <summary>Mismo criterio que EstadoEnvioService: los estados de llegada ocurren en el destino.</summary>
+    /// <summary>
+    /// Los estados de llegada ocurren en el destino. Mismo criterio que
+    /// EstadoEnvioService.DeterminarUbicacion, que no lista los finales con incidencia porque esos
+    /// solo los fija la recepción, nunca un cambio de estado a mano.
+    /// </summary>
     private static bool EsLlegada(string codigo) =>
         codigo is EstadoEnvioCodigos.RecibidoPorTransportacion or EstadoEnvioCodigos.EnEsperaDeTecnologia
+            // El tramo de Trámite y Archivo ocurre en la sede, que es el destino de la ida.
+            or EstadoEnvioCodigos.RecibidoPorTramiteArchivo or EstadoEnvioCodigos.EntregadoATecnologia
             or EstadoEnvioCodigos.EnProcesoDeRevision or EstadoEnvioCodigos.RecibidoPorTecnologia
             or EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia
             or EstadoEnvioCodigos.PendienteRecepcionFilial or EstadoEnvioCodigos.RecibidoEnFilial

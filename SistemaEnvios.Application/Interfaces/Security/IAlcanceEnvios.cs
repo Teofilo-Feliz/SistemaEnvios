@@ -25,7 +25,15 @@ public enum PerfilAlcance
     /// Chofer de Transportación. Ve solo los envíos que tiene asignados (una AsignacionChofer
     /// activa a su nombre), sin importar la filial. Es el alcance más acotado del sistema.
     /// </summary>
-    Chofer = 5
+    Chofer = 5,
+    /// <summary>
+    /// Trámite y Archivo: lleva los equipos de Transportación a Tecnología, sin importar la filial.
+    /// </summary>
+    /// <remarks>
+    /// Mientras su alcance no esté implementado no ve ningún envío: cae en la rama por defecto de
+    /// AlcanceEnvios, igual que <see cref="SinAlcance"/>.
+    /// </remarks>
+    TramiteArchivo = 6
 }
 
 public static class PerfilAlcanceExtensiones
@@ -67,6 +75,8 @@ public static class PerfilAlcanceExtensiones
         PerfilAlcance.Tecnologia,
         PerfilAlcance.Transportacion,
         PerfilAlcance.Filial,
+        // Solo el tramo Transportación -> Tecnología: menos que una filial, más que un chofer.
+        PerfilAlcance.TramiteArchivo,
         // Al final: dar el rol de chofer a quien ya tenía otro nunca le quita alcance.
         PerfilAlcance.Chofer
     ];

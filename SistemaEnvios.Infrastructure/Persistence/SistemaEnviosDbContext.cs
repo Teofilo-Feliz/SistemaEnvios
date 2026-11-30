@@ -29,6 +29,7 @@ public class SistemaEnviosDbContext(DbContextOptions<SistemaEnviosDbContext> opt
     public DbSet<PerfilPosicion> PerfilesPorPosicion => Set<PerfilPosicion>();
     public DbSet<AsignacionChofer> AsignacionesChofer => Set<AsignacionChofer>();
     public DbSet<EventoCustodia> EventosCustodia => Set<EventoCustodia>();
+    public DbSet<TrasladoTramite> TrasladosTramite => Set<TrasladoTramite>();
     public DbSet<ParametroSistema> ParametrosSistema => Set<ParametroSistema>();
     public DbSet<ParametroSistemaHistorial> ParametrosSistemaHistorial => Set<ParametroSistemaHistorial>();
     public DbSet<TipoIncidencia> TiposIncidencia => Set<TipoIncidencia>();

@@ -27,13 +27,14 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
             return Result<PaginaResponse<NotificacionResponse>>.Failure(
                 "Estos avisos son de Tecnología. Consulte los suyos en la campana.", ErrorType.Forbidden);
 
-        // El aviso a Tecnología dice "hay un envío esperando en Transportación". En cuanto lo
-        // retiran deja de ser cierto, así que desaparece solo. Eso es lo que sustituye al acuse
-        // de lectura: el aviso lo cierra el trabajo hecho, no un botón de "ya lo vi".
+        // El aviso a Tecnología dice "hay un envío esperándote". En cuanto lo reciben deja de ser
+        // cierto, así que desaparece solo. Eso es lo que sustituye al acuse de lectura: el aviso
+        // lo cierra el trabajo hecho, no un botón de "ya lo vi". Los envíos internos que llegan a
+        // Transportación ya no le avisan a Tecnología (le avisan a Trámite y Archivo).
         var q = db.Notificaciones.AsNoTracking().Where(x =>
             x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
             && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
-            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion);
+            && EstadosEsperandoATecnologia.Contains(x.Envio!.EstadoEnvio.Codigo));
 
         return Result<PaginaResponse<NotificacionResponse>>.Success(await PaginarAsync(q, request, ct));
     }
@@ -45,6 +46,7 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     ///   (filial y Transportación); le llega una sola, la de Transportación, que cubre todas las
     ///   filiales. Es el único que puede pedir también las ya resueltas.
     /// - Tecnología: solo el aviso de envíos esperando a ser retirados.
+    /// - Trámite y Archivo: solo los suyos (envíos por recoger en Transportación y sus alertas).
     /// - Transportación: las alertas de custodia de todas las filiales.
     /// - Filial: las alertas de custodia de sus envíos (los que salen de ella o van hacia ella).
     /// </summary>
@@ -59,6 +61,7 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
             PerfilAlcance.Global => q.Where(x => x.DestinatarioRol != AvisosDeCustodia.DestinoFilial),
             PerfilAlcance.Tecnologia => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia),
             PerfilAlcance.Transportacion => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion),
+            PerfilAlcance.TramiteArchivo => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTramite),
             PerfilAlcance.Filial when filial.HasValue => q.Where(x =>
                 x.DestinatarioRol == AvisosDeCustodia.DestinoFilial
                 && (x.Envio!.UbicacionOrigen.FilialExternaId == filial || x.Envio!.UbicacionDestino.FilialExternaId == filial)),
@@ -95,7 +98,18 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     /// <summary>
     /// Un aviso se cierra solo cuando deja de ser cierto; lo cierra el trabajo hecho, no un
     /// "ya lo vi":
-    /// - a Tecnología, envío por retirar: cuando lo retiran de Transportación;
+    /// - a Trámite y Archivo, envío por recoger y envío sin recoger (alerta por tiempo): cuando sale
+    ///   de RECIBIDO_TRANSPORTACION (lo recoge), Tecnología abre su recepción de respaldo (ya no se
+    ///   puede recoger) o Trámite lo reporta sin equipos para recoger (todos "Falta": ya no es suyo);
+    /// - a Tecnología, envío sin equipos para recoger: la regla general de abajo (sigue pendiente
+    ///   mientras el envío esté en RECIBIDO_TRANSPORTACION y se cierra cuando lo recibe);
+    /// - a Trámite y Archivo, traslado demorado (alerta por tiempo): cuando sale de
+    ///   RECIBIDO_TRAMITE_ARCHIVO (lo entrega en Tecnología o Tecnología lo recibe);
+    /// - a Transportación, faltantes al recoger, y a Trámite, recepción sin Trámite: cuando
+    ///   Tecnología lo recibe (RECIBIDO_TECNOLOGIA o RECIBIDO_TECNOLOGIA_INCIDENCIA);
+    /// - a Tecnología, envío que la espera: cuando lo recibe (sale de ENTREGADO_TECNOLOGIA o
+    ///   RECIBIDO_TRAMITE_ARCHIVO; el privado, de ESPERA_TECNOLOGIA; los viejos, de
+    ///   RECIBIDO_TRANSPORTACION). El aviso de ticket rechazado por GLPI no entra en esta regla;
     /// - escaneo sin confirmar: cuando el chofer confirma o rechaza, o se entrega a otro chofer;
     /// - recepción pendiente: cuando la filial verifica los equipos;
     /// - QR vencido: cuando se vuelve a entregar, o el envío sigue su camino;
@@ -105,7 +119,10 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     /// - tickets sin validar (solo Global): cuando ya no queda ninguno sin validar en el envío;
     /// - GLPI responde de nuevo: cuando alguien enciende la validación.
     /// </summary>
-    private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q) => q.Where(x =>
+    private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q)
+    {
+        var sinEquiposParaRecoger = SinEquiposParaRecoger.Ids(db);
+        return q.Where(x =>
         (x.Tipo == RevisionTicketGlpi.TipoAvisoRechazo
             && x.Envio!.Equipos.Any(e => e.TicketSinValidar && e.MotivoRechazoTicket != null))
         || (x.Tipo == RevisionTicketGlpi.TipoAvisoSinValidar
@@ -114,7 +131,20 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
             && db.ParametrosSistema.Any(p => p.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva && p.Valor == 0))
         || (x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
             && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
-            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion)
+            && EstadosEsperandoATecnologia.Contains(x.Envio!.EstadoEnvio.Codigo))
+        // Por recoger / sin recoger: Trámite deja de responder si ya lo reportó sin equipos para
+        // recoger (todos "Falta"); desde ahí el aviso es de Tecnología.
+        || ((x.Tipo == AvisosDeCustodia.TipoDisponibleParaTramite || x.Tipo == AvisosDeCustodia.TipoSinRecoger)
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion
+            && !db.Recepciones.Any(r => r.EnvioId == x.EnvioId)
+            && !sinEquiposParaRecoger.Contains(x.Envio!.EnvioId))
+        || (x.Tipo == AvisosDeCustodia.TipoTrasladoDemorado
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo)
+        // Faltantes al recoger (a Transportación) y recepción sin Trámite (a Trámite): siguen
+        // abiertos hasta que Tecnología termina de recibir.
+        || ((x.Tipo == AvisosDeCustodia.TipoFaltanteEnRecogida || x.Tipo == AvisosDeCustodia.TipoRecepcionSinTramite)
+            && x.Envio!.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologia
+            && x.Envio!.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia)
         || (x.Tipo == AvisosDeCustodia.TipoEscaneoSinConfirmar
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer
             && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion))
@@ -137,6 +167,23 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
                 || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransportacion
                 || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.IncidenciaEnTransportacion)
             && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion)));
+    }
+
+    /// <summary>
+    /// Estados en los que el aviso a Tecnología sigue siendo cierto: el envío la espera. Trámite lo
+    /// entregó (ENTREGADO_TECNOLOGIA) o lo trae sin haber marcado la entrega
+    /// (RECIBIDO_TRAMITE_ARCHIVO, que Tecnología también puede recibir). El privado, que no pasa
+    /// por Transportación ni por Trámite, la espera en ESPERA_TECNOLOGIA. RECIBIDO_TRANSPORTACION
+    /// se conserva por los avisos creados antes de Trámite y Archivo: los internos nuevos ya no
+    /// avisan a Tecnología al llegar a la sede.
+    /// </summary>
+    private static readonly string[] EstadosEsperandoATecnologia =
+    [
+        EstadoEnvioCodigos.EnEsperaDeTecnologia,
+        EstadoEnvioCodigos.RecibidoPorTransportacion,
+        EstadoEnvioCodigos.RecibidoPorTramiteArchivo,
+        EstadoEnvioCodigos.EntregadoATecnologia
+    ];
 
     // Antes se cortaba con Take(100) fijo: el usuario no sabía que había más ni podía llegar a
     // ellas. Ahora el corte es una página y el total dice cuántas quedan.

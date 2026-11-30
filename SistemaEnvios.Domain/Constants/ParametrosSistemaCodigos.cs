@@ -12,6 +12,12 @@ public static class ParametrosSistemaCodigos
     /// <summary>Horas desde que el chofer entregó en la filial sin que la filial reciba.</summary>
     public const string HorasAlertaRecepcionFilial = "HORAS_ALERTA_RECEPCION_FILIAL";
 
+    /// <summary>Horas desde que el envío llegó a Transportación sin que Trámite y Archivo lo recoja.</summary>
+    public const string HorasAlertaRecogidaTramite = "HORAS_ALERTA_RECOGIDA_TRAMITE";
+
+    /// <summary>Horas desde que Trámite y Archivo recogió el envío sin entregarlo en Tecnología.</summary>
+    public const string HorasAlertaTrasladoTramite = "HORAS_ALERTA_TRASLADO_TRAMITE";
+
     /// <summary>Cada cuántos minutos se revisan alertas y vencimientos.</summary>
     public const string MinIntervaloRevisionAlertas = "MIN_INTERVALO_REVISION_ALERTAS";
 

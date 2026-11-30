@@ -8,6 +8,6 @@ namespace SistemaEnvios.Domain.Entities;
 public class PerfilPosicion
 {
     public string Posicion { get; set; } = null!;
-    /// <summary>Corresponde a PerfilAlcance: 1 Global, 2 Transportación, 3 Filial.</summary>
+    /// <summary>Corresponde a PerfilAlcance: 1 Global, 2 Transportación, 3 Filial, 4 Tecnología, 5 Chofer, 6 Trámite y Archivo.</summary>
     public byte Perfil { get; set; }
 }

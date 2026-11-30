@@ -1,0 +1,150 @@
+/*
+ * Trámite y Archivo en pantallas anchas. En el teléfono es la misma columna del chofer
+ * (pantalla-movil.css); en una PC o tableta horizontal la columna de 560 px quedaba como una tira
+ * en medio de la pantalla, así que aquí el trabajo se reparte en columnas.
+ *
+ * Todo cuelga de .tramite-layout para no tocar la pantalla del chofer, que comparte las clases
+ * chofer-*. Los colores son los institucionales (variables del tema): aquí solo cambia la
+ * composición.
+ */
+
+/* ---- Piezas que valen en cualquier ancho ---- */
+
+.tramite-tablero,
+.tramite-recoger,
+.tramite-historial {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+/* Dentro de las rejillas el espacio lo pone el gap, no el margen de cada tarjeta. */
+.tramite-tablero .chofer-card,
+.tramite-recoger .chofer-card,
+.tramite-historial .chofer-card,
+.tramite-tablero .chofer-aviso,
+.tramite-recoger .chofer-aviso,
+.tramite-historial .chofer-aviso {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.tramite-columna {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.tramite-herramientas {
+  display: grid;
+  gap: 10px;
+}
+.tramite-dias {
+  display: grid;
+  gap: 12px;
+}
+
+/* ---- Tableta vertical: más aire, misma columna ---- */
+
+@media (min-width: 600px) {
+  .tramite-layout .chofer-main {
+    max-width: 720px;
+    padding: 20px 20px 48px;
+  }
+  .tramite-layout .chofer-header {
+    padding-inline: max(20px, calc((100% - 720px) / 2 + 20px));
+  }
+  /* Las herramientas del pie, una al lado de la otra. */
+  .tramite-herramientas {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---- PC y tableta horizontal ---- */
+
+@media (min-width: 900px) {
+  .tramite-layout .chofer-main {
+    max-width: 1180px;
+    padding: 24px 32px 56px;
+  }
+  /* La cabecera alinea el logo y los íconos con el borde del contenido, no con la ventana. */
+  .tramite-layout .chofer-header {
+    padding-inline: max(32px, calc((100% - 1180px) / 2 + 32px));
+  }
+  .tramite-layout .chofer-card {
+    padding: 18px 20px;
+  }
+  .tramite-layout .chofer-card h2 {
+    font-size: 16px;
+    margin-bottom: 12px;
+  }
+
+  /* Botones de herramienta: a su ancho, no a lo ancho de la pantalla. */
+  .tramite-herramientas {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .tramite-herramientas .chofer-boton {
+    width: auto;
+    min-height: 44px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+
+  /* Inicio: lo que espera en Transportación | lo que va camino a Tecnología. Las herramientas
+     suben arriba a la derecha; en el teléfono siguen al final, donde las encuentra el pulgar. */
+  .tramite-tablero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px 20px;
+  }
+  /* Por orden y no por áreas con nombre: sin avisos no queda una fila vacía con su hueco. */
+  .tramite-tablero > .tramite-avisos,
+  .tramite-tablero > .tramite-herramientas {
+    grid-column: 1 / -1;
+  }
+  .tramite-tablero > .tramite-herramientas {
+    order: -1;
+  }
+  .tramite-tablero > .tramite-avisos {
+    order: -2;
+  }
+
+  /* Recoger: los equipos a verificar a la izquierda y el resumen con "Confirmar" fijo a la
+     derecha, siempre a la vista aunque la lista sea larga. */
+  .tramite-recoger {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+  }
+  .tramite-recoger > .tramite-panel {
+    position: sticky;
+    top: 92px;
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: var(--shadow);
+  }
+  .tramite-panel .chofer-aviso {
+    margin-bottom: 12px;
+  }
+
+  /* Historial: el regreso arriba a su ancho, las fechas sin estirarse a toda la pantalla y los
+     días en rejilla. */
+  .tramite-filtros {
+    justify-items: start;
+  }
+  .tramite-filtros > .chofer-boton {
+    width: auto;
+    min-height: 44px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+  .tramite-filtros > .chofer-card {
+    width: 100%;
+  }
+  .tramite-filtros .rango {
+    max-width: 520px;
+  }
+  .tramite-dias {
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 16px;
+  }
+}

@@ -8,23 +8,32 @@ using SistemaEnvios.Infrastructure.Persistence;
 
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
-/// <summary>Lo que hizo una revisión. Errores cuenta las asignaciones que no se pudieron procesar.</summary>
-public sealed record ResultadoRevisionCustodia(int AlertasEscaneo, int QrVencidos, int AlertasRecepcion, int Errores)
+/// <summary>
+/// Lo que hizo una revisión. Errores cuenta las asignaciones y los envíos que no se pudieron procesar.
+/// </summary>
+public sealed record ResultadoRevisionCustodia(
+    int AlertasEscaneo, int QrVencidos, int AlertasRecepcion, int AlertasSinRecoger, int AlertasTrasladoDemorado, int Errores)
 {
-    public bool HuboActividad => AlertasEscaneo + QrVencidos + AlertasRecepcion + Errores > 0;
+    public bool HuboActividad =>
+        AlertasEscaneo + QrVencidos + AlertasRecepcion + AlertasSinRecoger + AlertasTrasladoDemorado + Errores > 0;
 }
 
 /// <summary>
 /// Revisa las entregas a chofer que se quedaron a medias: el chofer escaneó y no confirma (alerta),
 /// nadie escaneó el QR (vence y el envío vuelve a quien lo entregó), o el chofer dejó el envío en
-/// la filial y la filial no lo verifica (alerta). Los tiempos se leen de ParametrosSistema en cada
-/// revisión, así que un cambio del superadministrador vale desde la siguiente.
+/// la filial y la filial no lo verifica (alerta). Y el tramo de Trámite y Archivo: un envío que
+/// espera demasiado en Transportación sin que lo recojan, o que Trámite recogió y no llega a
+/// Tecnología (alertas a Trámite). Los tiempos se leen de ParametrosSistema en cada revisión, así
+/// que un cambio del superadministrador vale desde la siguiente.
 /// </summary>
 /// <remarks>
 /// Cada asignación se procesa y se guarda por separado, partiendo de cero (se vuelve a leer y a
 /// comprobar): un error en una no detiene a las demás, y si otra instancia del API la procesó
 /// entretanto, el RowVersion lo detecta y aquí simplemente se omite. Las alertas no son
 /// notificaciones: se marcan en la asignación (una sola vez) y se muestran como alertas abiertas.
+/// Las de Trámite y Archivo no tienen asignación: cada envío se procesa por separado igual, y la
+/// marca de "ya se avisó" es su evento de custodia con fecha posterior a la entrada al estado
+/// (una alerta por envío y por entrada).
 /// </remarks>
 public sealed class ProcesadorAlertasCustodia(
     SistemaEnviosDbContext db,
@@ -41,10 +50,14 @@ public sealed class ProcesadorAlertasCustodia(
         var minEscaneo = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.MinAlertaEscaneo, ct);
         var horasVencimiento = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasVencimientoQr, ct);
         var horasRecepcion = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasAlertaRecepcionFilial, ct);
+        var horasRecogida = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasAlertaRecogidaTramite, ct);
+        var horasTraslado = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasAlertaTrasladoTramite, ct);
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var limiteEscaneo = ahora.AddMinutes(-minEscaneo);
         var limiteVencimiento = ahora.AddHours(-horasVencimiento);
         var limiteRecepcion = ahora.AddHours(-horasRecepcion);
+        var limiteRecogida = ahora.AddHours(-horasRecogida);
+        var limiteTraslado = ahora.AddHours(-horasTraslado);
         var errores = 0;
 
         var porAlertarEscaneo = await db.AsignacionesChofer.AsNoTracking()
@@ -54,7 +67,7 @@ public sealed class ProcesadorAlertasCustodia(
         var alertasEscaneo = 0;
         foreach (var id in porAlertarEscaneo)
         {
-            var r = await ProcesarAsync(id, "alerta de escaneo", () => AlertarEscaneoAsync(id, limiteEscaneo, ahora, ct), ct);
+            var r = await ProcesarAsync(DeAsignacion, id, "alerta de escaneo", () => AlertarEscaneoAsync(id, limiteEscaneo, ahora, ct), ct);
             if (r is null) errores++; else if (r == Desenlace.Hecho) alertasEscaneo++;
         }
 
@@ -71,7 +84,7 @@ public sealed class ProcesadorAlertasCustodia(
         var vencidos = 0;
         foreach (var id in porVencer)
         {
-            var r = await ProcesarAsync(id, "vencimiento del QR",
+            var r = await ProcesarAsync(DeAsignacion, id, "vencimiento del QR",
                 () => VencerAsync(id, limiteVencimiento, horasVencimiento, ahora, ct), ct);
             if (r is null) errores++; else if (r == Desenlace.Hecho) vencidos++;
         }
@@ -84,16 +97,41 @@ public sealed class ProcesadorAlertasCustodia(
         var alertasRecepcion = 0;
         foreach (var id in porAlertarRecepcion)
         {
-            var r = await ProcesarAsync(id, "alerta de recepción", () => AlertarRecepcionAsync(id, limiteRecepcion, ahora, ct), ct);
+            var r = await ProcesarAsync(DeAsignacion, id, "alerta de recepción", () => AlertarRecepcionAsync(id, limiteRecepcion, ahora, ct), ct);
             if (r is null) errores++; else if (r == Desenlace.Hecho) alertasRecepcion++;
         }
 
+        var porAlertarSinRecoger = await SinRecogerQuery(limiteRecogida).Select(x => x.EnvioId).ToListAsync(ct);
+        var sinEquipos = await SinEquiposParaRecoger.EntreAsync(db, porAlertarSinRecoger, ct);
+        var alertasSinRecoger = 0;
+        foreach (var id in porAlertarSinRecoger.Where(x => !sinEquipos.Contains(x)))
+        {
+            var r = await ProcesarAsync(DeEnvio, id, "alerta de envío sin recoger",
+                () => AlertarSinRecogerAsync(id, limiteRecogida, horasRecogida, ahora, ct), ct);
+            if (r is null) errores++; else if (r == Desenlace.Hecho) alertasSinRecoger++;
+        }
+
+        var porAlertarTraslado = await TrasladoDemoradoQuery(limiteTraslado).Select(x => x.TrasladoTramiteId).ToListAsync(ct);
+        var alertasTraslado = 0;
+        foreach (var id in porAlertarTraslado)
+        {
+            var r = await ProcesarAsync(DeTraslado, id, "alerta de traslado demorado",
+                () => AlertarTrasladoDemoradoAsync(id, limiteTraslado, horasTraslado, ahora, ct), ct);
+            if (r is null) errores++; else if (r == Desenlace.Hecho) alertasTraslado++;
+        }
+
         db.ChangeTracker.Clear();
-        return new ResultadoRevisionCustodia(alertasEscaneo, vencidos, alertasRecepcion, errores);
+        return new ResultadoRevisionCustodia(alertasEscaneo, vencidos, alertasRecepcion, alertasSinRecoger, alertasTraslado, errores);
     }
 
+    // Para el registro de errores: qué se estaba procesando.
+    private const string DeAsignacion = "la asignación de chofer";
+    private const string DeEnvio = "el envío";
+    private const string DeTraslado = "el traslado de Trámite";
+
+    /// <param name="sobre">Qué se procesa (asignación, envío o traslado), para el registro.</param>
     /// <returns>El desenlace, o null si falló (queda en el registro y se sigue con las demás).</returns>
-    private async Task<Desenlace?> ProcesarAsync(int asignacionId, string que, Func<Task<Desenlace>> trabajo, CancellationToken ct)
+    private async Task<Desenlace?> ProcesarAsync(string sobre, int id, string que, Func<Task<Desenlace>> trabajo, CancellationToken ct)
     {
         try
         {
@@ -111,13 +149,84 @@ public sealed class ProcesadorAlertasCustodia(
         }
         catch (Exception ex)
         {
-            log.LogError(ex, "Falló la {Que} de la asignación de chofer {AsignacionId}.", que, asignacionId);
+            log.LogError(ex, "Falló la {Que} de {Sobre} {Id}.", que, sobre, id);
             return null;
         }
         finally
         {
             db.ChangeTracker.Clear();
         }
+    }
+
+    /// <summary>
+    /// Envíos internos hacia Tecnología que esperan en Transportación (RECIBIDO_TRANSPORTACION) desde
+    /// antes de <paramref name="limite"/>, sin recepción abierta ni traslado, y sin alerta desde que
+    /// entraron al estado. La entrada es el último historial hacia RECIBIDO_TRANSPORTACION (si no
+    /// hay, la última modificación del envío, igual que la bandeja de Trámite). Los "sin equipos
+    /// para recoger" se descartan aparte (<see cref="SinEquiposParaRecoger"/>).
+    /// </summary>
+    private IQueryable<CandidatoSinRecoger> SinRecogerQuery(DateTime limite) => db.Envios.AsNoTracking()
+        .Where(x => x.Direccion == DireccionEnvioEnum.HaciaTecnologia
+            && x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion
+            && x.Transporte != null
+            && x.Transporte.TipoTransporte.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional
+            && !db.Recepciones.Any(r => r.EnvioId == x.EnvioId)
+            && !db.TrasladosTramite.Any(t => t.EnvioId == x.EnvioId && t.Activo))
+        .Select(x => new CandidatoSinRecoger
+        {
+            EnvioId = x.EnvioId,
+            Entrada = db.HistorialEstadosEnvio
+                .Where(h => h.EnvioId == x.EnvioId && h.EstadoEnvioId == x.EstadoEnvioId)
+                .Max(h => (DateTime?)h.Fecha) ?? x.FechaModificacion ?? x.FechaCreacion
+        })
+        .Where(x => x.Entrada <= limite
+            && !db.EventosCustodia.Any(ev => ev.EnvioId == x.EnvioId
+                && ev.Tipo == TiposEventoCustodia.AlertaSinRecoger && ev.Fecha >= x.Entrada));
+
+    private sealed class CandidatoSinRecoger
+    {
+        public int EnvioId { get; init; }
+        public DateTime Entrada { get; init; }
+    }
+
+    /// <summary>
+    /// Traslados de Trámite abiertos (recogido y sin entregar, el envío en RECIBIDO_TRAMITE_ARCHIVO)
+    /// desde antes de <paramref name="limite"/>, sin alerta desde la recogida. La recogida es la
+    /// entrada al estado: el mismo paso crea el traslado y el historial, con la misma fecha.
+    /// </summary>
+    private IQueryable<TrasladoTramite> TrasladoDemoradoQuery(DateTime limite) => db.TrasladosTramite.AsNoTracking()
+        .Where(x => x.Activo && x.FechaEntrega == null
+            && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo
+            && x.FechaRecogida <= limite
+            && !db.EventosCustodia.Any(ev => ev.EnvioId == x.EnvioId
+                && ev.Tipo == TiposEventoCustodia.AlertaTrasladoDemorado && ev.Fecha >= x.FechaRecogida));
+
+    private async Task<Desenlace> AlertarSinRecogerAsync(int envioId, DateTime limite, int horas, DateTime ahora, CancellationToken ct)
+    {
+        // Se vuelve a comprobar todo: entre la consulta y aquí pudo recogerse o recibirse.
+        if (!await SinRecogerQuery(limite).AnyAsync(x => x.EnvioId == envioId, ct)
+            || (await SinEquiposParaRecoger.EntreAsync(db, [envioId], ct)).Count > 0)
+            return Desenlace.Omitido;
+
+        var envio = await db.Envios.AsNoTracking().SingleAsync(x => x.EnvioId == envioId, ct);
+        registro.Registrar(envioId, TiposEventoCustodia.AlertaSinRecoger, null, ahora,
+            observaciones: $"El envío lleva más de {horas} h en Transportación sin que Trámite y Archivo lo recoja.");
+        db.Notificaciones.Add(AvisosDeCustodia.SinRecoger(envio, horas, ahora));
+        await db.SaveChangesAsync(ct);
+        return Desenlace.Hecho;
+    }
+
+    private async Task<Desenlace> AlertarTrasladoDemoradoAsync(int trasladoId, DateTime limite, int horas, DateTime ahora, CancellationToken ct)
+    {
+        var t = await TrasladoDemoradoQuery(limite).Include(x => x.Envio)
+            .SingleOrDefaultAsync(x => x.TrasladoTramiteId == trasladoId, ct);
+        if (t is null) return Desenlace.Omitido;
+
+        registro.Registrar(t.EnvioId, TiposEventoCustodia.AlertaTrasladoDemorado, null, ahora,
+            observaciones: $"{t.NombreUsuario} recogió el envío hace más de {horas} h y no lo ha entregado en Tecnología.");
+        db.Notificaciones.Add(AvisosDeCustodia.TrasladoDemorado(t.Envio, t.NombreUsuario, horas, ahora));
+        await db.SaveChangesAsync(ct);
+        return Desenlace.Hecho;
     }
 
     private async Task<Desenlace> AlertarEscaneoAsync(int asignacionId, DateTime limite, DateTime ahora, CancellationToken ct)

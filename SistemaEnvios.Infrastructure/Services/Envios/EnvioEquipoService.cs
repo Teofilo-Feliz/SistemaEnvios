@@ -152,7 +152,12 @@ public sealed class EnvioEquipoService(
             .OrderBy(x => x.EnvioEquipoId)
             .PaginarAsync(request, x => new EnvioEquipoResponse(x.EnvioEquipoId, x.EnvioId, x.EquipoId, x.NumeroTicket, x.UsuarioSolicitanteId, x.Observaciones, x.EnvioEquipoOrigenId,
                 db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante),
-                x.TicketSinValidar), cancellationToken);
+                x.TicketSinValidar,
+                // Dañado al recoger (Trámite) o en el camino: la recepción lo arranca con incidencia.
+                db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Dano),
+                // Incompleto al recoger: qué le falta, para que la recepción lo diga.
+                db.Incidencias.Where(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Incompleto)
+                    .OrderByDescending(i => i.IncidenciaId).Select(i => i.Descripcion).FirstOrDefault()), cancellationToken);
 
         return Result<PaginaResponse<EnvioEquipoResponse>>.Success(pagina);
     }

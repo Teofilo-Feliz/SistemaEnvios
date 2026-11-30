@@ -604,6 +604,11 @@ useRefrescoAlVolver(load);
         <div>
           <span class="eyebrow">Estado actual</span
           ><StatusBadge :status="stateCode(shipment.estadoEnvioId)" />
+          <!-- Solo en RECIBIDO_TRAMITE_ARCHIVO y ENTREGADO_TECNOLOGIA: el backend lo deja vacío
+               en cualquier otro estado. -->
+          <span v-if="shipment.responsableTramite" class="responsable-tramite"
+            >Lo tiene: {{ shipment.responsableTramite }} · Trámite y Archivo</span
+          >
         </div>
         <span class="shipment-code">{{ shipment.numeroEnvio }}</span>
       </div>
@@ -896,6 +901,13 @@ useRefrescoAlVolver(load);
 }
 .detail-grid > * {
   min-width: 0;
+}
+.shipment-title > div {
+  flex-wrap: wrap;
+}
+.responsable-tramite {
+  font-size: 12px;
+  color: var(--muted);
 }
 .observaciones-envio {
   margin: 0;

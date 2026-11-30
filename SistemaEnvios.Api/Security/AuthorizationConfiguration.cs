@@ -16,6 +16,7 @@ public static class AuthorizationConfiguration
         PermissionNames.TransportesAdministrar,
         PermissionNames.TransportesChofer,
         PermissionNames.ParametrosAdministrar,
+        PermissionNames.TramiteTraslado,
         PermissionNames.RecepcionesGestionar,
         PermissionNames.IncidenciasGestionar,
         PermissionNames.EquiposGestionar,
@@ -34,6 +35,13 @@ public static class AuthorizationConfiguration
             {
                 options.AddPolicy(permission, policy =>
                     policy.RequireAssertion(context => HasPermission(context.User, permission)));
+            }
+
+            // Basta cualquiera de los permisos de la lista (PoliticasCompuestas).
+            foreach (var (politica, permisos) in PoliticasCompuestas.Permisos)
+            {
+                options.AddPolicy(politica, policy =>
+                    policy.RequireAssertion(context => permisos.Any(p => HasPermission(context.User, p))));
             }
         });
 

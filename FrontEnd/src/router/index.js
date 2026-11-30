@@ -179,8 +179,10 @@ const routes = [
         // cada uno. La ruta vieja de Tecnología redirige aquí para no romper enlaces guardados.
         path: "notificaciones",
         name: "notificaciones",
+        // Trámite y Archivo solo tiene tramite.traslado: entra igual (en el backend, la política
+        // notificaciones.propias de api/notificaciones/mias, lo único que llama esta pantalla).
         component: () => import("@/views/tecnologia/TecnologiaNotificaciones.vue"),
-        meta: { permission: "envios.consultar" },
+        meta: { permission: ["envios.consultar", "tramite.traslado"] },
       },
       { path: "tecnologia/notificaciones", redirect: "/notificaciones" },
       // Una sola pantalla de recepción para las dos direcciones del flujo: el backend ya
@@ -289,7 +291,8 @@ const routes = [
         path: "perfil",
         name: "profile",
         component: PlaceholderView,
-        meta: { permission: "envios.consultar", title: "Mi perfil" },
+        // api/perfil no exige permiso (solo sesión); aquí basta cualquiera de los dos.
+        meta: { permission: ["envios.consultar", "tramite.traslado"], title: "Mi perfil" },
       },
       {
         path: "preferencias",
@@ -336,6 +339,34 @@ const routes = [
         name: "chofer-salida",
         component: () => import("@/views/chofer/ChoferSalida.vue"),
         meta: { permission: "transportes.chofer" },
+      },
+    ],
+  },
+  // Trámite y Archivo recoge en Transportación y entrega en Tecnología desde el teléfono: la misma
+  // pantalla sin menú que el chofer. "Recoger" recibe los envíos elegidos en ?envios=1,2,3.
+  {
+    path: "/tramite",
+    component: () => import("@/layouts/TramiteLayout.vue"),
+    children: [
+      {
+        path: "",
+        name: "tramite-inicio",
+        component: () => import("@/views/tramite/TramiteInicio.vue"),
+        // El superadministrador (Global) la abre en solo consulta para supervisar: el backend le
+        // deja leer (política tramite.consulta) pero no operar.
+        meta: { permission: ["tramite.traslado", "envios.consultar"] },
+      },
+      {
+        path: "recoger",
+        name: "tramite-recoger",
+        component: () => import("@/views/tramite/TramiteRecoger.vue"),
+        meta: { permission: "tramite.traslado" },
+      },
+      {
+        path: "historial",
+        name: "tramite-historial",
+        component: () => import("@/views/tramite/TramiteHistorial.vue"),
+        meta: { permission: "tramite.traslado" },
       },
     ],
   },
@@ -396,8 +427,9 @@ router.beforeEach(async (to) => {
     return { path: inicio === to.path ? "/unauthorized" : inicio };
   }
 
+  // meta.permission es un permiso o una lista de permisos de la que basta uno.
   const permission = to.meta.permission;
-  if (!permission || auth.can(permission)) return true;
+  if (!permission || [].concat(permission).some((p) => auth.can(p))) return true;
   const inicio = auth.moduloInicio;
   return { path: inicio === to.path ? "/unauthorized" : inicio };
 });

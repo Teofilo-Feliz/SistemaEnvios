@@ -75,7 +75,7 @@ public sealed class ModuloConfiguracionTests
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.DoesNotContain(r.Value!, x => x.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva);
-        Assert.Equal(4, r.Value!.Count);
+        Assert.Equal(6, r.Value!.Count);
     }
 
     // ───────────── GLPI ─────────────
@@ -331,7 +331,9 @@ public sealed class ModuloConfiguracionTests
     {
         await using var db = await ContextoAsync();
         var servicio = TiposIncidencia(db, Global);
+        // Ámbito EQUIPO: DANO, INCOMPLETO y FALTANTE. Se apagan dos; el último no se deja.
         Assert.True((await servicio.CambiarActivoAsync(TiposIncidenciaCodigo.Dano, false)).IsSuccess);
+        Assert.True((await servicio.CambiarActivoAsync(TiposIncidenciaCodigo.Incompleto, false)).IsSuccess);
 
         var r = await servicio.CambiarActivoAsync(TiposIncidenciaCodigo.Faltante, false);
 
@@ -416,6 +418,7 @@ public sealed class ModuloConfiguracionTests
         public const string Averia = Domain.Constants.TiposIncidencia.Averia;
         public const string Faltante = Domain.Constants.TiposIncidencia.Faltante;
         public const string Dano = Domain.Constants.TiposIncidencia.Dano;
+        public const string Incompleto = Domain.Constants.TiposIncidencia.Incompleto;
         public const string Otro = Domain.Constants.TiposIncidencia.Otro;
     }
 

@@ -74,10 +74,16 @@ public sealed class AlcanceEnvios(
         {
             PerfilAlcance.Global or PerfilAlcance.Tecnologia => query,
 
+            // Además, en lectura: lo que Trámite recogió con faltantes. Esos equipos los tenía
+            // Transportación, así que sigue el envío hasta que Tecnología lo recibe. Sus acciones
+            // piden estados de su tramo, así que verlo no le deja operarlo.
             PerfilAlcance.Transportacion => query.Where(x =>
-                EstadoEnvioCodigos.EtapasTransportacion.Contains(x.EstadoEnvio.Codigo) &&
-                (x.Transporte == null ||
-                 x.Transporte.TipoTransporte.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)),
+                (EstadoEnvioCodigos.EtapasTransportacion.Contains(x.EstadoEnvio.Codigo) &&
+                 (x.Transporte == null ||
+                  x.Transporte.TipoTransporte.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)) ||
+                (db.EventosCustodia.Any(ev => ev.EnvioId == x.EnvioId && ev.Tipo == TiposEventoCustodia.FaltanteEnRecogida) &&
+                 x.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologia &&
+                 x.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia)),
 
             PerfilAlcance.Filial => query.Where(x =>
                 x.UbicacionOrigen.FilialExternaId == filialId ||
@@ -91,6 +97,11 @@ public sealed class AlcanceEnvios(
                 x.AsignacionesChofer.Any(a => a.Activa && (a.ChoferInterno.UsuarioId == choferUsuarioId
                     || (a.Resultado == ResultadoAsignacionChoferEnum.Pendiente
                         && a.EntregadoPorChofer != null && a.EntregadoPorChofer.UsuarioId == choferUsuarioId)))),
+
+            // Trámite y Archivo: el tramo Transportación → Tecnología de los envíos internos, de
+            // todas las filiales (los privados no pasan por Trámite); y, como historial, los que
+            // él mismo recogió. La filial de su token no cuenta.
+            PerfilAlcance.TramiteArchivo => FiltrarTramite(query, usuario.UserId),
 
             _ => query.Where(_ => false)
         };
@@ -118,6 +129,8 @@ public sealed class AlcanceEnvios(
                 db.EnvioEquipos.Any(ee => ee.EquipoId == x.EquipoId &&
                     (ee.Envio.UbicacionOrigen.FilialExternaId == filialId ||
                      ee.Envio.UbicacionDestino.FilialExternaId == filialId))),
+            // Trámite traslada envíos; no administra inventario.
+            PerfilAlcance.TramiteArchivo => query.Where(_ => false),
             _ => query.Where(_ => false),
         };
     }
@@ -126,8 +139,9 @@ public sealed class AlcanceEnvios(
     {
         var perfil = await ResolverPerfilAsync(cancellationToken);
         if (perfil.EsTecnologia()) return Result.Success();
-        // El chofer no administra inventario de ninguna ubicación, aunque su token traiga filial.
-        if (perfil == PerfilAlcance.Chofer)
+        // El chofer y Trámite y Archivo no administran inventario de ninguna ubicación, aunque su
+        // token traiga filial.
+        if (perfil is PerfilAlcance.Chofer or PerfilAlcance.TramiteArchivo)
             return Result.Failure("Su usuario no opera sobre ubicaciones.", ErrorType.Forbidden);
 
         var mapeada = await VerificarFilialMapeadaAsync(cancellationToken);
@@ -177,10 +191,19 @@ public sealed class AlcanceEnvios(
                 {
                     PerfilAlcance.Transportacion => "El envío no está bajo custodia de Transportación.",
                     PerfilAlcance.Chofer => "El envío no está asignado a usted.",
+                    PerfilAlcance.TramiteArchivo => "El envío no está en el tramo de Trámite y Archivo.",
                     _ => "El envío no pertenece a su filial."
                 },
                 ErrorType.Forbidden);
     }
+
+    private IQueryable<Envio> FiltrarTramite(IQueryable<Envio> query, Guid? usuarioId) =>
+        query.Where(x =>
+            (x.Direccion == DireccionEnvioEnum.HaciaTecnologia &&
+             EstadoEnvioCodigos.EtapasTramite.Contains(x.EstadoEnvio.Codigo) &&
+             x.Transporte != null &&
+             x.Transporte.TipoTransporte.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional) ||
+            (usuarioId != null && db.TrasladosTramite.Any(t => t.EnvioId == x.EnvioId && t.UsuarioId == usuarioId)));
 
     /// <summary>
     /// Un aviso por combinación de claves y por hora: ResolverPerfilAsync se llama varias veces
@@ -197,7 +220,7 @@ public sealed class AlcanceEnvios(
         registro.LogWarning(
             "Perfil sin mapear: posición '{Posicion}'; roles {Roles}. Se aplicó el respaldo {Respaldo}, " +
             "así que este usuario aterriza en el módulo equivocado. El alcance solo lo concede un ROL: " +
-            "inserte el nombre exacto de uno de estos roles en dbo.PerfilesPorPosicion (Perfil: 1=Global, 2=Transportacion, 3=Filial, 4=Tecnologia, 5=Chofer).",
+            "inserte el nombre exacto de uno de estos roles en dbo.PerfilesPorPosicion (Perfil: 1=Global, 2=Transportacion, 3=Filial, 4=Tecnologia, 5=Chofer, 6=TramiteArchivo).",
             posicion, partesRoles, respaldo);
     }
 

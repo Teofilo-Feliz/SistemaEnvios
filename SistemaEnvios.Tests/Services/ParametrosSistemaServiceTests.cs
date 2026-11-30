@@ -94,13 +94,13 @@ public sealed class ParametrosSistemaServiceTests
         var r = await Servicio(db).ListarAsync();
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(4, r.Value!.Count);
+        Assert.Equal(6, r.Value!.Count);
         var p = r.Value.Single(x => x.Codigo == ParametrosSistemaCodigos.HorasVencimientoQr);
         Assert.Equal((12, "horas", 1, 168, "Ana Pérez"), (p.Valor, p.Unidad, p.Minimo, p.Maximo, p.ModificadoPor));
         Assert.Null(r.Value.Single(x => x.Codigo == ParametrosSistemaCodigos.MinAlertaEscaneo).ModificadoPor);
     }
 
-    /// <summary>Contexto con los cuatro parámetros iniciales (igual que 20261105_CustodiaChofer.sql).</summary>
+    /// <summary>Contexto con los parámetros de custodia (los cuatro de 20261105_CustodiaChofer.sql y los dos de Trámite y Archivo).</summary>
     internal static async Task<SistemaEnviosDbContext> ContextoAsync()
     {
         var db = EscenarioCustodia.CrearContexto();
@@ -114,7 +114,9 @@ public sealed class ParametrosSistemaServiceTests
             Parametro(ParametrosSistemaCodigos.MinAlertaEscaneo, 15, "minutos", 5, 120),
             Parametro(ParametrosSistemaCodigos.HorasVencimientoQr, 24, "horas", 1, 168),
             Parametro(ParametrosSistemaCodigos.HorasAlertaRecepcionFilial, 4, "horas", 1, 72),
-            Parametro(ParametrosSistemaCodigos.MinIntervaloRevisionAlertas, 5, "minutos", 1, 30));
+            Parametro(ParametrosSistemaCodigos.MinIntervaloRevisionAlertas, 5, "minutos", 1, 30),
+            Parametro(ParametrosSistemaCodigos.HorasAlertaRecogidaTramite, 4, "horas", 1, 72),
+            Parametro(ParametrosSistemaCodigos.HorasAlertaTrasladoTramite, 2, "horas", 1, 72));
         await db.SaveChangesAsync();
     }
 

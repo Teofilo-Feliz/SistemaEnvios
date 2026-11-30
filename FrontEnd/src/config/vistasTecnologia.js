@@ -1,4 +1,4 @@
-import { ESTRATEGIA_PRIVADA } from "@/utils/transport";
+import { ESTRATEGIA_INSTITUCIONAL, ESTRATEGIA_PRIVADA } from "@/utils/transport";
 
 /**
  * Las pantallas de envíos del módulo de Tecnología, en un solo lugar.
@@ -11,6 +11,14 @@ import { ESTRATEGIA_PRIVADA } from "@/utils/transport";
  * en el cliente, así que una sección podía salir vacía teniendo registros, solo que en otra
  * página. Ahora cada pantalla pagina lo suyo.
  */
+/**
+ * Dónde Tecnología recibe un envío que Trámite reportó sin equipos: "En revisión", con la sección
+ * de respaldo abierta. El aviso TRAMITE_SIN_EQUIPOS_PARA_RECOGER lleva aquí; antes abría el detalle
+ * del envío, desde el que no se puede recibir, y la sección estaba plegada al final de la página.
+ */
+export const RUTA_RESPALDO_TRAMITE = "/tecnologia/revision?respaldo=1";
+export const TIPO_SIN_EQUIPOS_PARA_RECOGER = "TRAMITE_SIN_EQUIPOS_PARA_RECOGER";
+
 export const VISTAS_TECNOLOGIA = {
   // El transporte privado va de la filial a Tecnología sin pasar por Transportación, así que en
   // cuanto la filial lo entrega el envío queda EN_TRANSITO y es Tecnología quien tiene que
@@ -60,7 +68,10 @@ export const VISTAS_TECNOLOGIA = {
     ruta: "/tecnologia/revision",
     titulo: "En revisión",
     subtitulo: "Listos para verificar equipo por equipo",
-    estados: ["RECIBIDO_TRANSPORTACION", "EN_REVISION"],
+    // Lo normal del institucional: Trámite y Archivo lo recoge en Transportación y lo entrega aquí
+    // (ENTREGADO_TECNOLOGIA), o viene de camino con ellos (RECIBIDO_TRAMITE_ARCHIVO). Lo que sigue
+    // en Transportación no es trabajo normal de Tecnología: va en `respaldo`, aparte.
+    estados: ["ENTREGADO_TECNOLOGIA", "RECIBIDO_TRAMITE_ARCHIVO", "EN_REVISION"],
     // Verificar exige la pantalla de recepción: se cierra equipo por equipo.
     accion: "verificar",
     textoAccion: "Verificar equipos y completar recepción",
@@ -71,6 +82,18 @@ export const VISTAS_TECNOLOGIA = {
       { key: "transport", label: "Transporte" },
       { key: "status", label: "Estado" },
     ],
+    // Institucional que Trámite y Archivo aún no ha recogido de Transportación. Tecnología puede
+    // recibirlo, pero solo como respaldo y diciendo por qué (lo pide la pantalla de recepción).
+    // Consulta propia, con su total y su paginación: no se mezcla con la lista de arriba ni entra
+    // en "Recibir todos conformes", que el servidor se lo rechazaría.
+    respaldo: {
+      titulo: "Sin recoger por Trámite (respaldo)",
+      subtitulo:
+        "Siguen en Transportación. Recíbelos solo si Trámite y Archivo no puede recogerlos: se pide el motivo.",
+      estados: ["RECIBIDO_TRANSPORTACION"],
+      estrategia: ESTRATEGIA_INSTITUCIONAL,
+      textoAccion: "Recibir sin Trámite (pide el motivo)",
+    },
   },
 
   revisados: {

@@ -27,6 +27,17 @@ public static class EstadoEnvioCodigos
     public const string ConfirmadoPorTransportacion = "CONFIRMADO_TRANSPORTACION";
     public const string EnTransito = "EN_TRANSITO";
     public const string RecibidoPorTransportacion = "RECIBIDO_TRANSPORTACION";
+
+    /// <summary>
+    /// Trámite y Archivo verificó y recogió el envío en Transportación y lo lleva a Tecnología.
+    /// Desde aquí responde quien lo recogió (su TrasladoTramite activo).
+    /// </summary>
+    public const string RecibidoPorTramiteArchivo = "RECIBIDO_TRAMITE_ARCHIVO";
+
+    /// <summary>
+    /// Trámite y Archivo entregó el envío en Tecnología; falta que Tecnología verifique los equipos.
+    /// </summary>
+    public const string EntregadoATecnologia = "ENTREGADO_TECNOLOGIA";
     public const string EnEsperaDeTecnologia = "ESPERA_TECNOLOGIA";
     public const string EnProcesoDeRevision = "EN_REVISION";
     public const string RecibidoPorTecnologia = "RECIBIDO_TECNOLOGIA";
@@ -127,5 +138,21 @@ public static class EstadoEnvioCodigos
         IncidenciaEnTransportacion,
         DespachadoPorTecnologia,
         EnTransportacion
+    ];
+
+    /// <summary>
+    /// Etapas del tramo de Trámite y Archivo, de Transportación a Tecnología: lo que espera que
+    /// Trámite lo recoja, lo que Trámite lleva y lo que ya entregó y falta que Tecnología verifique.
+    /// </summary>
+    /// <remarks>
+    /// A propósito no se agregan a <see cref="EtapasTransportacion"/> (Transportación deja de
+    /// responder al entregar a Trámite) ni a <see cref="EquiposAunEnOrigen"/> (los equipos ya
+    /// salieron de la filial).
+    /// </remarks>
+    public static readonly string[] EtapasTramite =
+    [
+        RecibidoPorTransportacion,
+        RecibidoPorTramiteArchivo,
+        EntregadoATecnologia
     ];
 }

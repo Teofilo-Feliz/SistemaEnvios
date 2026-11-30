@@ -337,7 +337,20 @@ public sealed class EnvioService(
             return Result<EnvioResponse>.Failure(permitido.Error!, permitido.ErrorType);
 
         var choferACargo = await db.AsignacionesChofer.AnyAsync(x => x.EnvioId == envioId && x.Activa, cancellationToken);
-        return Result<EnvioResponse>.Success(ToResponse(envio) with { ChoferACargo = choferACargo });
+        // Solo en el detalle: una consulta por envío no cabe en la lista. El traslado se cierra
+        // cuando Tecnología completa la recepción, pero el estado también se mira para no mostrar
+        // a Trámite como responsable si el envío ya salió de sus manos por otra vía.
+        var responsableTramite = await db.TrasladosTramite
+            .Where(x => x.EnvioId == envioId && x.Activo
+                && (x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo
+                    || x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia))
+            .Select(x => x.NombreUsuario)
+            .FirstOrDefaultAsync(cancellationToken);
+        return Result<EnvioResponse>.Success(ToResponse(envio) with
+        {
+            ChoferACargo = choferACargo,
+            ResponsableTramite = responsableTramite
+        });
     }
 
     public async Task<Result<PaginaResponse<EnvioResponse>>> ConsultarAsync(ConsultarEnviosRequest request, CancellationToken cancellationToken = default)
@@ -364,6 +377,9 @@ public sealed class EnvioService(
         // Deja pasar los que aún no tienen transporte: el envío que Tecnología despacha espera a
         // que Transportación le asigne chofer, y hasta entonces no hay transporte que consultar.
         if (request.ExcluirEstrategiaTransporte is { } excluida) query = query.Where(x => x.Transporte == null || x.Transporte.TipoTransporte.Estrategia != excluida);
+        // Una subconsulta en la misma consulta de la página: la sección de respaldo de Tecnología
+        // marca los envíos que Trámite reportó sin ninguno de sus equipos.
+        var sinEquiposParaRecoger = Custodia.SinEquiposParaRecoger.Ids(db);
         var pagina = await query.OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.EnvioId)
             .PaginarAsync(request, x => new EnvioResponse(x.EnvioId,x.NumeroEnvio,x.UbicacionOrigenId,x.UbicacionDestinoId,x.EstadoEnvioId,x.Direccion,x.UsuarioSolicitanteId,x.Observaciones,x.Transporte == null ? null : x.Transporte.TipoTransporteId,x.Transporte == null ? null : x.Transporte.TipoTransporte.Estrategia,x.Transporte == null ? null : x.Transporte.TipoTransporte.Nombre,
                 // Devuelto por el chofer: su última entrega fue rechazada y sigue sin volver a entregarse.
@@ -373,7 +389,11 @@ public sealed class EnvioService(
                     .FirstOrDefault()
                     // Si otro chofer lo sigue teniendo (un cambio en ruta que el nuevo no aceptó), no volvió a nadie.
                     && !x.AsignacionesChofer.Any(a => a.Activa),
-                x.AsignacionesChofer.Any(a => a.Activa)), cancellationToken);
+                x.AsignacionesChofer.Any(a => a.Activa),
+                // ResponsableTramite: solo el detalle lo trae.
+                null,
+                x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion
+                    && sinEquiposParaRecoger.Contains(x.EnvioId)), cancellationToken);
         return Result<PaginaResponse<EnvioResponse>>.Success(pagina);
     }
 

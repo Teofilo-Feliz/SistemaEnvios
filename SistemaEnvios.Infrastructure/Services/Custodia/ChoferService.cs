@@ -326,7 +326,8 @@ public sealed class ChoferService(
             asignacion.FechaFin = fecha;
             registro.Registrar(envio.EnvioId, TiposEventoCustodia.EntregaEnDestino, usuarioId, fecha,
                 asignacion.AsignacionChoferId, chofer.ChoferInternoId, ubicacion, "Entregado en Transportación (sede).");
-            db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTecnologia(envio, fecha));
+            // Quien sigue es Trámite y Archivo: lo recoge en Transportación y lo lleva a Tecnología.
+            db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTramite(envio, fecha));
         }
 
         var guardado = await GuardarAsync(ct);

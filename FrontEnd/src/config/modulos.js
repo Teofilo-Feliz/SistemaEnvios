@@ -106,6 +106,14 @@ export const MODULOS_POR_PERFIL = {
     ],
     grupos: ["transportacion", "custodia"],
   },
+
+  // Recoge en Transportación los envíos hacia Tecnología y los entrega allí, desde una pantalla
+  // propia sin menú. No ve envíos ni equipos: solo su tramo, y eso lo decide el backend.
+  TramiteArchivo: {
+    inicio: "/tramite",
+    rutas: ["/tramite", "/notificaciones", "/perfil", "/unauthorized"],
+    grupos: ["tramite"],
+  },
 };
 
 /**

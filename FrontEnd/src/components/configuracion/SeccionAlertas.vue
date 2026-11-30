@@ -16,6 +16,8 @@ const NOMBRES = {
   HORAS_VENCIMIENTO_QR: "Vencimiento del QR",
   HORAS_ALERTA_RECEPCION_FILIAL: "Recepción pendiente en la filial",
   MIN_INTERVALO_REVISION_ALERTAS: "Frecuencia de revisión",
+  HORAS_ALERTA_RECOGIDA_TRAMITE: "Horas para alertar envío sin recoger por Trámite",
+  HORAS_ALERTA_TRASLADO_TRAMITE: "Horas para alertar traslado de Trámite demorado",
 };
 
 const ui = useUiStore();

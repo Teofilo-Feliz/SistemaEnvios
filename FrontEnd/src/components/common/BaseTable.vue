@@ -35,6 +35,11 @@ defineEmits(["view", "edit", "sort", "confirm"]);
                 class="devuelto-chofer"
                 title="El chofer rechazó la entrega y el envío volvió a quien lo entregó"
                 >Devuelto por chofer</span
+              ><span
+                v-if="row.sinEquiposParaRecoger"
+                class="sin-equipos"
+                title="Trámite y Archivo no encontró ninguno de sus equipos en Transportación"
+                >Sin equipos para recoger</span
               ></template
             ><span v-else :class="{ 'cell-strong': column.key === 'number' }">{{
               row[column.key] ?? "—"
@@ -74,6 +79,19 @@ defineEmits(["view", "edit", "sort", "confirm"]);
   border-radius: 999px;
   background: #fff1e0;
   color: #b25e09;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Trámite lo reportó con todos sus equipos "Falta": la misma etiqueta que en su pantalla. */
+.sin-equipos {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #f7f9fa;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;

@@ -11,6 +11,7 @@ import { notificacionService } from "@/services/notificacionService";
 import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { RUTA_RESPALDO_TRAMITE, TIPO_SIN_EQUIPOS_PARA_RECOGER } from "@/config/vistasTecnologia";
 
 // Una sola pantalla para todos los perfiles: qué avisos entran lo decide el servidor por el
 // perfil. El Global (superadministrador) ve todos y es el único con filtros y con historial.
@@ -26,6 +27,15 @@ const totalItems = ref(0);
 const TIPOS = [
   { valor: "", texto: "Todos los tipos" },
   { valor: "ENVIO_DISPONIBLE_TECNOLOGIA", texto: "Envío listo para retirar (Tecnología)" },
+  { valor: "ENVIO_DISPONIBLE_TRAMITE", texto: "Equipos por recoger (Trámite y Archivo)" },
+  { valor: "TRAMITE_SIN_RECOGER", texto: "Envío sin recoger (Trámite y Archivo)" },
+  { valor: "TRAMITE_TRASLADO_DEMORADO", texto: "Traslado demorado (Trámite y Archivo)" },
+  { valor: "TRAMITE_FALTANTE_EN_RECOGIDA", texto: "Faltante al recoger (Trámite y Archivo)" },
+  { valor: "TRAMITE_RECEPCION_SIN_TRAMITE", texto: "Recibido sin Trámite (Trámite y Archivo)" },
+  {
+    valor: "TRAMITE_SIN_EQUIPOS_PARA_RECOGER",
+    texto: "Envío sin equipos para recoger (Tecnología)",
+  },
   { valor: "CUSTODIA_ESCANEO_SIN_CONFIRMAR", texto: "Chofer sin confirmar" },
   { valor: "CUSTODIA_QR_VENCIDO", texto: "QR vencido" },
   { valor: "CUSTODIA_RECEPCION_PENDIENTE", texto: "Recepción pendiente en filial" },
@@ -43,9 +53,12 @@ const titulo = computed(() =>
   auth.perfilNombre === "Tecnologia" ? "Notificaciones de Tecnología" : "Notificaciones",
 );
 const subtitulo = computed(() => {
-  if (auth.esGlobal) return "Todos los avisos del sistema: Tecnología y custodia de los choferes";
+  if (auth.esGlobal)
+    return "Todos los avisos del sistema: Tecnología, Trámite y Archivo y custodia de los choferes";
   if (auth.perfilNombre === "Tecnologia")
     return "Avisos de envíos que Transportación ya recibió y están listos para retirar";
+  if (auth.perfilNombre === "TramiteArchivo")
+    return "Avisos de envíos que llegaron a Transportación y están listos para recoger";
   return "Alertas de custodia: chofer sin confirmar, QR vencido, recepción pendiente y problemas en el camino";
 });
 
@@ -58,13 +71,23 @@ const columns = computed(() => [
   { key: "created", label: "Recibida" },
 ]);
 
-// Un aviso sin envío ("GLPI responde de nuevo") lleva a donde se actúa: Configuración.
-const verAviso = (row) =>
-  router.push(
+// Los equipos por recoger se recogen desde la vista de Trámite y Archivo. Un aviso sin envío
+// ("GLPI responde de nuevo") lleva a donde se actúa: Configuración. Envío sin recoger y traslado
+// demorado: Trámite y Archivo actúa desde su pantalla; Global abre el detalle del envío, como con
+// los otros avisos TRAMITE_*. El envío sin equipos para recoger lleva a donde Tecnología lo recibe.
+const TIPOS_A_PANTALLA_TRAMITE = ["TRAMITE_SIN_RECOGER", "TRAMITE_TRASLADO_DEMORADO"];
+const verAviso = (row) => {
+  if (row.tipo === "ENVIO_DISPONIBLE_TRAMITE") return router.push("/tramite");
+  if (row.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return router.push(RUTA_RESPALDO_TRAMITE);
+  if (auth.perfilNombre === "TramiteArchivo" && TIPOS_A_PANTALLA_TRAMITE.includes(row.tipo))
+    return router.push("/tramite");
+  return router.push(
     row.envioId ? `/envios/${row.envioId}` : "/administracion/configuracion?seccion=glpi",
   );
+};
 const DESTINOS = {
   TECNOLOGIA: "Tecnología",
+  TRAMITE: "Trámite y Archivo",
   TRANSPORTACION: "Filial y Transportación",
   GLOBAL: "Administración",
 };
@@ -83,6 +106,7 @@ async function load() {
     rows.value = filas(pagina).map((item) => ({
       id: item.notificacionId,
       envioId: item.envioId,
+      tipo: item.tipo,
       title: item.titulo,
       shipment: item.numeroEnvio || "—",
       destino: DESTINOS[item.destinatarioRol] || item.destinatarioRol,

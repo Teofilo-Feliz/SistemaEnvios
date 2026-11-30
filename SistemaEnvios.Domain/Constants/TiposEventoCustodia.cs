@@ -27,6 +27,20 @@ public static class TiposEventoCustodia
     /// <summary>Transportación resolvió una incidencia en el camino: sigue el mismo chofer.</summary>
     public const string ContinuaEnRuta = "CONTINUA_EN_RUTA";
 
+    // Trámite y Archivo: el tramo de Transportación a Tecnología.
+    /// <summary>Trámite y Archivo recogió el envío en Transportación.</summary>
+    public const string RecogidaTramite = "RECOGIDA_TRAMITE";
+    /// <summary>Al recoger, Trámite no encontró algún equipo del envío.</summary>
+    public const string FaltanteEnRecogida = "FALTANTE_EN_RECOGIDA";
+    /// <summary>Trámite y Archivo entregó el envío en Tecnología.</summary>
+    public const string EntregaTecnologiaTramite = "ENTREGA_TECNOLOGIA_TRAMITE";
+    /// <summary>Tecnología recibió directo de Transportación, sin pasar por Trámite (respaldo, con motivo).</summary>
+    public const string RecepcionSinTramite = "RECEPCION_SIN_TRAMITE";
+    /// <summary>El envío lleva demasiado tiempo en Transportación sin que Trámite lo recoja.</summary>
+    public const string AlertaSinRecoger = "ALERTA_SIN_RECOGER";
+    /// <summary>Trámite recogió el envío y lleva demasiado tiempo sin entregarlo en Tecnología.</summary>
+    public const string AlertaTrasladoDemorado = "ALERTA_TRASLADO_DEMORADO";
+
     /// <summary>Cada tipo en palabras, para el monitor, la línea de tiempo y el CSV.</summary>
     public static readonly IReadOnlyDictionary<string, string> Titulos = new Dictionary<string, string>
     {
@@ -45,7 +59,13 @@ public static class TiposEventoCustodia
         [Transbordo] = "Cambio de chofer",
         [AnulacionEntrega] = "Entrega anulada por Transportación",
         [EntregaDeshecha] = "Entrega en filial deshecha",
-        [ContinuaEnRuta] = "Sigue con el mismo chofer"
+        [ContinuaEnRuta] = "Sigue con el mismo chofer",
+        [RecogidaTramite] = "Recogido por Trámite y Archivo",
+        [FaltanteEnRecogida] = "Faltante al recoger",
+        [EntregaTecnologiaTramite] = "Entregado en Tecnología por Trámite",
+        [RecepcionSinTramite] = "Recibido sin pasar por Trámite",
+        [AlertaSinRecoger] = "Alerta: sin recoger en Transportación",
+        [AlertaTrasladoDemorado] = "Alerta: traslado a Tecnología demorado"
     };
 
     /// <summary>El título del tipo, o el código tal cual si es uno que no está en la lista.</summary>

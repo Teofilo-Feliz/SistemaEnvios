@@ -1,0 +1,306 @@
+<script setup>
+import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import { X } from "lucide-vue-next";
+
+/**
+ * Los avisos de Trámite y Archivo sin salir de su pantalla. Antes la campana llevaba a
+ * /notificaciones, que vive en el layout general (menú lateral, barra de administración): el
+ * usuario saltaba de su pantalla de teléfono a otra aplicación. Aquí se abren encima, como hoja
+ * completa en el teléfono y como panel lateral en PC, y al cerrar sigue donde estaba.
+ */
+const props = defineProps({
+  abierto: { type: Boolean, default: false },
+  avisos: { type: Array, default: () => [] },
+  cargando: { type: Boolean, default: false },
+  error: { type: String, default: "" },
+});
+const emit = defineEmits(["cerrar", "reintentar"]);
+const router = useRouter();
+
+// Qué es cada aviso para quien camina: el tono dice si hay que moverse, si algo se atrasó o si
+// faltó algo. El texto lo pone el servidor; aquí solo se elige la marca.
+const TONOS = {
+  ENVIO_DISPONIBLE_TRAMITE: "recoger",
+  TRAMITE_SIN_RECOGER: "demora",
+  TRAMITE_TRASLADO_DEMORADO: "demora",
+  TRAMITE_FALTANTE_EN_RECOGIDA: "problema",
+};
+// Los que se resuelven desde la pantalla de Trámite: tocarlos cierra el panel y lleva al inicio,
+// donde está lo que espera en Transportación y lo que va en traslado. El texto dice a qué parte.
+const IR_A = {
+  ENVIO_DISPONIBLE_TRAMITE: "Ver por recoger",
+  TRAMITE_SIN_RECOGER: "Ver por recoger",
+  TRAMITE_TRASLADO_DEMORADO: "Ver en traslado",
+};
+const ACCIONABLES = new Set(Object.keys(IR_A));
+
+function hace(fecha) {
+  const minutos = Math.max(0, Math.floor((Date.now() - new Date(fecha).getTime()) / 60000));
+  if (minutos < 1) return "Ahora";
+  if (minutos < 60) return `Hace ${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return `Hace ${horas} h`;
+  const dias = Math.floor(horas / 24);
+  return dias === 1 ? "Ayer" : `Hace ${dias} días`;
+}
+
+function abrir() {
+  emit("cerrar");
+  if (router.currentRoute.value.path !== "/tramite") router.push("/tramite");
+}
+
+// Foco: entra al botón de cerrar y vuelve a la campana al salir. Esc cierra.
+const cerrarBtn = ref(null);
+let previo = null;
+function alTeclear(e) {
+  if (e.key === "Escape") emit("cerrar");
+}
+watch(
+  () => props.abierto,
+  async (abierto) => {
+    if (abierto) {
+      previo = document.activeElement;
+      document.addEventListener("keydown", alTeclear);
+      document.body.style.overflow = "hidden";
+      await nextTick();
+      cerrarBtn.value?.focus();
+    } else {
+      document.removeEventListener("keydown", alTeclear);
+      document.body.style.overflow = "";
+      previo?.focus?.();
+    }
+  },
+);
+onBeforeUnmount(() => {
+  document.removeEventListener("keydown", alTeclear);
+  document.body.style.overflow = "";
+});
+</script>
+
+<template>
+  <Transition name="avisos">
+    <div v-if="abierto" class="avisos-fondo" @click.self="emit('cerrar')">
+      <section class="avisos-panel" role="dialog" aria-modal="true" aria-labelledby="avisos-titulo">
+        <header class="avisos-cabecera">
+          <h2 id="avisos-titulo">Notificaciones</h2>
+          <button
+            ref="cerrarBtn"
+            type="button"
+            class="avisos-cerrar"
+            aria-label="Cerrar notificaciones"
+            @click="emit('cerrar')"
+          >
+            <X :size="20" />
+          </button>
+        </header>
+
+        <div class="avisos-cuerpo">
+          <p v-if="cargando && !avisos.length" class="chofer-vacio">Cargando…</p>
+          <template v-else-if="error && !avisos.length">
+            <p class="chofer-aviso">{{ error }}</p>
+            <button type="button" class="chofer-boton secundario" @click="emit('reintentar')">
+              Reintentar
+            </button>
+          </template>
+          <p v-else-if="!avisos.length" class="avisos-vacio">
+            Sin avisos pendientes. Cuando un chofer entregue equipos en Transportación, te avisamos
+            aquí.
+          </p>
+
+          <ul v-else class="avisos-lista">
+            <li v-for="aviso in avisos" :key="aviso.notificacionId">
+              <component
+                :is="ACCIONABLES.has(aviso.tipo) ? 'button' : 'div'"
+                :type="ACCIONABLES.has(aviso.tipo) ? 'button' : undefined"
+                class="aviso"
+                :class="[
+                  TONOS[aviso.tipo] || 'informativo',
+                  { accionable: ACCIONABLES.has(aviso.tipo) },
+                ]"
+                @click="ACCIONABLES.has(aviso.tipo) && abrir()"
+              >
+                <span class="aviso-titulo">{{ aviso.titulo }}</span>
+                <span class="aviso-cuando">{{ hace(aviso.fechaCreacion) }}</span>
+                <span class="aviso-mensaje">{{ aviso.mensaje }}</span>
+                <span v-if="ACCIONABLES.has(aviso.tipo)" class="aviso-ir">{{
+                  IR_A[aviso.tipo]
+                }}</span>
+              </component>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </Transition>
+</template>
+
+<style scoped>
+.avisos-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(16, 35, 48, 0.45);
+}
+/* Teléfono: hoja completa, la lista ocupa toda la pantalla como el resto de su trabajo. */
+.avisos-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f7f9fa;
+}
+.avisos-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 8px 12px 16px;
+  background: var(--topbar);
+  color: #fff;
+}
+.avisos-cabecera h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.avisos-cerrar {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+}
+.avisos-cerrar:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+.avisos-cuerpo {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 12px 32px;
+}
+.avisos-vacio {
+  margin: 24px 8px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+.avisos-lista {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Un aviso: la franja de la izquierda es su tono; el título y la hora en una línea. */
+.aviso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--tono);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.aviso.accionable {
+  cursor: pointer;
+}
+.aviso.accionable:hover {
+  border-color: var(--tono);
+}
+.aviso.accionable:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.aviso.recoger {
+  --tono: var(--primary);
+}
+.aviso.demora {
+  --tono: #f5c26b;
+}
+.aviso.problema {
+  --tono: #b42318;
+}
+.aviso.informativo {
+  --tono: var(--border);
+}
+.aviso-titulo {
+  font-weight: 600;
+}
+.aviso-cuando {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.aviso-mensaje {
+  grid-column: 1 / -1;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.aviso-ir {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* PC y tableta: panel a la derecha, la pantalla de trabajo sigue a la vista detrás. */
+@media (min-width: 600px) {
+  .avisos-panel {
+    inset: 0 0 0 auto;
+    width: min(420px, 100%);
+    box-shadow: -8px 0 24px rgba(16, 35, 48, 0.18);
+  }
+  .avisos-cabecera {
+    min-height: 68px;
+    padding-left: 20px;
+  }
+  .avisos-cuerpo {
+    padding: 16px 16px 32px;
+  }
+}
+
+/* Entrada: el panel se desliza desde su borde (abajo en el teléfono, derecha en PC). */
+.avisos-enter-active,
+.avisos-leave-active {
+  transition: background-color 0.2s ease;
+}
+.avisos-enter-active .avisos-panel,
+.avisos-leave-active .avisos-panel {
+  transition: transform 0.22s ease;
+}
+.avisos-enter-from,
+.avisos-leave-to {
+  background-color: transparent;
+}
+.avisos-enter-from .avisos-panel,
+.avisos-leave-to .avisos-panel {
+  transform: translateY(100%);
+}
+@media (min-width: 600px) {
+  .avisos-enter-from .avisos-panel,
+  .avisos-leave-to .avisos-panel {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avisos-enter-active,
+  .avisos-leave-active,
+  .avisos-enter-active .avisos-panel,
+  .avisos-leave-active .avisos-panel {
+    transition: none;
+  }
+}
+</style>

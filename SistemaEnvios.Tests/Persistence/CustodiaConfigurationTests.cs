@@ -32,6 +32,37 @@ public sealed class CustodiaConfigurationTests
                  && i.Properties.Single().Name == nameof(ChoferInterno.UsuarioId)
                  && i.GetFilter() == "[UsuarioId] IS NOT NULL");
 
+    /// <summary>
+    /// Igual que 20261127_TramiteArchivo.sql: un solo traslado vivo por envío (índice filtrado) y
+    /// los traslados activos de un usuario, con los mismos nombres de índice que el script.
+    /// </summary>
+    [Fact]
+    public void TrasladoTramite_Mapeo()
+    {
+        var traslado = Tipo<TrasladoTramite>();
+        Assert.Equal("TrasladosTramite", traslado.GetTableName());
+
+        var unico = Assert.Single(traslado.GetIndexes(), i => i.GetDatabaseName() == "UX_TrasladosTramite_EnvioActivo");
+        Assert.True(unico.IsUnique);
+        Assert.Equal(nameof(TrasladoTramite.EnvioId), unico.Properties.Single().Name);
+        Assert.Equal("[Activo] = 1", unico.GetFilter());
+
+        var porUsuario = Assert.Single(traslado.GetIndexes(), i => i.GetDatabaseName() == "IX_TrasladosTramite_Usuario_Activo");
+        Assert.False(porUsuario.IsUnique);
+        Assert.Equal([nameof(TrasladoTramite.UsuarioId), nameof(TrasladoTramite.Activo)], porUsuario.Properties.Select(p => p.Name));
+
+        Assert.Equal(200, traslado.FindProperty(nameof(TrasladoTramite.NombreUsuario))!.GetMaxLength());
+        Assert.False(traslado.FindProperty(nameof(TrasladoTramite.NombreUsuario))!.IsNullable);
+        Assert.Equal(500, traslado.FindProperty(nameof(TrasladoTramite.MotivoEntregaEnNombre))!.GetMaxLength());
+        Assert.True(traslado.FindProperty(nameof(TrasladoTramite.MotivoEntregaEnNombre))!.IsNullable);
+        Assert.True(traslado.FindProperty(nameof(TrasladoTramite.FechaEntrega))!.IsNullable);
+        Assert.True(traslado.FindProperty(nameof(TrasladoTramite.EntregadoPorUsuarioId))!.IsNullable);
+
+        var fk = Assert.Single(traslado.GetForeignKeys());
+        Assert.Equal(typeof(Envio), fk.PrincipalEntityType.ClrType);
+        Assert.Equal(DeleteBehavior.Cascade, fk.DeleteBehavior);
+    }
+
     [Theory]
     [InlineData(typeof(AsignacionChofer), "AsignacionesChofer")]
     [InlineData(typeof(EventoCustodia), "EventosCustodia")]

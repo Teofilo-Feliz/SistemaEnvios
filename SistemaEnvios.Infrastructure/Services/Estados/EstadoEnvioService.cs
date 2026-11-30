@@ -54,6 +54,10 @@ public sealed class EstadoEnvioService(
         if (envio is null) return Result.Failure("El envío no existe.", ErrorType.NotFound);
         var enAlcance = await alcance.VerificarAsync(envio.EnvioId, cancellationToken);
         if (enAlcance.IsFailure) return enAlcance;
+        // Transportación ve, solo para consulta, lo que Trámite recogió con faltantes: ya no es de su tramo.
+        if (await alcance.ResolverPerfilAsync(cancellationToken) == PerfilAlcance.Transportacion
+            && !EstadoEnvioCodigos.EtapasTransportacion.Contains(envio.EstadoEnvio.Codigo))
+            return Result.Failure(SoloConsultaTransportacion, ErrorType.Forbidden);
         if (envio.EstadoEnvio.EsFinal) return Result.Failure("El envío está finalizado y no admite cambios.", ErrorType.Conflict);
         // Mientras el chofer tiene (o está recibiendo) el envío, cada cambio va con su asignación y su
         // QR. Moverlo a mano dejaría una asignación activa con el QR vivo y sin nadie a cargo.
@@ -66,6 +70,10 @@ public sealed class EstadoEnvioService(
             return Result.Failure("Un chofer tiene este envío a su cargo; su estado cambia con la entrega o la recepción, no a mano.", ErrorType.Conflict);
         var destino = await db.EstadosEnvio.FirstOrDefaultAsync(x => x.EstadoEnvioId == request.EstadoDestinoId && x.Activo, cancellationToken);
         if (destino is null) return Result.Failure("El estado no existe o está inactivo.", ErrorType.NotFound);
+        // Los pasos de Trámite y Archivo van con su traslado (quién lo lleva y cuándo lo entregó).
+        // A mano quedaría "Recibido por Trámite" sin nadie a cargo, o entregado sin entrega.
+        if (EstadosDeTramite.Contains(envio.EstadoEnvio.Codigo) || EstadosDeTramite.Contains(destino.Codigo))
+            return Result.Failure(SoloPorTramite, ErrorType.Conflict);
         if (envio.EstadoEnvioId == destino.EstadoEnvioId) return Result.Failure("El envío ya se encuentra en el estado indicado.", ErrorType.Conflict);
         if (!PerteneceAlFlujo(envio.Direccion, destino.Codigo)) return Result.Failure("El estado indicado no pertenece a la dirección de este envío.", ErrorType.Validation);
         // ENTREGADO_TRANSPORTACION es el flujo anterior, retirado en la Fase 7. Si un envío quedó ahí
@@ -123,9 +131,9 @@ public sealed class EstadoEnvioService(
         var enAlcance = await alcance.VerificarAsync(envio.EnvioId, cancellationToken);
         if (enAlcance.IsFailure) return enAlcance;
         if (envio.Direccion != DireccionEnvioEnum.HaciaTecnologia || envio.EstadoEnvio.Codigo != EstadoEnvioCodigos.EnTransito || envio.Transporte is null) return Result.Failure("El envío no está en tránsito hacia Tecnología.", ErrorType.Conflict);
-        // Interno: la llegada termina en RECIBIDO_TRANSPORTACION, que es desde donde Tecnología
-        // hace la recepción. Privado: no pasa por Transportación, así que conserva su ruta
-        // por ESPERA_TECNOLOGIA.
+        // Interno: la llegada termina en RECIBIDO_TRANSPORTACION, de donde Trámite y Archivo lo
+        // recoge para llevarlo a Tecnología. Privado: no pasa por Transportación, así que conserva
+        // su ruta por ESPERA_TECNOLOGIA.
         if (envio.Transporte.TipoTransporte.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
         {
             var recibido = await db.EstadosEnvio.FirstOrDefaultAsync(x => x.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion && x.Activo, cancellationToken);
@@ -142,6 +150,8 @@ public sealed class EstadoEnvioService(
             if (aCargo is not null)
                 return Result.Failure($"El envío está a cargo del chofer {aCargo}. Él debe darlo por entregado desde su teléfono, con \"Entregué en la sede\".", ErrorType.Conflict);
             AplicarCambio(envio, recibido, usuarioId, observaciones ?? "Envío recibido en el punto logístico.");
+            // Quien sigue es Trámite y Archivo: lo recoge en Transportación y lo lleva a Tecnología.
+            db.Notificaciones.Add(Custodia.AvisosDeCustodia.DisponibleParaTramite(envio, DateTime.UtcNow));
         }
         else
         {
@@ -150,8 +160,9 @@ public sealed class EstadoEnvioService(
             if (!await db.TransicionesEstadoEnvio.AnyAsync(x => x.EstadoOrigenId == envio.EstadoEnvioId && x.EstadoDestinoId == espera.EstadoEnvioId && x.Activo, cancellationToken))
                 return Result.Failure("El flujo de llegada privada no está configurado.", ErrorType.Conflict);
             AplicarCambio(envio, espera, usuarioId, "Envío disponible para procesamiento de Tecnología.");
+            // Privado: no pasa por Transportación ni por Trámite; el aviso va directo a Tecnología.
+            db.Notificaciones.Add(Custodia.AvisosDeCustodia.DisponibleParaTecnologia(envio, DateTime.UtcNow));
         }
-        db.Notificaciones.Add(Custodia.AvisosDeCustodia.DisponibleParaTecnologia(envio, DateTime.UtcNow));
         await unitOfWork.SaveChangesAsync(cancellationToken); return Result.Success();
     }
 
@@ -243,6 +254,7 @@ public sealed class EstadoEnvioService(
 
     private static int DeterminarUbicacion(Envio envio, string codigoDestino) =>
         codigoDestino is EstadoEnvioCodigos.RecibidoPorTransportacion or EstadoEnvioCodigos.EnEsperaDeTecnologia or
+            EstadoEnvioCodigos.RecibidoPorTramiteArchivo or EstadoEnvioCodigos.EntregadoATecnologia or
             EstadoEnvioCodigos.EnProcesoDeRevision or EstadoEnvioCodigos.RecibidoPorTecnologia or
             EstadoEnvioCodigos.PendienteRecepcionFilial or EstadoEnvioCodigos.RecibidoEnFilial or
             EstadoEnvioCodigos.RecepcionValidadaEnFilial
@@ -251,10 +263,21 @@ public sealed class EstadoEnvioService(
 
     private static bool PerteneceAlFlujo(DireccionEnvioEnum direccion, string codigo) => direccion switch
     {
-        DireccionEnvioEnum.HaciaTecnologia => codigo is EstadoEnvioCodigos.EnFilial or EstadoEnvioCodigos.EntregadoATransportacion or EstadoEnvioCodigos.DespachadoTransportePrivado or EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.RecibidoPorTransportacion or EstadoEnvioCodigos.EnEsperaDeTecnologia or EstadoEnvioCodigos.EnProcesoDeRevision or EstadoEnvioCodigos.RecibidoPorTecnologia or EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia or EstadoEnvioCodigos.IncidenciaEnTransportacion,
+        DireccionEnvioEnum.HaciaTecnologia => codigo is EstadoEnvioCodigos.EnFilial or EstadoEnvioCodigos.EntregadoATransportacion or EstadoEnvioCodigos.DespachadoTransportePrivado or EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.RecibidoPorTransportacion or EstadoEnvioCodigos.RecibidoPorTramiteArchivo or EstadoEnvioCodigos.EntregadoATecnologia or EstadoEnvioCodigos.EnEsperaDeTecnologia or EstadoEnvioCodigos.EnProcesoDeRevision or EstadoEnvioCodigos.RecibidoPorTecnologia or EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia or EstadoEnvioCodigos.IncidenciaEnTransportacion,
         DireccionEnvioEnum.HaciaFilial => codigo is EstadoEnvioCodigos.EnPreparacionTecnologia or EstadoEnvioCodigos.DespachadoPorTecnologia or EstadoEnvioCodigos.EnTransportacion or EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.RecibidoEnFilial or EstadoEnvioCodigos.RecibidoEnFilialConIncidencia or EstadoEnvioCodigos.IncidenciaEnTransportacion,
         _ => false
     };
+
+    /// <summary>
+    /// Entrar o salir de estos estados solo lo hacen TramiteService (recoger, entregar) y
+    /// RecepcionService (Tecnología recibe), nunca el cambio manual.
+    /// </summary>
+    private static readonly string[] EstadosDeTramite =
+        [EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.EntregadoATecnologia];
+
+    private const string SoloPorTramite = "Este paso lo registra Trámite y Archivo desde su pantalla, o Tecnología al recibir.";
+
+    private const string SoloConsultaTransportacion ="El envío ya salió del tramo de Transportación: solo puede consultarlo.";
 
     private static string? NormalizarOpcional(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
 }

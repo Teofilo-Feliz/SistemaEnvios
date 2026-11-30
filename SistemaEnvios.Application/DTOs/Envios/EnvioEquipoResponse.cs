@@ -21,4 +21,15 @@ public sealed record EnvioEquipoResponse(
     /// El ticket entró sin consultar GLPI (validación apagada desde Configuración) y aún no se
     /// revalidó. El detalle del envío lo muestra.
     /// </summary>
-    bool TicketSinValidar = false);
+    bool TicketSinValidar = false,
+    /// <summary>
+    /// Se reportó dañado antes de llegar (Trámite y Archivo al recoger, o un problema en el
+    /// camino). La recepción lo arranca con incidencia para que no se dé por bueno de rutina.
+    /// </summary>
+    bool ReportadoDanado = false,
+    /// <summary>
+    /// Trámite y Archivo lo recogió incompleto (le faltaba la fuente, el cargador…): la descripción
+    /// de esa incidencia, o null. El equipo sí viajó; la recepción lo arranca con incidencia y dice
+    /// qué le falta.
+    /// </summary>
+    string? DetalleIncompleto = null);

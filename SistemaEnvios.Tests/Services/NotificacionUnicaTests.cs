@@ -12,16 +12,17 @@ using SistemaEnvios.Tests.Security;
 namespace SistemaEnvios.Tests.Services;
 
 /// <summary>
-/// El sistema avisa una sola vez: cuando Transportación confirma la llegada, Tecnología recibe
-/// el aviso como quien recibe un correo. No hay acuse de lectura — un aviso que exige confirmar
-/// que se leyó es trabajo administrativo que no mueve el envío.
+/// El sistema avisa una sola vez: cuando Transportación confirma la llegada, Trámite y Archivo
+/// (que lo recoge y lo lleva a Tecnología) recibe el aviso como quien recibe un correo. No hay
+/// acuse de lectura — un aviso que exige confirmar que se leyó es trabajo administrativo que no
+/// mueve el envío.
 /// </summary>
 public sealed class NotificacionUnicaTests
 {
     private static readonly Guid UsuarioId = Guid.Parse("8f69cd83-4ce7-46d8-a74f-f34ce7fd5ef2");
 
     [Fact]
-    public async Task ConfirmarLaLlegadaAvisaATecnologiaUnaSolaVez()
+    public async Task ConfirmarLaLlegadaAvisaATramiteUnaSolaVez()
     {
         await using var db = await SembrarAsync();
         var envio = await db.Envios.FirstAsync();
@@ -30,7 +31,7 @@ public sealed class NotificacionUnicaTests
 
         Assert.True(resultado.IsSuccess, resultado.Error);
         var aviso = Assert.Single(await db.Notificaciones.ToListAsync());
-        Assert.Equal("TECNOLOGIA", aviso.DestinatarioRol);
+        Assert.Equal("TRAMITE", aviso.DestinatarioRol);
         Assert.Contains(envio.NumeroEnvio, aviso.Mensaje);
     }
 

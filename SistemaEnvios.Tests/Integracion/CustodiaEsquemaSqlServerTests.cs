@@ -28,12 +28,17 @@ public sealed class CustodiaEsquemaSqlServerTests
         Assert.Equal((1, 168), rangos[ParametrosSistemaCodigos.HorasVencimientoQr]);
         Assert.Equal((1, 72), rangos[ParametrosSistemaCodigos.HorasAlertaRecepcionFilial]);
         Assert.Equal((1, 30), rangos[ParametrosSistemaCodigos.MinIntervaloRevisionAlertas]);
+        // Trámite y Archivo (20261127_TramiteArchivo.sql): mismo rango que la recepción en filial.
+        Assert.Equal((1, 72), rangos[ParametrosSistemaCodigos.HorasAlertaRecogidaTramite]);
+        Assert.Equal((1, 72), rangos[ParametrosSistemaCodigos.HorasAlertaTrasladoTramite]);
     }
 
     [SkippableTheory]
     [InlineData(EstadoEnvioCodigos.EntregadoAChofer)]
     [InlineData(EstadoEnvioCodigos.RecibidoPorChofer)]
     [InlineData(EstadoEnvioCodigos.PendienteRecepcionFilial)]
+    [InlineData(EstadoEnvioCodigos.RecibidoPorTramiteArchivo)]
+    [InlineData(EstadoEnvioCodigos.EntregadoATecnologia)]
     public async Task EstadoDeCustodia_EstaActivoYNoEsFinal(string codigo)
     {
         Skip.If(string.IsNullOrWhiteSpace(Cadena), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
@@ -105,6 +110,49 @@ public sealed class CustodiaEsquemaSqlServerTests
             await Comando().ExecuteNonQueryAsync();
             await Comando().ExecuteNonQueryAsync();
         });
+
+        await transaccion.RollbackAsync();
+        var sql = Assert.IsType<SqlException>(error);
+        Assert.Equal(2601, sql.Number);
+    }
+
+    /// <summary>
+    /// Un solo traslado de Trámite y Archivo vivo por envío (UX_TrasladosTramite_EnvioActivo): si
+    /// dos personas recogen el mismo envío a la vez, la base rechaza la segunda. Un traslado ya
+    /// cerrado (Activo = 0) no estorba. SQL directo en una transacción que se revierte.
+    /// </summary>
+    [SkippableFact]
+    public async Task TrasladoActivoUnicoPorEnvio()
+    {
+        Skip.If(string.IsNullOrWhiteSpace(Cadena), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
+        await using var conexion = new SqlConnection(Cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = (SqlTransaction)await conexion.BeginTransactionAsync();
+
+        var leido = await new SqlCommand("SELECT TOP (1) EnvioId FROM dbo.Envios ORDER BY EnvioId", conexion, transaccion)
+            .ExecuteScalarAsync();
+        if (leido is null) await transaccion.RollbackAsync();
+        Skip.If(leido is null, "La base no tiene ningún envío para probar.");
+        var envio = Convert.ToInt32(leido);
+
+        // Se vacían los traslados del envío para partir de cero (se revierte al final).
+        await new SqlCommand($"DELETE FROM dbo.TrasladosTramite WHERE EnvioId = {envio};", conexion, transaccion)
+            .ExecuteNonQueryAsync();
+
+        SqlCommand Comando(bool activo)
+        {
+            var cmd = new SqlCommand("""
+                INSERT INTO dbo.TrasladosTramite (EnvioId, UsuarioId, NombreUsuario, FechaRecogida, Activo)
+                VALUES (@envio, NEWID(), N'Trámite de prueba', SYSUTCDATETIME(), @activo);
+                """, conexion, transaccion);
+            cmd.Parameters.AddWithValue("@envio", envio);
+            cmd.Parameters.AddWithValue("@activo", activo);
+            return cmd;
+        }
+
+        await Comando(activo: false).ExecuteNonQueryAsync();
+        await Comando(activo: true).ExecuteNonQueryAsync();
+        var error = await Record.ExceptionAsync(() => Comando(activo: true).ExecuteNonQueryAsync());
 
         await transaccion.RollbackAsync();
         var sql = Assert.IsType<SqlException>(error);

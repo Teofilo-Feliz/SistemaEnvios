@@ -11,7 +11,9 @@ import { filas } from "@/services/paginacion";
 import { equipoService } from "@/services/equipoService";
 import { recepcionService } from "@/services/recepcionService";
 import { useUiStore } from "@/stores/uiStore";
-import { confirmAction } from "@/utils/confirm";
+import Swal from "sweetalert2";
+import { confirmAction, escapeHtml } from "@/utils/confirm";
+import { isInternalTransport } from "@/utils/transport";
 
 // Estados de RecepcionEquipo en el backend (EstadoRecepcionEquipoEnum).
 const VERIFICADO = 2;
@@ -62,21 +64,74 @@ const resumen = computed(() =>
 // Estados finales de la recepción, tal como los emite el API (JsonStringEnumConverter).
 const RECEPCION_CERRADA = ["Completada", "CompletadaConIncidencia"];
 
+// Respaldo sin Trámite y Archivo: un envío institucional hacia Tecnología que sigue en
+// Transportación (RECIBIDO_TRANSPORTACION) le toca recogerlo a Trámite. Tecnología puede recibirlo
+// igual, pero el servidor exige el motivo (MotivoSinTramite, 3–500 caracteres ya recortado) y avisa
+// a Trámite. Se pregunta al abrir la pantalla, antes de verificar nada; se envía al crear la
+// recepción. Es la misma condición que EsRespaldoSinTramite en RecepcionService: los datos están
+// en el detalle del envío, así que no hace falta esperar al error del servidor para saberlo.
+const MOTIVO_MIN = 3;
+const MOTIVO_MAX = 500;
+const motivoSinTramite = ref("");
+const esHaciaTecnologia = (direccion) => direccion === 1 || direccion === "HaciaTecnologia";
+
+async function pedirMotivoSinTramite(numeroEnvio) {
+  const { isConfirmed, value } = await Swal.fire({
+    title: "Este envío no lo ha recogido Trámite y Archivo",
+    html:
+      `<p>El envío <strong>${escapeHtml(numeroEnvio)}</strong> sigue en Transportación. Recíbelo ` +
+      `directamente solo si Trámite y Archivo no puede recogerlo; se le avisará con tu motivo.</p>`,
+    icon: "warning",
+    input: "textarea",
+    inputPlaceholder: "Motivo (obligatorio). Ej.: Trámite no tiene personal hoy y el equipo urge",
+    inputAttributes: { maxlength: String(MOTIVO_MAX) },
+    showCancelButton: true,
+    confirmButtonText: "Continuar con la recepción",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+    confirmButtonColor: "#3d5f70",
+    cancelButtonColor: "#6b7c87",
+    inputValidator: (v) => {
+      const largo = v?.trim().length ?? 0;
+      if (largo < MOTIVO_MIN) return `Indica el motivo (mínimo ${MOTIVO_MIN} caracteres).`;
+      if (largo > MOTIVO_MAX) return `El motivo no puede pasar de ${MOTIVO_MAX} caracteres.`;
+      return undefined;
+    },
+  });
+  return isConfirmed ? value.trim() : null;
+}
+
+// Cancelar el motivo es no recibir: se vuelve a donde se vino sin haber creado nada.
+function salir() {
+  if (window.history.state?.back) router.back();
+  else router.push("/tecnologia/revision");
+}
+
 async function load() {
   loading.value = true;
   error.value = "";
   recepcionCerrada.value = false;
+  let pedirMotivo = false;
   try {
-    const [{ data: envio }, asociacionesPagina, ubicaciones, recepcion] = await Promise.all([
-      envioService.get(envioId),
-      envioService.equipment(envioId, { pageSize: 100 }),
-      catalogoService.allLocations(),
-      // Todavía no existe mientras nadie haya empezado a recibir, y eso es lo normal, no un fallo.
-      envioService.reception(envioId).catch(() => null),
-    ]);
+    const [{ data: envio }, asociacionesPagina, ubicaciones, recepcion, estados] =
+      await Promise.all([
+        envioService.get(envioId),
+        envioService.equipment(envioId, { pageSize: 100 }),
+        catalogoService.allLocations(),
+        // Todavía no existe mientras nadie haya empezado a recibir, y eso es lo normal, no un fallo.
+        envioService.reception(envioId).catch(() => null),
+        catalogoService.allStates(),
+      ]);
     shipment.value = envio;
     locations.value = ubicaciones;
     recepcionCerrada.value = RECEPCION_CERRADA.includes(recepcion?.data?.estadoRecepcion);
+    const codigoEstado = estados.find((x) => x.estadoEnvioId === envio.estadoEnvioId)?.codigo;
+    // Si la recepción ya existe, el motivo se dio al crearla: no se vuelve a pedir.
+    pedirMotivo =
+      !recepcion &&
+      codigoEstado === "RECIBIDO_TRANSPORTACION" &&
+      esHaciaTecnologia(envio.direccion) &&
+      isInternalTransport(envio.estrategiaTransporte);
     items.value = await Promise.all(
       filas(asociacionesPagina).map(async (asociacion) => {
         const { data: equipo } = await equipoService.get(asociacion.equipoId);
@@ -91,17 +146,40 @@ async function load() {
           // Reportado como faltante en un cambio de chofer: arranca con incidencia, para que un
           // clic de rutina no lo dé por recibido. Si apareció, se cambia a Conforme explicándolo.
           faltante: asociacion.reportadoFaltante === true,
-          estado: asociacion.reportadoFaltante ? CON_INCIDENCIA : VERIFICADO,
+          // Reportado dañado antes de llegar (Trámite al recoger, o en el camino): también arranca
+          // con incidencia. Si está bien, se cambia a Conforme.
+          danado: asociacion.reportadoDanado === true && asociacion.reportadoFaltante !== true,
+          // Recogido incompleto por Trámite y Archivo (le faltaba la fuente, el cargador…): llegó,
+          // pero arranca con incidencia y dice qué le falta.
+          incompleto:
+            asociacion.reportadoFaltante === true ? "" : asociacion.detalleIncompleto || "",
+          estado:
+            asociacion.reportadoFaltante ||
+            asociacion.reportadoDanado ||
+            (asociacion.detalleIncompleto && asociacion.reportadoFaltante !== true)
+              ? CON_INCIDENCIA
+              : VERIFICADO,
           observaciones: asociacion.reportadoFaltante
             ? "No llegó: se reportó como faltante en el camino."
-            : "",
+            : asociacion.reportadoDanado
+              ? "Se reportó dañado antes de llegar."
+              : asociacion.detalleIncompleto
+                ? `Llegó incompleto. ${asociacion.detalleIncompleto}.`
+                : "",
         };
       }),
     );
   } catch (exception) {
     error.value = exception.userMessage || "No fue posible cargar el envío.";
+    pedirMotivo = false;
   } finally {
     loading.value = false;
+  }
+
+  if (pedirMotivo) {
+    const motivo = await pedirMotivoSinTramite(shipment.value.numeroEnvio);
+    if (motivo === null) return salir();
+    motivoSinTramite.value = motivo;
   }
 }
 
@@ -125,7 +203,13 @@ async function completar() {
     try {
       recepcionId = (await envioService.reception(envioId)).data.recepcionId;
     } catch {
-      recepcionId = (await recepcionService.create({ envioId })).data;
+      recepcionId = (
+        await recepcionService.create({
+          envioId,
+          // Solo viaja en el respaldo; en los demás casos el servidor lo ignora igual.
+          motivoSinTramite: motivoSinTramite.value || null,
+        })
+      ).data;
     }
 
     for (const item of items.value) {
@@ -211,6 +295,9 @@ onMounted(load);
         <p class="reception-description" :class="{ empty: sinDescripcion }">
           <span>Descripción</span>{{ descripcion }}
         </p>
+        <p v-if="motivoSinTramite" class="reception-description">
+          <span>Recibido sin Trámite y Archivo · motivo</span>{{ motivoSinTramite }}
+        </p>
       </BaseCard>
 
       <BaseCard v-if="!items.length">
@@ -232,6 +319,13 @@ onMounted(load);
                   <small v-if="item.faltante" class="reception-faltante"
                     >Reportado como faltante en el camino. Si llegó, márcalo Conforme y explica cómo
                     apareció.</small
+                  >
+                  <small v-if="item.danado" class="reception-faltante"
+                    >Reportado como dañado antes de llegar. Revísalo: si está bien, márcalo
+                    Conforme.</small
+                  >
+                  <small v-if="item.incompleto" class="reception-faltante"
+                    >{{ item.incompleto }}. Si llegó completo, márcalo Conforme.</small
                   >
                 </div>
                 <div class="reception-choice">

@@ -26,6 +26,12 @@ public static class PermissionNames
     /// </summary>
     public const string ParametrosAdministrar = "parametros.administrar";
 
+    /// <summary>
+    /// Lo que hace Trámite y Archivo: recoger envíos en Transportación, entregarlos en Tecnología
+    /// (también en nombre de un compañero) y consultar su historial de traslados.
+    /// </summary>
+    public const string TramiteTraslado = "tramite.traslado";
+
     public const string RecepcionesGestionar = "recepciones.gestionar";
     public const string IncidenciasGestionar = "incidencias.gestionar";
     public const string EquiposGestionar = "equipos.gestionar";

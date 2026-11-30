@@ -1,0 +1,124 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { ArrowLeft, Bell, LogOut } from "lucide-vue-next";
+import logoIcono from "@/assets/img/rehabilitacion-icono.webp";
+import logoTexto from "@/assets/img/rehabilitacion-texto-blanco.png";
+import { useAuthStore } from "@/stores/authStore";
+import { notificacionService } from "@/services/notificacionService";
+import { aPagina, filas } from "@/services/paginacion";
+import PanelAvisos from "@/components/tramite/PanelAvisos.vue";
+import ToastContainer from "@/components/common/ToastContainer.vue";
+import "@/assets/styles/pantalla-movil.css";
+import "@/assets/styles/pantalla-tramite.css";
+
+// Trámite y Archivo trabaja desde el teléfono, entre Transportación y Tecnología: la misma
+// pantalla de una columna que el chofer. La campana abre sus avisos encima de la pantalla
+// (PanelAvisos), sin llevarlo al layout general del sistema.
+const auth = useAuthStore();
+const route = useRoute();
+
+// Los avisos se traen como en AppTopbar: al entrar, cada 30 segundos, al cambiar de pantalla y
+// cuando otra pantalla avisa que cambiaron. La misma lista alimenta el número y el panel.
+const lista = ref([]);
+const total = ref(0);
+const cargandoAvisos = ref(false);
+const errorAvisos = ref("");
+const panelAbierto = ref(false);
+async function contarAvisos() {
+  cargandoAvisos.value = true;
+  try {
+    const respuesta = await notificacionService.mias({ pageSize: 20 });
+    lista.value = filas(respuesta);
+    total.value = aPagina(respuesta).totalItems || lista.value.length;
+    errorAvisos.value = "";
+  } catch (e) {
+    errorAvisos.value = e.userMessage || "No fue posible cargar las notificaciones.";
+  } finally {
+    cargandoAvisos.value = false;
+  }
+}
+const avisos = computed(() => total.value);
+const etiquetaCampana = computed(() =>
+  avisos.value ? `Notificaciones (${avisos.value})` : "Notificaciones",
+);
+function abrirPanel() {
+  panelAbierto.value = true;
+  contarAvisos();
+}
+watch(
+  () => route.path,
+  () => {
+    panelAbierto.value = false;
+    contarAvisos();
+  },
+);
+
+let temporizador;
+onMounted(() => {
+  contarAvisos();
+  window.addEventListener("notifications-changed", contarAvisos);
+  temporizador = window.setInterval(contarAvisos, 30000);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("notifications-changed", contarAvisos);
+  window.clearInterval(temporizador);
+});
+</script>
+
+<template>
+  <div class="chofer-layout tramite-layout">
+    <header class="chofer-header">
+      <router-link to="/tramite" class="chofer-marca" aria-label="Rehabilitación, ir al inicio">
+        <span class="chofer-marca-icono"><img :src="logoIcono" alt="" /></span>
+        <img class="chofer-marca-texto" :src="logoTexto" alt="" />
+      </router-link>
+      <span class="chofer-nombre">{{ auth.displayName }}</span>
+      <!-- El superadministrador tiene todo el sistema: necesita volver a él, no cerrar sesión. -->
+      <router-link
+        v-if="auth.esGlobal"
+        to="/dashboard"
+        class="chofer-salir"
+        aria-label="Volver al sistema"
+      >
+        <ArrowLeft :size="18" />
+      </router-link>
+      <!-- El contador usa la misma clase que la campana del menú principal (notification-button). -->
+      <button
+        type="button"
+        class="chofer-salir notification-button"
+        :aria-label="etiquetaCampana"
+        aria-haspopup="dialog"
+        :aria-expanded="panelAbierto"
+        @click="abrirPanel"
+      >
+        <Bell :size="18" /><span v-if="avisos" aria-hidden="true">{{
+          avisos > 99 ? "99+" : avisos
+        }}</span>
+      </button>
+      <button type="button" class="chofer-salir" @click="auth.logout">
+        <LogOut :size="18" /><span class="sr-only">Cerrar sesión</span>
+      </button>
+    </header>
+    <main class="chofer-main"><router-view /></main>
+    <PanelAvisos
+      :abierto="panelAbierto"
+      :avisos="lista"
+      :cargando="cargandoAvisos"
+      :error="errorAvisos"
+      @cerrar="panelAbierto = false"
+      @reintentar="contarAvisos"
+    />
+    <ToastContainer />
+  </div>
+</template>
+
+<style scoped>
+/* Hasta 420 px (teléfonos comunes de 375-414) el logo en texto dejaba el nombre del usuario en puntos suspensivos: aquí, donde la
+   cabecera lleva además la campana, queda solo el ícono desde ese ancho. */
+@media (max-width: 420px) {
+  .chofer-marca-texto {
+    display: none;
+  }
+}
+</style>

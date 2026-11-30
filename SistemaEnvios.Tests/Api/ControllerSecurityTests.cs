@@ -29,6 +29,12 @@ public sealed class ControllerSecurityTests
     private static readonly IReadOnlySet<string> SinPoliticaAProposito =
         new HashSet<string>(StringComparer.Ordinal) { PermissionNames.AlcanceGlobal };
 
+    /// <summary>Lo que un [Authorize(Policy)] puede nombrar: un permiso o una política compuesta.</summary>
+    private static readonly IReadOnlySet<string> PoliticasConocidas = DefinedPermissions
+        .Except(SinPoliticaAProposito)
+        .Concat(PoliticasCompuestas.Permisos.Keys)
+        .ToHashSet(StringComparer.Ordinal);
+
     [Fact]
     public void TodasLasAcciones_ExigenUnaPoliticaConocida()
     {
@@ -55,7 +61,7 @@ public sealed class ControllerSecurityTests
                     .ToArray();
 
                 Assert.True(policies.Length > 0, $"{controllerType.Name}.{action.Name} no exige una política.");
-                Assert.All(policies, policy => Assert.Contains(policy!, DefinedPermissions));
+                Assert.All(policies, policy => Assert.Contains(policy!, PoliticasConocidas));
             }
         }
     }
@@ -89,6 +95,23 @@ public sealed class ControllerSecurityTests
 
         foreach (var permission in DefinedPermissions.Except(SinPoliticaAProposito))
             Assert.NotNull(await policyProvider.GetPolicyAsync(permission));
+        foreach (var politica in PoliticasCompuestas.Permisos.Keys)
+            Assert.NotNull(await policyProvider.GetPolicyAsync(politica));
+    }
+
+    /// <summary>
+    /// Una política compuesta no puede llamarse como un permiso: AddPolicy la pisaría o quedaría
+    /// pisada, y el endpoint exigiría otra cosa que la que dice el atributo.
+    /// </summary>
+    [Fact]
+    public void LasPoliticasCompuestas_NoColisionanConPermisos()
+    {
+        foreach (var (politica, permisos) in PoliticasCompuestas.Permisos)
+        {
+            Assert.DoesNotContain(politica, DefinedPermissions);
+            Assert.NotEmpty(permisos);
+            Assert.All(permisos, p => Assert.Contains(p, DefinedPermissions.Except(SinPoliticaAProposito)));
+        }
     }
 
     /// <summary>

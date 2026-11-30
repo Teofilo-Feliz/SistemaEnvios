@@ -52,8 +52,9 @@ public sealed class EntregaEnTransportacionTests
     }
 
     [Fact]
-    public async Task Lote_UnaNotificacionATecnologiaPorEnvio()
+    public async Task Lote_UnaNotificacionATramitePorEnvio()
     {
+        // Quien recoge en Transportación y lleva a Tecnología es Trámite y Archivo: el aviso es suyo.
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envios = new[] { await EnCaminoAsync(e), await EnCaminoAsync(e) };
@@ -62,8 +63,8 @@ public sealed class EntregaEnTransportacionTests
 
         var avisos = await db.Notificaciones.ToListAsync();
         Assert.Equal(2, avisos.Count);
-        Assert.All(avisos, x => Assert.Equal("TECNOLOGIA", x.DestinatarioRol));
-        Assert.All(avisos, x => Assert.Equal("ENVIO_DISPONIBLE_TECNOLOGIA", x.Tipo));
+        Assert.All(avisos, x => Assert.Equal("TRAMITE", x.DestinatarioRol));
+        Assert.All(avisos, x => Assert.Equal("ENVIO_DISPONIBLE_TRAMITE", x.Tipo));
     }
 
     [Fact]

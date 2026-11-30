@@ -15,6 +15,8 @@ internal sealed class EscenarioCustodia
     public static readonly Guid UsuarioFilial = Guid.Parse("1f1f1f1f-0000-4000-8000-000000000001");
     public static readonly Guid UsuarioChofer = Guid.Parse("c0c0c0c0-0000-4000-8000-000000000002");
     public static readonly Guid UsuarioOtroChofer = Guid.Parse("c0c0c0c0-0000-4000-8000-000000000003");
+    public static readonly Guid UsuarioTramite = Guid.Parse("7a7a7a7a-0000-4000-8000-000000000004");
+    public static readonly Guid UsuarioOtroTramite = Guid.Parse("7a7a7a7a-0000-4000-8000-000000000005");
 
     public required SistemaEnviosDbContext Db { get; init; }
     public required Dictionary<string, EstadoEnvio> Estados { get; init; }
@@ -54,6 +56,14 @@ internal sealed class EscenarioCustodia
         (EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.RecibidoEnFilialConIncidencia),
         // Deshacer un "entregué en la filial" marcado por error.
         (EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.EnTransito),
+        // Trámite y Archivo (igual que 20261127_TramiteArchivo.sql): recoge en Transportación,
+        // entrega en Tecnología, y Tecnología verifica; o recibe directo si Trámite no marcó la entrega.
+        (EstadoEnvioCodigos.RecibidoPorTransportacion, EstadoEnvioCodigos.RecibidoPorTramiteArchivo),
+        (EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.EntregadoATecnologia),
+        (EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTecnologia),
+        (EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia),
+        (EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.RecibidoPorTecnologia),
+        (EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia),
     ];
 
     /// <summary>El catálogo de tipos de incidencia con los seis de sistema, igual que el script de la base.</summary>
@@ -164,6 +174,13 @@ internal sealed class EscenarioCustodia
         await Db.SaveChangesAsync();
         return envio;
     }
+
+    /// <summary>
+    /// Envío interno hacia Tecnología que el chofer ya dejó en la sede (RECIBIDO_TRANSPORTACION):
+    /// lo que Trámite y Archivo tiene pendiente de recoger.
+    /// </summary>
+    public Task<Envio> EnvioEnTransportacionAsync(int equipos = 3) =>
+        EnvioAsync(EstadoEnvioCodigos.RecibidoPorTransportacion, DireccionEnvioEnum.HaciaTecnologia, equipos);
 
     public async Task<EnvioEquipo> AgregarEquipoAsync(Envio envio)
     {
