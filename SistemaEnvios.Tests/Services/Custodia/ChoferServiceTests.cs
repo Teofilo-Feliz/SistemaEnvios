@@ -349,6 +349,13 @@ public sealed class ChoferServiceTests
         await ConfirmarTodoAsync(db, entregada);
         await Servicio(db, ChoferRamon()).EntregarEnTransportacionAsync(
             new EntregaLoteRequest { EnvioIds = [entregada.EnvioId] }, Flota);
+        // El tramo del chofer termina cuando Transportación confirma la entrega en la sede; aquí se
+        // deja como lo deja esa confirmación.
+        var tramo = await db.AsignacionesChofer.SingleAsync(x => x.EnvioId == entregada.EnvioId && x.Activa);
+        tramo.Resultado = ResultadoAsignacionChoferEnum.Finalizada;
+        tramo.Activa = false;
+        tramo.FechaFin = DateTime.UtcNow;
+        await db.SaveChangesAsync();
         var rechazada = await EntregarAsync(e);
         await Servicio(db, ChoferRamon()).RechazarEntregaAsync(rechazada.TokenQr,
             new RechazarEntregaRequest { Motivo = "Falta la fuente" }, Flota);
@@ -361,6 +368,25 @@ public sealed class ChoferServiceTests
         var cerrada = r.Value.Single(x => x.EnvioId == rechazada.EnvioId);
         Assert.Equal(ResultadoAsignacionChoferEnum.Rechazada, cerrada.Resultado);
         Assert.Equal("Falta la fuente", cerrada.Motivo);
+    }
+
+    /// <summary>
+    /// Lo que entregó en la sede y Transportación aún no confirma sigue a su cargo: no es historial.
+    /// </summary>
+    [Fact]
+    public async Task Historial_EntregadoEnSedeSinConfirmar_NoAparece()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var entregada = await EntregarAsync(e);
+        await ConfirmarTodoAsync(db, entregada);
+        var r = await Servicio(db, ChoferRamon()).EntregarEnTransportacionAsync(
+            new EntregaLoteRequest { EnvioIds = [entregada.EnvioId] }, Flota);
+        Assert.True(r.IsSuccess, r.Error);
+
+        Assert.Empty((await Servicio(db, ChoferRamon()).ListarHistorialAsync(null)).Value!);
+        var lista = (await Servicio(db, ChoferRamon()).ListarMisEnviosAsync()).Value!;
+        Assert.Equal([entregada.EnvioId], lista.Grupos.SelectMany(x => x.Envios).Select(x => x.EnvioId));
     }
 
     [Fact]

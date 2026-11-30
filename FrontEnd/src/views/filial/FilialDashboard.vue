@@ -56,7 +56,9 @@ const enCamino = computed(
       "RECIBIDO_TRANSPORTACION",
       // Trámite y Archivo lo recogió y lo lleva a Tecnología.
       "RECIBIDO_TRAMITE_ARCHIVO",
-    ]) + contar(["EN_TRANSITO"], HACIA_TECNOLOGIA),
+    ]) +
+    // El chofer lo dejó en la sede y Transportación aún no lo confirma: sigue en camino.
+    contar(["EN_TRANSITO", "PENDIENTE_RECEPCION_TRANSPORTACION"], HACIA_TECNOLOGIA),
 );
 // ENTREGADO_TECNOLOGIA ya está en Tecnología, falta que lo verifiquen (como ESPERA_TECNOLOGIA).
 const enTecnologia = computed(() =>

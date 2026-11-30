@@ -12,14 +12,15 @@ namespace SistemaEnvios.Tests.Services.Custodia;
 
 /// <summary>
 /// El chofer llega a la sede y entrega en Transportación, de un toque, todo lo que trae hacia
-/// Tecnología. Todo o nada: si uno no se puede entregar, no se entrega ninguno.
+/// Tecnología. Todo o nada: si uno no se puede entregar, no se entrega ninguno. La entrega queda
+/// por confirmar: recién cuenta cuando Transportación la confirma.
 /// </summary>
 public sealed class EntregaEnTransportacionTests
 {
     private static readonly DatosDispositivo Flota = new("10.1.2.3", "Android", 18.4861m, -69.9312m);
 
     [Fact]
-    public async Task Lote_TresEnvios_QuedanRecibidosPorTransportacion()
+    public async Task Lote_TresEnvios_QuedanPendientesDeTransportacion()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -30,11 +31,11 @@ public sealed class EntregaEnTransportacionTests
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(3, r.Value!.Entregados);
         foreach (var envio in envios)
-            Assert.Equal(EstadoEnvioCodigos.RecibidoPorTransportacion, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+            Assert.Equal(EstadoEnvioCodigos.PendienteRecepcionTransportacion, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
     }
 
     [Fact]
-    public async Task Lote_CierraLasAsignacionesYRegistraLaEntrega()
+    public async Task Lote_LasAsignacionesSiguenActivasYRegistraLaEntrega()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -42,29 +43,28 @@ public sealed class EntregaEnTransportacionTests
 
         await Servicio(db).EntregarEnTransportacionAsync(Lote(envio), Flota);
 
+        // El chofer sigue respondiendo hasta que Transportación confirme.
         var asignacion = await db.AsignacionesChofer.SingleAsync();
-        Assert.False(asignacion.Activa);
-        Assert.Equal(ResultadoAsignacionChoferEnum.Finalizada, asignacion.Resultado);
+        Assert.True(asignacion.Activa);
+        Assert.Equal(ResultadoAsignacionChoferEnum.Confirmada, asignacion.Resultado);
         Assert.NotNull(asignacion.FechaEntregaDestino);
+        Assert.Null(asignacion.FechaFin);
         var evento = await db.EventosCustodia.SingleAsync(x => x.Tipo == TiposEventoCustodia.EntregaEnDestino);
         Assert.Equal(18.4861m, evento.Latitud);
         Assert.Equal(EscenarioCustodia.UsuarioChofer, evento.UsuarioId);
     }
 
     [Fact]
-    public async Task Lote_UnaNotificacionATramitePorEnvio()
+    public async Task Lote_TodaviaNoAvisaATramite()
     {
-        // Quien recoge en Transportación y lleva a Tecnología es Trámite y Archivo: el aviso es suyo.
+        // Trámite solo recoge lo que Transportación ya confirmó: el aviso sale al confirmar, no aquí.
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envios = new[] { await EnCaminoAsync(e), await EnCaminoAsync(e) };
 
         await Servicio(db).EntregarEnTransportacionAsync(Lote(envios), Flota);
 
-        var avisos = await db.Notificaciones.ToListAsync();
-        Assert.Equal(2, avisos.Count);
-        Assert.All(avisos, x => Assert.Equal("TRAMITE", x.DestinatarioRol));
-        Assert.All(avisos, x => Assert.Equal("ENVIO_DISPONIBLE_TRAMITE", x.Tipo));
+        Assert.Empty(await db.Notificaciones.ToListAsync());
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class EntregaEnTransportacionTests
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(1, r.Value!.Entregados);
-        Assert.Single(await db.Notificaciones.ToListAsync());
+        Assert.Single(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaEnDestino).ToListAsync());
     }
 
     [Fact]

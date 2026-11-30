@@ -52,6 +52,12 @@ public static class AvisosDeCustodia
     /// <summary>Trámite recogió el envío y lleva demasiado tiempo sin entregarlo en Tecnología.</summary>
     public const string TipoTrasladoDemorado = "TRAMITE_TRASLADO_DEMORADO";
 
+    /// <summary>Transportación encontró equipos faltantes o con problema al recibir del chofer en la sede.</summary>
+    public const string TipoProblemaEnRecepcionSede = "SEDE_PROBLEMA_EN_RECEPCION";
+
+    /// <summary>El chofer entregó en la sede y Transportación no lo ha confirmado a tiempo.</summary>
+    public const string TipoSedeSinConfirmar = "SEDE_SIN_CONFIRMAR";
+
     public const string DestinoTecnologia = "TECNOLOGIA";
     public const string DestinoFilial = "FILIAL";
     public const string DestinoTransportacion = "TRANSPORTACION";
@@ -87,8 +93,9 @@ public static class AvisosDeCustodia
 
     /// <summary>
     /// Un envío interno llegó a la sede: Trámite y Archivo lo recoge en Transportación y lo lleva a
-    /// Tecnología. Lo producen el chofer ("Entregué en la sede"), Transportación en su nombre
-    /// (respaldo) y la llegada de los envíos del flujo anterior, sin chofer a cargo.
+    /// Tecnología. Lo producen la confirmación de Transportación de lo que el chofer dejó en la sede
+    /// (RecepcionSedeService, también en nombre del chofer) y la llegada de los envíos del flujo
+    /// anterior, sin chofer a cargo.
     /// </summary>
     public static Notificacion DisponibleParaTramite(Envio envio, DateTime fecha) => new()
     {
@@ -139,17 +146,37 @@ public static class AvisosDeCustodia
                 : $"Trámite y Archivo no recogió el envío {envio.NumeroEnvio}: faltaron sus {totalEquipos} equipo(s).", fecha);
 
     /// <summary>
-    /// A Tecnología: Trámite y Archivo no encontró ninguno de los equipos del envío, así que no lo
-    /// recoge y nadie de Trámite responde por él. Lo cierra Tecnología recibiéndolo por respaldo.
-    /// Sigue pendiente mientras el envío esté en RECIBIDO_TRANSPORTACION (la regla general de los
-    /// avisos a Tecnología en NotificacionService).
+    /// Transportación recibió del chofer en la sede con equipos faltantes, incompletos o dañados:
+    /// a Transportación (y Global), porque la cadena se rompió en el tramo del chofer.
     /// </summary>
-    public static Notificacion SinEquiposParaRecogerATecnologia(Envio envio, DateTime fecha) => new()
+    /// <param name="resumen">Qué se encontró, ya contado: "1 faltante y 1 incompleto".</param>
+    public static Notificacion ProblemaEnRecepcionSede(Envio envio, string chofer, string resumen, DateTime fecha) =>
+        ATransportacion(envio.EnvioId, TipoProblemaEnRecepcionSede, "Equipos con problema al recibir del chofer",
+            $"Transportación recibió el envío {envio.NumeroEnvio} del chofer {chofer}. Equipos con problema: {resumen}.", fecha);
+
+    /// <summary>
+    /// A Transportación (Global lo ve sin otra fila): el chofer entregó el envío en la sede hace más
+    /// de <paramref name="minutos"/> min y nadie lo ha confirmado. Sigue pendiente mientras el envío
+    /// esté en PENDIENTE_RECEPCION_TRANSPORTACION.
+    /// </summary>
+    public static Notificacion SedeSinConfirmar(Envio envio, string chofer, int minutos, DateTime fecha) =>
+        ATransportacion(envio.EnvioId, TipoSedeSinConfirmar, "Entrega del chofer sin confirmar",
+            $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede hace más de {minutos} min y Transportación no lo ha confirmado.", fecha);
+
+    /// <summary>
+    /// A Tecnología: no se encontró ninguno de los equipos del envío en Transportación (al recogerlo
+    /// Trámite y Archivo, o al recibirlo Transportación del chofer), así que nadie de Trámite
+    /// responde por él. Lo cierra Tecnología recibiéndolo por respaldo. Sigue pendiente mientras el
+    /// envío esté en RECIBIDO_TRANSPORTACION (la regla general de los avisos a Tecnología en
+    /// NotificacionService).
+    /// </summary>
+    /// <param name="reportadoPor">Quién lo encontró: "Trámite y Archivo" o "Transportación".</param>
+    public static Notificacion SinEquiposParaRecogerATecnologia(Envio envio, string reportadoPor, DateTime fecha) => new()
     {
         EnvioId = envio.EnvioId,
         Tipo = TipoSinEquiposParaRecoger,
         Titulo = "Envío sin equipos para recoger",
-        Mensaje = $"Trámite y Archivo reportó que el envío {envio.NumeroEnvio} no tiene ninguno de sus equipos en Transportación. " +
+        Mensaje = $"{reportadoPor} reportó que el envío {envio.NumeroEnvio} no tiene ninguno de sus equipos en Transportación. " +
             "Recíbelo en Tecnología → En revisión, sección «Sin recoger por Trámite», para cerrarlo con incidencia.",
         DestinatarioRol = DestinoTecnologia,
         FechaCreacion = fecha

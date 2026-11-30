@@ -66,13 +66,6 @@ public interface IEntregaChoferService
     Task<Result> ConfirmarManualAsync(int envioId, MotivoRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Transportación recibió en la sede un envío que trae un chofer que no puede marcarlo desde
-    /// su teléfono (sin usuario, inactivo, sin batería). Cierra su custodia con el motivo y queda
-    /// a nombre de quien lo registró. Solo envíos en tránsito hacia Tecnología.
-    /// </summary>
-    Task<Result> RegistrarEntregaEnSedeAsync(int envioId, MotivoRequest request, CancellationToken ct = default);
-
-    /// <summary>
     /// Transportación anula una entrega al chofer que quedó sin confirmar (el chofer escaneó y se
     /// fue sin confirmar ni rechazar, o un cambio en ruta ya no hace falta). El envío vuelve al
     /// estado de origen; en un cambio en ruta, al chofer anterior.

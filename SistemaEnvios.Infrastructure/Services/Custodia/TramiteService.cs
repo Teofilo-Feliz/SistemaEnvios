@@ -76,8 +76,7 @@ public sealed class TramiteService(
             .ToListAsync(ct);
 
         var ids = enTransportacion.Select(x => x.EnvioId).Concat(traslados.Select(x => x.EnvioId)).Distinct().ToList();
-        var equipos = (await db.EnvioEquipos.AsNoTracking()
-            .Where(x => ids.Contains(x.EnvioId))
+        var equipos = (await PorVerificar(ids)
             .OrderBy(x => x.EnvioEquipoId)
             .Select(x => new
             {
@@ -128,8 +127,7 @@ public sealed class TramiteService(
             .Include(x => x.Transporte).ThenInclude(x => x!.TipoTransporte)
             .Where(x => ids.Contains(x.EnvioId))
             .ToDictionaryAsync(x => x.EnvioId, ct);
-        var equiposDelLote = (await db.EnvioEquipos.AsNoTracking()
-            .Where(x => ids.Contains(x.EnvioId))
+        var equiposDelLote = (await PorVerificar(ids)
             .Select(x => new { x.EnvioEquipoId, x.EnvioId })
             .ToListAsync(ct))
             .ToLookup(x => x.EnvioId, x => x.EnvioEquipoId);
@@ -146,6 +144,9 @@ public sealed class TramiteService(
             .Where(x => ids.Contains(x.EnvioId) && x.Tipo == TiposEventoCustodia.FaltanteEnRecogida)
             .Select(x => x.EnvioId)
             .ToListAsync(ct)).ToHashSet();
+        // O Transportación ya lo recibió del chofer con todos sus equipos en Falta: tampoco hay
+        // nada que recoger (SinEquiposParaRecoger).
+        yaReportados.UnionWith(await SinEquiposParaRecoger.EntreAsync(db, ids, ct));
 
         // Todo o nada: se revisa el lote entero antes de tocar nada, y el mensaje dice cuál falló.
         foreach (var pedido in request.Envios)
@@ -195,7 +196,7 @@ public sealed class TramiteService(
             var nadaQueLlevar = pedido.Equipos.All(x => x.Resultado == ResultadoRecogidaEquipoEnum.Falta);
             if (problemas.Count > 0)
             {
-                var resumen = ResumenProblemas(problemas);
+                var resumen = ResumenProblemasEquipo.Texto(problemas);
                 registro.Registrar(envio.EnvioId, TiposEventoCustodia.FaltanteEnRecogida, usuarioId, fecha, dispositivo: ubicacion,
                     observaciones: $"{quienRecoge} encontró equipos con problema al recoger en Transportación: {resumen}.");
                 db.Notificaciones.Add(AvisosDeCustodia.FaltanteEnRecogida(envio, resumen, !nadaQueLlevar, pedido.Equipos.Count, fecha));
@@ -209,7 +210,7 @@ public sealed class TramiteService(
             {
                 envio.FechaModificacion = fecha;
                 envio.UsuarioModificacionId = usuarioId;
-                db.Notificaciones.Add(AvisosDeCustodia.SinEquiposParaRecogerATecnologia(envio, fecha));
+                db.Notificaciones.Add(AvisosDeCustodia.SinEquiposParaRecogerATecnologia(envio, "Trámite y Archivo", fecha));
                 sinEquipos.Add(envio.NumeroEnvio);
                 continue;
             }
@@ -456,6 +457,15 @@ public sealed class TramiteService(
         && x.Transporte.TipoTransporte.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional
         && !db.Recepciones.Any(r => r.EnvioId == x.EnvioId));
 
+    /// <summary>
+    /// Los equipos que Trámite tiene que verificar y llevar: los que ya quedaron reportados como
+    /// faltantes (en la sede, al recibir del chofer, o en un tramo anterior) no se le piden ni se le
+    /// muestran, como al chofer y a Transportación: no los tiene nadie y la pérdida no es de su tramo.
+    /// </summary>
+    private IQueryable<EnvioEquipo> PorVerificar(List<int> envioIds) => db.EnvioEquipos.AsNoTracking()
+        .Where(x => envioIds.Contains(x.EnvioId)
+            && !db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante));
+
     /// <summary>Hacia Tecnología por transporte institucional: el único tramo en el que actúa Trámite.</summary>
     private static bool EsDelTramo(Envio envio) =>
         envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
@@ -465,23 +475,6 @@ public sealed class TramiteService(
     /// Ligada al equipo y no al tramo: CK_Incidencias_UnSoloAlcance no admite las dos cosas.
     /// El comentario se guarda recortado, igual que lo mide el validador.
     /// </remarks>
-    /// <summary>"1 faltante, 1 incompleto y 2 dañados": lo que encontró Trámite, para el aviso y el evento.</summary>
-    private static string ResumenProblemas(IReadOnlyCollection<EquipoRecogidoRequest> problemas)
-    {
-        string Parte(ResultadoRecogidaEquipoEnum resultado, string uno, string varios)
-        {
-            var n = problemas.Count(x => x.Resultado == resultado);
-            return n == 0 ? "" : $"{n} {(n == 1 ? uno : varios)}";
-        }
-        var partes = new[]
-        {
-            Parte(ResultadoRecogidaEquipoEnum.Falta, "faltante", "faltantes"),
-            Parte(ResultadoRecogidaEquipoEnum.Incompleto, "incompleto", "incompletos"),
-            Parte(ResultadoRecogidaEquipoEnum.Danado, "dañado", "dañados")
-        }.Where(x => x.Length > 0).ToList();
-        return partes.Count == 1 ? partes[0] : $"{string.Join(", ", partes[..^1])} y {partes[^1]}";
-    }
-
     private static Incidencia IncidenciaDeRecogida(int envioId, EquipoRecogidoRequest equipo, Guid usuarioId, DateTime fecha)
     {
         var comentario = equipo.Comentario!.Trim();

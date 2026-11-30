@@ -65,6 +65,8 @@ public sealed class MaquinaEstados(SistemaEnviosDbContext db)
     /// </summary>
     private static bool EsLlegada(string codigo) =>
         codigo is EstadoEnvioCodigos.RecibidoPorTransportacion or EstadoEnvioCodigos.EnEsperaDeTecnologia
+            // El chofer ya dejó los equipos en la sede, aunque Transportación no haya confirmado.
+            or EstadoEnvioCodigos.PendienteRecepcionTransportacion
             // El tramo de Trámite y Archivo ocurre en la sede, que es el destino de la ida.
             or EstadoEnvioCodigos.RecibidoPorTramiteArchivo or EstadoEnvioCodigos.EntregadoATecnologia
             or EstadoEnvioCodigos.EnProcesoDeRevision or EstadoEnvioCodigos.RecibidoPorTecnologia

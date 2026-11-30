@@ -268,6 +268,8 @@ const muestraPanelChofer = computed(
       "EN_TRANSPORTACION",
       "ENTREGADO_CHOFER",
       "EN_TRANSITO",
+      // El chofer lo dejó en la sede, pero sigue a su cargo hasta que Transportación confirme.
+      "PENDIENTE_RECEPCION_TRANSPORTACION",
       "INCIDENCIA_TRANSPORTACION",
     ].includes(stateCode(shipment.value?.estadoEnvioId)),
 );

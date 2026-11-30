@@ -677,41 +677,6 @@ public sealed class EntregaChoferService(
         return await GuardarAsync(ct);
     }
 
-    public async Task<Result> RegistrarEntregaEnSedeAsync(int envioId, MotivoRequest request, CancellationToken ct = default)
-    {
-        var motivo = ValidarMotivo(request.Motivo, out var invalido);
-        if (motivo is null) return invalido!;
-        if (usuario.UserId is not Guid usuarioId)
-            return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
-        var permitido = await SoloTransportacionAsync(envioId, "Solo Transportación puede registrar la entrega en la sede en nombre del chofer.", ct);
-        if (permitido.IsFailure) return permitido;
-
-        var a = await db.AsignacionesChofer
-            .Include(x => x.ChoferInterno)
-            .Include(x => x.Envio).ThenInclude(x => x.EstadoEnvio)
-            .FirstOrDefaultAsync(x => x.EnvioId == envioId && x.Activa, ct);
-        if (a is not { Resultado: ResultadoAsignacionChoferEnum.Confirmada })
-            return Result.Failure("El envío no está a cargo de un chofer.", ErrorType.Conflict);
-        if (a.Envio.Direccion != DireccionEnvioEnum.HaciaTecnologia || a.Envio.EstadoEnvio.Codigo != EstadoEnvioCodigos.EnTransito)
-            return Result.Failure("Solo un envío en tránsito hacia la sede se puede registrar como entregado en la sede.", ErrorType.Conflict);
-
-        // A diferencia de "Entregué en la sede" del chofer, aquí no se exige que su usuario esté
-        // vinculado ni activo: es justo el caso que no tiene otra salida. Queda quién lo registró.
-        var fecha = reloj.GetUtcNow().UtcDateTime;
-        var chofer = a.ChoferInterno.NombreCompleto;
-        var llegada = await maquina.AplicarAsync(a.Envio, EstadoEnvioCodigos.RecibidoPorTransportacion, usuarioId, fecha,
-            $"Transportación registró la entrega en la sede en nombre del chofer {chofer}: {motivo}", ct);
-        if (llegada.IsFailure) return llegada;
-        a.Resultado = ResultadoAsignacionChoferEnum.Finalizada;
-        a.Activa = false;
-        a.FechaEntregaDestino = fecha;
-        a.FechaFin = fecha;
-        registro.Registrar(envioId, TiposEventoCustodia.EntregaEnDestino, usuarioId, fecha, a.AsignacionChoferId, a.ChoferInternoId,
-            observaciones: $"Registrada por Transportación en nombre del chofer {chofer}: {motivo}");
-        db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTramite(a.Envio, fecha));
-        return await GuardarAsync(ct);
-    }
-
     public async Task<Result> AnularEntregaPendienteAsync(int envioId, MotivoRequest request, CancellationToken ct = default)
     {
         var motivo = ValidarMotivo(request.Motivo, out var invalido);
@@ -801,20 +766,28 @@ public sealed class EntregaChoferService(
             .Where(x => x.Activa && envios.Contains(x.EnvioId)
                 && ((x.Resultado == ResultadoAsignacionChoferEnum.Pendiente && x.FechaAlertaEscaneo != null)
                     || (x.Resultado == ResultadoAsignacionChoferEnum.Confirmada && x.FechaAlertaRecepcion != null
-                        && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial)))
+                        && (x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial
+                            || x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion))))
             .Select(x => new
             {
                 x.EnvioId, x.Envio.NumeroEnvio, x.Resultado, Chofer = x.ChoferInterno.NombreCompleto,
-                x.FechaPrimerEscaneo, x.FechaEntregaDestino, Filial = x.Envio.UbicacionDestino.Nombre
+                x.FechaPrimerEscaneo, x.FechaEntregaDestino, Filial = x.Envio.UbicacionDestino.Nombre,
+                Estado = x.Envio.EstadoEnvio.Codigo
             })
             .ToListAsync(ct);
 
+        // Tres alertas: el chofer escaneó y no confirma, la filial no verifica lo que el chofer le
+        // dejó, o Transportación no confirma lo que el chofer dejó en la sede.
         var alertas = filas
             .Select(x => x.Resultado == ResultadoAsignacionChoferEnum.Pendiente
                 ? new AlertaCustodiaResponse(x.EnvioId, x.NumeroEnvio, "ESCANEO_SIN_CONFIRMAR", x.Chofer, x.FechaPrimerEscaneo!.Value,
                     $"El chofer {x.Chofer} escaneó el QR de {x.NumeroEnvio} y no ha confirmado los equipos.")
-                : new AlertaCustodiaResponse(x.EnvioId, x.NumeroEnvio, "RECEPCION_PENDIENTE", x.Chofer, x.FechaEntregaDestino!.Value,
-                    $"El chofer {x.Chofer} entregó {x.NumeroEnvio} en {x.Filial} y la filial no ha verificado los equipos."))
+                : x.Estado == EstadoEnvioCodigos.PendienteRecepcionTransportacion
+                    ? new AlertaCustodiaResponse(x.EnvioId, x.NumeroEnvio, AvisosDeCustodia.TipoSedeSinConfirmar, x.Chofer,
+                        x.FechaEntregaDestino!.Value,
+                        $"El chofer {x.Chofer} entregó {x.NumeroEnvio} en la sede y Transportación no lo ha confirmado.")
+                    : new AlertaCustodiaResponse(x.EnvioId, x.NumeroEnvio, "RECEPCION_PENDIENTE", x.Chofer, x.FechaEntregaDestino!.Value,
+                        $"El chofer {x.Chofer} entregó {x.NumeroEnvio} en {x.Filial} y la filial no ha verificado los equipos."))
             .OrderBy(x => x.Desde)
             .ToList();
         return Result<IReadOnlyList<AlertaCustodiaResponse>>.Success(alertas);

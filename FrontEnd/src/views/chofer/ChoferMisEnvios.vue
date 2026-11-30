@@ -7,8 +7,13 @@ import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
 import { useUiStore } from "@/stores/uiStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
+import { cuandoRD } from "@/utils/fechas";
 import StatusBadge from "@/components/common/StatusBadge.vue";
 import EscanerQr from "@/components/chofer/EscanerQr.vue";
+import PanelQrEntregaSede from "@/components/chofer/PanelQrEntregaSede.vue";
+
+const PENDIENTE_SEDE = "PENDIENTE_RECEPCION_TRANSPORTACION";
 
 const router = useRouter();
 const ui = useUiStore();
@@ -32,7 +37,7 @@ async function reconocer(envio) {
     ui.notify(e.userMessage || "No fue posible registrar tu confirmación.", "error");
   } finally {
     reconociendo.value = 0;
-    await cargar();
+    await cargar({ fresca: true });
   }
 }
 
@@ -41,17 +46,136 @@ const escaneadasSinConfirmar = computed(
   () => datos.value?.porConfirmar.filter((x) => x.fechaPrimerEscaneo).length ?? 0,
 );
 
-async function cargar() {
+// Al volver a la pestaña lo piden a la vez el refresco al volver y la consulta periódica: una
+// carga en curso se comparte en vez de repetirse. Tras una acción del chofer hace falta una
+// respuesta posterior a ella (`fresca`): se espera la que está en curso y se pide otra.
+let cargaEnCurso = null;
+async function cargar({ fresca = false } = {}) {
+  if (fresca && cargaEnCurso) await cargaEnCurso;
+  cargaEnCurso ??= cargarAhora().finally(() => (cargaEnCurso = null));
+  return cargaEnCurso;
+}
+
+// Cada acción sobre el panel (entregar en la sede, renovar el código) sube la versión. Una carga
+// que empezó antes de la última acción trae la lista de antes: no se aplica ni decide sobre el
+// panel (lo cerraría o volvería al QR viejo). La carga fresca que sigue a la acción sí cuenta.
+let versionPanel = 0;
+const marcarAccionPanel = () => versionPanel++;
+
+async function cargarAhora() {
+  const version = versionPanel;
   error.value = "";
   try {
     const { data } = await choferService.misEnvios();
+    if (version !== versionPanel) return;
     datos.value = data;
+    ahora.value = Date.now();
+    revisarPanel();
+    // Mientras Transportación no confirme se mira cada 30 s; sin pendientes, no hace falta.
+    if (lotesEnSede.value.length) sondeo.reanudar();
+    else sondeo.detener();
   } catch (e) {
     error.value = e.userMessage || "No fue posible cargar tus envíos.";
   } finally {
     cargando.value = false;
   }
 }
+
+// --- Entregas en la sede que Transportación aún no confirma ---------------------------------
+
+const ahora = ref(Date.now());
+const todosLosEnvios = computed(() => (datos.value?.grupos ?? []).flatMap((g) => g.envios));
+
+// Un lote por token: lo que el chofer entregó junto comparte QR y código.
+const lotesEnSede = computed(() => {
+  const lotes = new Map();
+  for (const envio of todosLosEnvios.value) {
+    if (envio.estadoCodigo !== PENDIENTE_SEDE) continue;
+    const clave = envio.tokenEntregaSede || `sin-token-${envio.envioId}`;
+    if (!lotes.has(clave))
+      lotes.set(clave, {
+        clave,
+        token: envio.tokenEntregaSede || "",
+        codigo: envio.codigoEntregaSede || "",
+        venceEn: envio.venceEntregaSede || "",
+        envios: [],
+      });
+    lotes.get(clave).envios.push(envio);
+  }
+  return [...lotes.values()];
+});
+const enDosGrupos = (c) => (c?.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);
+const vencido = (lote) => Boolean(lote.venceEn) && new Date(lote.venceEn).getTime() <= ahora.value;
+
+// Lo pendiente en la sede ya no se entrega: se muestra aparte y sale de "A tu cargo".
+const gruposACargo = computed(() =>
+  (datos.value?.grupos ?? [])
+    .map((g) => ({ ...g, envios: g.envios.filter((x) => x.estadoCodigo !== PENDIENTE_SEDE) }))
+    .filter((g) => g.envios.length),
+);
+
+// El panel muestra siempre un lote concreto. Nunca debe quedar abierto con un QR que ya no sirve.
+const panel = ref(null);
+const panelAbierto = ref(false);
+function abrirPanel(lote) {
+  panel.value = {
+    token: lote.token,
+    codigo: lote.codigo,
+    venceEn: lote.venceEn,
+    numerosEnvio: lote.numerosEnvio ?? lote.envios.map((x) => x.numeroEnvio),
+  };
+  panelAbierto.value = true;
+}
+function cerrarPanel() {
+  panelAbierto.value = false;
+}
+
+// Tras cada carga: si el lote del panel ya no está pendiente con ese token, el QR dejó de servir.
+function revisarPanel() {
+  if (!panelAbierto.value || !panel.value) return;
+  const numeros = new Set(panel.value.numerosEnvio);
+  const mismoLote = lotesEnSede.value.find((l) => l.token === panel.value.token);
+  if (mismoLote) {
+    // Mismo token: se actualiza por si el servidor trae otra hora de vencimiento.
+    abrirPanel(mismoLote);
+    return;
+  }
+  // Se renovó desde otro lugar: se muestra el código nuevo del mismo lote.
+  const renovado = lotesEnSede.value.find((l) => l.envios.some((x) => numeros.has(x.numeroEnvio)));
+  if (renovado) {
+    abrirPanel(renovado);
+    return;
+  }
+  panelAbierto.value = false;
+  // Si ninguno sigue en la lista, Transportación ya los recibió.
+  if (!todosLosEnvios.value.some((x) => numeros.has(x.numeroEnvio)))
+    ui.notify("Transportación confirmó la entrega.", "success");
+}
+
+const renovando = ref("");
+async function mostrarCodigo(lote) {
+  // Se decide con la hora del momento: el código pudo vencer desde la última carga.
+  ahora.value = Date.now();
+  if (!vencido(lote)) return abrirPanel(lote);
+  renovando.value = lote.token;
+  marcarAccionPanel();
+  try {
+    const { data } = await choferService.renovarEntregaSede(lote.token);
+    marcarAccionPanel();
+    abrirPanel({ ...data, numerosEnvio: lote.envios.map((x) => x.numeroEnvio) });
+  } catch (e) {
+    marcarAccionPanel();
+    // 404: ya lo confirmaron (o no es suyo); 409: otro intento lo renovó a la vez. En ambos casos
+    // la lista dice la verdad: se recarga y no se deja abierto un QR viejo.
+    panelAbierto.value = false;
+    ui.notify(e.userMessage || "No fue posible generar un código nuevo.", "error");
+  } finally {
+    renovando.value = "";
+    await cargar({ fresca: true });
+  }
+}
+
+const sondeo = useConsultaPeriodica(cargar, 30000);
 
 const hora = (fecha) =>
   fecha ? new Date(fecha).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" }) : "";
@@ -89,7 +213,7 @@ async function entregarEnFilial(envio) {
     ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
   } finally {
     entregando.value = false;
-    await cargar();
+    await cargar({ fresca: true });
   }
 }
 
@@ -99,11 +223,14 @@ async function entregarEnSede(grupo) {
     title: "Entregar en la sede",
     html: `<p>¿Entregaste en Transportación (sede) estos ${envios.length} envío(s)?</p><p><strong>${envios
       .map((x) => escapeHtml(x.numeroEnvio))
-      .join("<br>")}</strong></p><p>Desde este momento ya no respondes por ellos.</p>`,
+      .join(
+        "<br>",
+      )}</strong></p><p>Te mostraremos un código para Transportación. Sigues respondiendo por ellos hasta que lo confirmen.</p>`,
     confirmText: "Sí, los entregué",
   });
   if (!ok) return;
   entregando.value = true;
+  marcarAccionPanel();
   try {
     const ubicacion = await obtenerUbicacion();
     const { data } = await choferService.entregarEnTransportacion({
@@ -111,12 +238,16 @@ async function entregarEnSede(grupo) {
       latitud: ubicacion?.latitud ?? null,
       longitud: ubicacion?.longitud ?? null,
     });
-    ui.notify(`Entregados en la sede: ${data.entregados}. Tecnología fue notificada.`, "success");
+    // Lo que se cargó mientras se enviaba es de antes de la entrega: no cuenta.
+    marcarAccionPanel();
     desmarcados.clear();
-    await cargar();
+    // Antes de recargar: la carga revisa el panel abierto contra la lista nueva.
+    abrirPanel({ ...data, envios: [] });
+    await cargar({ fresca: true });
   } catch (e) {
+    marcarAccionPanel();
     ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
-    await cargar();
+    await cargar({ fresca: true });
   } finally {
     entregando.value = false;
   }
@@ -197,8 +328,42 @@ useRefrescoAlVolver(cargar);
         </div>
       </div>
 
+      <!-- Ya los dejó en la sede: siguen siendo suyos hasta que Transportación confirme. -->
+      <div v-if="lotesEnSede.length" class="chofer-card" style="margin-top: 12px">
+        <h2>Esperando que Transportación confirme</h2>
+        <div v-for="lote in lotesEnSede" :key="lote.clave" class="lote-sede">
+          <div v-for="envio in lote.envios" :key="envio.envioId" class="chofer-fila">
+            <div class="detalle">
+              <strong>{{ envio.numeroEnvio }}</strong>
+              <small>Desde {{ envio.origen }} · {{ envio.cantidadEquipos }} equipo(s)</small>
+            </div>
+            <StatusBadge :status="envio.estadoCodigo" />
+          </div>
+          <template v-if="lote.token">
+            <p v-if="vencido(lote)" class="lote-vence espera">
+              El código venció. Genera uno nuevo para que Transportación lo escanee.
+            </p>
+            <p v-else-if="lote.venceEn" class="lote-vence">
+              Código {{ enDosGrupos(lote.codigo) }} · vence {{ cuandoRD(lote.venceEn) }}
+            </p>
+            <button
+              type="button"
+              class="chofer-boton"
+              :class="{ secundario: !vencido(lote) }"
+              :disabled="renovando === lote.token"
+              @click="mostrarCodigo(lote)"
+            >
+              <template v-if="vencido(lote)">
+                <RefreshCw :size="20" /> Generar código nuevo
+              </template>
+              <template v-else> <QrCode :size="20" /> Mostrar código </template>
+            </button>
+          </template>
+        </div>
+      </div>
+
       <div
-        v-for="grupo in datos.grupos"
+        v-for="grupo in gruposACargo"
         :key="grupo.clave"
         class="chofer-card"
         :style="{ marginTop: '12px' }"
@@ -281,7 +446,10 @@ useRefrescoAlVolver(cargar);
 
       <p
         v-if="
-          !datos.porConfirmar.length && !datos.grupos.length && !datos.esperandoOtroChofer?.length
+          !datos.porConfirmar.length &&
+          !gruposACargo.length &&
+          !lotesEnSede.length &&
+          !datos.esperandoOtroChofer?.length
         "
         class="chofer-vacio"
       >
@@ -304,6 +472,14 @@ useRefrescoAlVolver(cargar);
     </template>
 
     <EscanerQr v-if="escaneando" @cerrar="escaneando = false" />
+    <PanelQrEntregaSede
+      :abierto="panelAbierto && Boolean(panel)"
+      :token="panel?.token ?? ''"
+      :codigo="panel?.codigo ?? ''"
+      :vence-en="panel?.venceEn ?? ''"
+      :numeros-envio="panel?.numerosEnvio ?? []"
+      @cerrar="cerrarPanel"
+    />
   </section>
 </template>
 
@@ -335,5 +511,15 @@ useRefrescoAlVolver(cargar);
 .espera {
   color: #9a5b00;
   font-weight: 600;
+}
+/* Cada lote entregado junto en la sede: sus envíos y el botón de su código. */
+.lote-sede + .lote-sede {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.lote-vence {
+  margin: 6px 0 10px;
+  font-size: 16px;
 }
 </style>

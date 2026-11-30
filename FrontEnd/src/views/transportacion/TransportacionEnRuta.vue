@@ -253,31 +253,14 @@ async function siguePorElMismo(fila) {
   }
 }
 
-// Lo normal es que el chofer marque "Entregué en la sede" en su teléfono. Esto es para cuando no
-// puede (sin usuario, inactivo, sin batería): queda a nombre de quien lo registra, con el motivo.
-async function recibidoEnSede(fila) {
-  const { isConfirmed, value } = await Swal.fire({
-    ...BOTONES_SWAL,
-    title: `Recibido en la sede · ${escapeHtml(fila.numeroEnvio)}`,
-    html: `<p>Registra que <strong>${escapeHtml(fila.choferActual)}</strong> entregó el envío en la sede. Úsalo solo si él no puede marcarlo desde su teléfono.</p>`,
-    input: "textarea",
-    inputPlaceholder: "¿Por qué no lo marcó él? Ej.: no tiene usuario todavía",
-    inputAttributes: { maxlength: "2000" },
-    confirmButtonText: "Registrar entrega en la sede",
-    inputValidator: (v) => (v?.trim() ? undefined : "Escribe el motivo."),
+// Lo normal es que el chofer marque "Entregué en la sede" en su teléfono y Transportación lo
+// confirme. Esto es para cuando no puede (sin usuario, inactivo, sin batería): se verifica equipo
+// por equipo en "Recibir del chofer", en su nombre y con el motivo.
+function recibidoEnSede(fila) {
+  router.push({
+    path: "/transportacion/recibir",
+    query: { envios: String(fila.envioId), respaldo: "1" },
   });
-  if (!isConfirmed) return;
-  trabajando.value = true;
-  try {
-    await custodiaService.entregaEnSede(fila.envioId, value.trim());
-    ui.notify("Entrega en la sede registrada. Tecnología recibió el aviso.", "success");
-    notifyNotificationsChanged();
-  } catch (e) {
-    ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
-  } finally {
-    trabajando.value = false;
-    await cargar();
-  }
 }
 
 onMounted(() => {
@@ -405,7 +388,8 @@ useConsultaPeriodica(cargar, 30000);
                     auth.can('transportes.confirmar')
                   "
                   class="table-action"
-                  title="Recibido en la sede (el chofer no puede marcarlo)"
+                  title="Recibir en nombre del chofer (no puede marcar la entrega)"
+                  :aria-label="`Recibir ${x.numeroEnvio} en nombre del chofer`"
                   :disabled="trabajando"
                   @click="recibidoEnSede(x)"
                 >

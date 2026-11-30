@@ -108,6 +108,8 @@ const otherRows = computed(() => filtered.value);
 const ETAPAS_TRANSPORTACION = [
   "ENTREGADO_CHOFER",
   "EN_TRANSITO",
+  // El chofer lo dejó en la sede y falta que Transportación lo confirme.
+  "PENDIENTE_RECEPCION_TRANSPORTACION",
   "RECIBIDO_TRANSPORTACION",
   "INCIDENCIA_TRANSPORTACION",
   "DESPACHADO_TECNOLOGIA",

@@ -18,6 +18,11 @@ export const choferService = {
   rechazar: (token, payload) => api.post(`/chofer/entregas/${token}/rechazo`, payload),
   /** Llegó a la sede: entrega en Transportación, de un toque, lo que trae hacia Tecnología. */
   entregarEnTransportacion: (payload) => api.post("/chofer/entregas-transportacion", payload),
+  /**
+   * Otro QR y código para una entrega en la sede que Transportación aún no confirma. Si el
+   * vigente no ha vencido, el backend devuelve ese mismo.
+   */
+  renovarEntregaSede: (token) => api.post(`/chofer/entregas-sede/${token}/renovar`),
   /** Lo dejó en la filial; la filial todavía tiene que verificar los equipos. */
   entregarEnFilial: (envioId, payload) =>
     api.post(`/chofer/envios/${envioId}/entrega-filial`, payload),
@@ -38,6 +43,14 @@ export function urlDeEntrega(token) {
 /** La URL del QR de una salida (varios envíos con el mismo chofer). */
 export function urlDeSalida(token) {
   return `${window.location.origin}/chofer/salida/${token}`;
+}
+
+/**
+ * La URL del QR que el chofer muestra al dejar envíos en la sede. La escanea Transportación con
+ * su propio teléfono y confirma con su sesión.
+ */
+export function urlDeRecepcionSede(token) {
+  return `${window.location.origin}/transportacion/recibir?token=${encodeURIComponent(token)}`;
 }
 
 const RUTA_QR =

@@ -349,6 +349,39 @@ public sealed class ContingenciasEntregaTests
         Assert.Equal("RECEPCION_PENDIENTE", alerta.Tipo);
     }
 
+    // El chofer dejó el envío en la sede y Transportación no lo confirma: la franja de alertas de
+    // custodia lo muestra, igual que la recepción pendiente en la filial.
+    [Fact]
+    public async Task AlertasAbiertas_SedeSinConfirmar()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.PendienteRecepcionTransportacion);
+        var sinAlertar = await e.EnvioAsync(EstadoEnvioCodigos.PendienteRecepcionTransportacion);
+        var transportes = await db.Transportes.OrderBy(x => x.TransporteId).ToListAsync();
+        var entrega = DateTime.UtcNow.AddMinutes(-45);
+        foreach (var (pendiente, transporte, alerta) in new[]
+                 {
+                     (envio, transportes[0], (DateTime?)DateTime.UtcNow.AddMinutes(-15)),
+                     (sinAlertar, transportes[1], (DateTime?)null)
+                 })
+            db.AsignacionesChofer.Add(new AsignacionChofer
+            {
+                EnvioId = pendiente.EnvioId, TransporteId = transporte.TransporteId, ChoferInternoId = e.Chofer.ChoferInternoId,
+                EstadoOrigenId = e.Estados[EstadoEnvioCodigos.EnTransportacion].EstadoEnvioId, EntregadoPorUsuarioId = UsuarioTransportacion,
+                TokenQr = Guid.NewGuid(), FechaEntrega = DateTime.UtcNow.AddHours(-3), Resultado = ResultadoAsignacionChoferEnum.Confirmada,
+                FechaEntregaDestino = entrega, FechaAlertaRecepcion = alerta, Activa = true
+            });
+        await db.SaveChangesAsync();
+
+        var r = await Entregas(db, Transportacion()).ListarAlertasAbiertasAsync();
+
+        Assert.True(r.IsSuccess, r.Error);
+        var a = Assert.Single(r.Value!);
+        Assert.Equal((envio.EnvioId, "SEDE_SIN_CONFIRMAR", "Ramón Castillo", entrega), (a.EnvioId, a.Tipo, a.NombreChofer, a.Desde));
+        Assert.Equal($"El chofer Ramón Castillo entregó {envio.NumeroEnvio} en la sede y Transportación no lo ha confirmado.", a.Mensaje);
+    }
+
     [Fact]
     public async Task AlertasAbiertas_DesaparecenAlConfirmar()
     {

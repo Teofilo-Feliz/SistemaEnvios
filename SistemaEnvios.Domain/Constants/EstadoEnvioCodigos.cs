@@ -26,6 +26,13 @@ public static class EstadoEnvioCodigos
     public const string EnProcesoConfirmacionTransportacion = "PENDIENTE_CONFIRMACION_TRANSPORTE";
     public const string ConfirmadoPorTransportacion = "CONFIRMADO_TRANSPORTACION";
     public const string EnTransito = "EN_TRANSITO";
+
+    /// <summary>
+    /// El chofer marcó "Entregué en la sede": los equipos ya están en Transportación, pero hasta
+    /// que Transportación los verifique y confirme con su propia sesión sigue respondiendo el
+    /// chofer (su asignación sigue activa).
+    /// </summary>
+    public const string PendienteRecepcionTransportacion = "PENDIENTE_RECEPCION_TRANSPORTACION";
     public const string RecibidoPorTransportacion = "RECIBIDO_TRANSPORTACION";
 
     /// <summary>
@@ -101,6 +108,8 @@ public static class EstadoEnvioCodigos
     public static readonly string[] EquiposEnTransportacion =
     [
         EntregadoATransportacion,
+        // El chofer ya los dejó en la sede; falta que Transportación confirme.
+        PendienteRecepcionTransportacion,
         RecibidoPorTransportacion,
         EnTransportacion,
         DespachadoPorTecnologia
@@ -125,7 +134,8 @@ public static class EstadoEnvioCodigos
     /// <remarks>
     /// ENTREGADO_CHOFER todavía es responsabilidad de quien entrega, pero Transportación lo ve
     /// para supervisar las entregas a sus choferes. PENDIENTE_RECEPCION_FILIAL sigue siendo del
-    /// chofer hasta que la filial verifique.
+    /// chofer hasta que la filial verifique. PENDIENTE_RECEPCION_TRANSPORTACION también es del
+    /// chofer, pero quien la confirma es Transportación: tiene que verla.
     /// </remarks>
     public static readonly string[] EtapasTransportacion =
     [
@@ -134,6 +144,7 @@ public static class EstadoEnvioCodigos
         RecibidoPorChofer,
         PendienteRecepcionFilial,
         EnTransito,
+        PendienteRecepcionTransportacion,
         RecibidoPorTransportacion,
         IncidenciaEnTransportacion,
         DespachadoPorTecnologia,
@@ -147,7 +158,8 @@ public static class EstadoEnvioCodigos
     /// <remarks>
     /// A propósito no se agregan a <see cref="EtapasTransportacion"/> (Transportación deja de
     /// responder al entregar a Trámite) ni a <see cref="EquiposAunEnOrigen"/> (los equipos ya
-    /// salieron de la filial).
+    /// salieron de la filial). Tampoco PENDIENTE_RECEPCION_TRANSPORTACION: Trámite solo recoge lo
+    /// que Transportación ya confirmó.
     /// </remarks>
     public static readonly string[] EtapasTramite =
     [

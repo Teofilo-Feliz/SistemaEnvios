@@ -25,8 +25,12 @@ public sealed class AvisosTramiteTests
     private const string RolTramite = "Tramite y Archivo";
     private static readonly DatosDispositivo Flota = new("10.1.2.3", "Android", 18.4861m, -69.9312m);
 
+    /// <summary>
+    /// Que el chofer diga que lo dejó en la sede no basta: Trámite solo recoge lo que Transportación
+    /// ya confirmó, así que el aviso sale al confirmar, no al pulsar el chofer.
+    /// </summary>
     [Fact]
-    public async Task EntregaChoferEnSede_AvisaATramite()
+    public async Task EntregaChoferEnSede_TodaviaNoAvisaATramite()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -36,16 +40,12 @@ public sealed class AvisosTramiteTests
             .EntregarEnTransportacionAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.True(r.IsSuccess, r.Error);
-        var aviso = Assert.Single(await db.Notificaciones.ToListAsync());
-        Assert.Equal("ENVIO_DISPONIBLE_TRAMITE", aviso.Tipo);
-        Assert.Equal("TRAMITE", aviso.DestinatarioRol);
-        Assert.Equal("Equipos por recoger en Transportación", aviso.Titulo);
-        Assert.Equal($"El envío {envio.NumeroEnvio} llegó a Transportación y está listo para que Trámite y Archivo lo recoja.", aviso.Mensaje);
-        Assert.Equal(envio.EnvioId, aviso.EnvioId);
+        Assert.Empty(await db.Notificaciones.ToListAsync());
+        Assert.Empty((await Campana(db, Tramite(db))).Items);
     }
 
     [Fact]
-    public async Task EntregaChoferEnSede_NoAvisaATecnologia()
+    public async Task EntregaChoferEnSede_NoAvisaATecnologiaNiATramite()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -57,7 +57,30 @@ public sealed class AvisosTramiteTests
         Assert.True(r.IsSuccess, r.Error);
         Assert.False(await db.Notificaciones.AnyAsync(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia));
         Assert.Empty((await Campana(db, Tecnologia(db))).Items);
-        Assert.Equal(2, (await Campana(db, Tramite(db))).TotalItems);
+        Assert.Equal(0, (await Campana(db, Tramite(db))).TotalItems);
+    }
+
+    /// <summary>El aviso a Trámite sale cuando Transportación confirma lo que el chofer dejó en la sede.</summary>
+    [Fact]
+    public async Task ConfirmacionDeTransportacion_AvisaATramite()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await CambioDeChoferEnRutaTests.EnCaminoAsync(e);
+        Assert.True((await CambioDeChoferEnRutaTests.Choferes(db, CambioDeChoferEnRutaTests.ChoferRamon())
+            .EntregarEnTransportacionAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota)).IsSuccess);
+
+        var r = await RecepcionSedeConfirmarTests.Servicio(db).RecibirAsync(
+            await RecepcionSedeConfirmarTests.TodoRecibidoAsync(db, ViaRecepcionSedeEnum.Bandeja, [envio]), Flota);
+
+        Assert.True(r.IsSuccess, r.Error);
+        var aviso = Assert.Single(await db.Notificaciones.ToListAsync());
+        Assert.Equal("ENVIO_DISPONIBLE_TRAMITE", aviso.Tipo);
+        Assert.Equal("TRAMITE", aviso.DestinatarioRol);
+        Assert.Equal("Equipos por recoger en Transportación", aviso.Titulo);
+        Assert.Equal($"El envío {envio.NumeroEnvio} llegó a Transportación y está listo para que Trámite y Archivo lo recoja.", aviso.Mensaje);
+        Assert.Equal(envio.EnvioId, aviso.EnvioId);
+        Assert.Equal(envio.EnvioId, Assert.Single((await Campana(db, Tramite(db))).Items).EnvioId);
     }
 
     [Fact]
@@ -67,8 +90,10 @@ public sealed class AvisosTramiteTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await CambioDeChoferEnRutaTests.EnCaminoAsync(e);
 
-        var r = await CambioDeChoferEnRutaTests.Entregas(db, CambioDeChoferEnRutaTests.Transportacion())
-            .RegistrarEntregaEnSedeAsync(envio.EnvioId, new MotivoRequest { Motivo = "El chofer se quedó sin batería." });
+        // El chofer no pudo marcarlo: Transportación lo recibe en su nombre, con motivo.
+        var r = await RecepcionSedeConfirmarTests.Servicio(db).RecibirAsync(
+            await RecepcionSedeConfirmarTests.TodoRecibidoAsync(db, ViaRecepcionSedeEnum.EnNombreDelChofer, [envio],
+                motivo: "El chofer se quedó sin batería."), Flota);
 
         Assert.True(r.IsSuccess, r.Error);
         var aviso = Assert.Single(await db.Notificaciones.ToListAsync());

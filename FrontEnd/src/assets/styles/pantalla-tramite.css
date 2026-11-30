@@ -10,8 +10,8 @@
 
 /* ---- Piezas que valen en cualquier ancho ---- */
 
+/* Recoger arma sus columnas con verificacion-columnas.css (compartido con Transportación). */
 .tramite-tablero,
-.tramite-recoger,
 .tramite-historial {
   display: grid;
   gap: 12px;
@@ -107,21 +107,7 @@
     order: -2;
   }
 
-  /* Recoger: los equipos a verificar a la izquierda y el resumen con "Confirmar" fijo a la
-     derecha, siempre a la vista aunque la lista sea larga. */
-  .tramite-recoger {
-    grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 20px;
-  }
-  .tramite-recoger > .tramite-panel {
-    position: sticky;
-    top: 92px;
-    padding: 18px 20px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: #fff;
-    box-shadow: var(--shadow);
-  }
+  /* Recoger: las dos columnas y el panel fijo vienen de verificacion-columnas.css. */
   .tramite-panel .chofer-aviso {
     margin-bottom: 12px;
   }

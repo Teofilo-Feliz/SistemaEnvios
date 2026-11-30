@@ -63,6 +63,40 @@ public sealed class CustodiaConfigurationTests
         Assert.Equal(DeleteBehavior.Cascade, fk.DeleteBehavior);
     }
 
+    /// <summary>
+    /// Igual que 20261130_ConfirmacionEntregaSede.sql: el token del QR del chofer en la sede y su
+    /// código corto (y desde cuándo valen), con los mismos nombres de índice que el script. El código solo se busca
+    /// mientras la asignación sigue activa.
+    /// </summary>
+    [Fact]
+    public void AsignacionChofer_TokenYCodigoEntregaSede_Mapeados()
+    {
+        var asignacion = Tipo<AsignacionChofer>();
+
+        var token = asignacion.FindProperty(nameof(AsignacionChofer.TokenEntregaSede))!;
+        Assert.Equal(typeof(Guid?), token.ClrType);
+        Assert.True(token.IsNullable);
+        var codigo = asignacion.FindProperty(nameof(AsignacionChofer.CodigoEntregaSede))!;
+        Assert.Equal(typeof(string), codigo.ClrType);
+        Assert.True(codigo.IsNullable);
+        Assert.Equal(8, codigo.GetMaxLength());
+        // Desde cuándo vale el QR/código: al renovarlo cambia solo esta fecha, no FechaEntregaDestino.
+        var desde = asignacion.FindProperty(nameof(AsignacionChofer.FechaCodigoEntregaSede));
+        Assert.NotNull(desde);
+        Assert.Equal(typeof(DateTime?), desde.ClrType);
+        Assert.True(desde.IsNullable);
+
+        var porToken = Assert.Single(asignacion.GetIndexes(), i => i.GetDatabaseName() == "IX_AsignacionesChofer_TokenEntregaSede");
+        Assert.False(porToken.IsUnique);
+        Assert.Equal(nameof(AsignacionChofer.TokenEntregaSede), porToken.Properties.Single().Name);
+        Assert.Equal("[TokenEntregaSede] IS NOT NULL", porToken.GetFilter());
+
+        var porCodigo = Assert.Single(asignacion.GetIndexes(), i => i.GetDatabaseName() == "IX_AsignacionesChofer_CodigoEntregaSede");
+        Assert.False(porCodigo.IsUnique);
+        Assert.Equal(nameof(AsignacionChofer.CodigoEntregaSede), porCodigo.Properties.Single().Name);
+        Assert.Equal("[CodigoEntregaSede] IS NOT NULL AND [Activa] = 1", porCodigo.GetFilter());
+    }
+
     [Theory]
     [InlineData(typeof(AsignacionChofer), "AsignacionesChofer")]
     [InlineData(typeof(EventoCustodia), "EventosCustodia")]

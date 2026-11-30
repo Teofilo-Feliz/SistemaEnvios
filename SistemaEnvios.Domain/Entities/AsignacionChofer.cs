@@ -37,6 +37,26 @@ public sealed class AsignacionChofer
     /// </summary>
     public Guid? TokenSalida { get; set; }
 
+    /// <summary>
+    /// Solo mientras el chofer espera que Transportación confirme lo que entregó en la sede: el
+    /// token del QR que muestra su teléfono. Uno por lote, compartido por todas las asignaciones
+    /// que entregó juntas.
+    /// </summary>
+    public Guid? TokenEntregaSede { get; set; }
+
+    /// <summary>
+    /// El código corto de ese mismo lote (6 caracteres sin 0/O/1/I/L), para escribirlo si la
+    /// cámara no lee el QR.
+    /// </summary>
+    public string? CodigoEntregaSede { get; set; }
+
+    /// <summary>
+    /// Desde cuándo valen ese token y ese código: vencen a las HORAS_VENCIMIENTO_QR de esta fecha.
+    /// Al renovarlos cambia solo esta fecha; <see cref="FechaEntregaDestino"/> sigue diciendo cuándo
+    /// el chofer lo dejó de verdad.
+    /// </summary>
+    public DateTime? FechaCodigoEntregaSede { get; set; }
+
     public DateTime FechaEntrega { get; set; }
     public DateTime? FechaPrimerEscaneo { get; set; }
     public DateTime? FechaConfirmacion { get; set; }

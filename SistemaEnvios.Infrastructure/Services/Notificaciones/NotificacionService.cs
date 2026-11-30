@@ -107,6 +107,10 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     ///   RECIBIDO_TRAMITE_ARCHIVO (lo entrega en Tecnología o Tecnología lo recibe);
     /// - a Transportación, faltantes al recoger, y a Trámite, recepción sin Trámite: cuando
     ///   Tecnología lo recibe (RECIBIDO_TECNOLOGIA o RECIBIDO_TECNOLOGIA_INCIDENCIA);
+    /// - a Transportación, entrega del chofer en la sede sin confirmar (alerta por tiempo): cuando
+    ///   sale de PENDIENTE_RECEPCION_TRANSPORTACION (Transportación la confirma);
+    /// - a Transportación, equipos con problema al recibir del chofer en la sede: cuando Tecnología
+    ///   lo recibe (RECIBIDO_TECNOLOGIA o RECIBIDO_TECNOLOGIA_INCIDENCIA);
     /// - a Tecnología, envío que la espera: cuando lo recibe (sale de ENTREGADO_TECNOLOGIA o
     ///   RECIBIDO_TRAMITE_ARCHIVO; el privado, de ESPERA_TECNOLOGIA; los viejos, de
     ///   RECIBIDO_TRANSPORTACION). El aviso de ticket rechazado por GLPI no entra en esta regla;
@@ -142,9 +146,14 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo)
         // Faltantes al recoger (a Transportación) y recepción sin Trámite (a Trámite): siguen
         // abiertos hasta que Tecnología termina de recibir.
-        || ((x.Tipo == AvisosDeCustodia.TipoFaltanteEnRecogida || x.Tipo == AvisosDeCustodia.TipoRecepcionSinTramite)
+        // Lo mismo para los equipos con problema al recibir del chofer en la sede (a Transportación).
+        || ((x.Tipo == AvisosDeCustodia.TipoFaltanteEnRecogida || x.Tipo == AvisosDeCustodia.TipoRecepcionSinTramite
+                || x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionSede)
             && x.Envio!.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologia
             && x.Envio!.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia)
+        // Entrega del chofer en la sede sin confirmar: hasta que Transportación la confirma.
+        || (x.Tipo == AvisosDeCustodia.TipoSedeSinConfirmar
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion)
         || (x.Tipo == AvisosDeCustodia.TipoEscaneoSinConfirmar
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer
             && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion))

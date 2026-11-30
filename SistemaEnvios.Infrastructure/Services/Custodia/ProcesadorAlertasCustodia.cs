@@ -12,16 +12,19 @@ namespace SistemaEnvios.Infrastructure.Services.Custodia;
 /// Lo que hizo una revisión. Errores cuenta las asignaciones y los envíos que no se pudieron procesar.
 /// </summary>
 public sealed record ResultadoRevisionCustodia(
-    int AlertasEscaneo, int QrVencidos, int AlertasRecepcion, int AlertasSinRecoger, int AlertasTrasladoDemorado, int Errores)
+    int AlertasEscaneo, int QrVencidos, int AlertasRecepcion, int AlertasSinRecoger, int AlertasTrasladoDemorado,
+    int AlertasSedeSinConfirmar, int Errores)
 {
     public bool HuboActividad =>
-        AlertasEscaneo + QrVencidos + AlertasRecepcion + AlertasSinRecoger + AlertasTrasladoDemorado + Errores > 0;
+        AlertasEscaneo + QrVencidos + AlertasRecepcion + AlertasSinRecoger + AlertasTrasladoDemorado
+        + AlertasSedeSinConfirmar + Errores > 0;
 }
 
 /// <summary>
 /// Revisa las entregas a chofer que se quedaron a medias: el chofer escaneó y no confirma (alerta),
 /// nadie escaneó el QR (vence y el envío vuelve a quien lo entregó), o el chofer dejó el envío en
-/// la filial y la filial no lo verifica (alerta). Y el tramo de Trámite y Archivo: un envío que
+/// la filial y la filial no lo verifica (alerta), o lo dejó en la sede y Transportación no lo
+/// confirma (alerta a Transportación). Y el tramo de Trámite y Archivo: un envío que
 /// espera demasiado en Transportación sin que lo recojan, o que Trámite recogió y no llega a
 /// Tecnología (alertas a Trámite). Los tiempos se leen de ParametrosSistema en cada revisión, así
 /// que un cambio del superadministrador vale desde la siguiente.
@@ -101,6 +104,25 @@ public sealed class ProcesadorAlertasCustodia(
             if (r is null) errores++; else if (r == Desenlace.Hecho) alertasRecepcion++;
         }
 
+        // El chofer pulsó "Entregué en la sede" y Transportación no confirma. Cuenta desde la entrega
+        // del chofer (FechaEntregaDestino, que la renovación del código no cambia) y alerta una sola
+        // vez por asignación (FechaAlertaRecepcion; la alerta de la filial usa el mismo campo, pero
+        // con el envío en PENDIENTE_RECEPCION_FILIAL, así que no se cruzan).
+        var minSede = await MinAlertaConfirmacionSedeAsync(ct);
+        var limiteSede = ahora.AddMinutes(-minSede);
+        var porAlertarSede = await db.AsignacionesChofer.AsNoTracking()
+            .Where(x => x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Confirmada
+                && x.FechaEntregaDestino != null && x.FechaEntregaDestino <= limiteSede && x.FechaAlertaRecepcion == null
+                && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion)
+            .Select(x => x.AsignacionChoferId).ToListAsync(ct);
+        var alertasSede = 0;
+        foreach (var id in porAlertarSede)
+        {
+            var r = await ProcesarAsync(DeAsignacion, id, "alerta de entrega en la sede sin confirmar",
+                () => AlertarSedeSinConfirmarAsync(id, limiteSede, minSede, ahora, ct), ct);
+            if (r is null) errores++; else if (r == Desenlace.Hecho) alertasSede++;
+        }
+
         var porAlertarSinRecoger = await SinRecogerQuery(limiteRecogida).Select(x => x.EnvioId).ToListAsync(ct);
         var sinEquipos = await SinEquiposParaRecoger.EntreAsync(db, porAlertarSinRecoger, ct);
         var alertasSinRecoger = 0;
@@ -121,8 +143,22 @@ public sealed class ProcesadorAlertasCustodia(
         }
 
         db.ChangeTracker.Clear();
-        return new ResultadoRevisionCustodia(alertasEscaneo, vencidos, alertasRecepcion, alertasSinRecoger, alertasTraslado, errores);
+        return new ResultadoRevisionCustodia(alertasEscaneo, vencidos, alertasRecepcion, alertasSinRecoger, alertasTraslado,
+            alertasSede, errores);
     }
+
+    /// <summary>Si el parámetro aún no está en la base (script sin correr), vale este.</summary>
+    private const int MinAlertaConfirmacionSedePorDefecto = 30;
+
+    /// <summary>
+    /// MIN_ALERTA_CONFIRMACION_SEDE. Se lee directo y no con <see cref="IParametrosSistemaService"/>,
+    /// que falla si falta: un parámetro nuevo sin sembrar no debe apagar las demás alertas.
+    /// </summary>
+    private async Task<int> MinAlertaConfirmacionSedeAsync(CancellationToken ct) =>
+        await db.ParametrosSistema.AsNoTracking()
+            .Where(x => x.Codigo == ParametrosSistemaCodigos.MinAlertaConfirmacionSede)
+            .Select(x => (int?)x.Valor).FirstOrDefaultAsync(ct)
+        ?? MinAlertaConfirmacionSedePorDefecto;
 
     // Para el registro de errores: qué se estaba procesando.
     private const string DeAsignacion = "la asignación de chofer";
@@ -274,6 +310,25 @@ public sealed class ProcesadorAlertasCustodia(
             "Recepción pendiente",
             $"El chofer {a.ChoferInterno.NombreCompleto} entregó {a.Envio.NumeroEnvio} en {a.Envio.UbicacionDestino.Nombre} hace {horas} h y la filial no ha verificado los equipos.",
             ahora));
+        await db.SaveChangesAsync(ct);
+        return Desenlace.Hecho;
+    }
+
+    private async Task<Desenlace> AlertarSedeSinConfirmarAsync(int asignacionId, DateTime limite, int minutos, DateTime ahora, CancellationToken ct)
+    {
+        var a = await db.AsignacionesChofer.Include(x => x.Envio).ThenInclude(x => x.EstadoEnvio).Include(x => x.ChoferInterno)
+            .SingleAsync(x => x.AsignacionChoferId == asignacionId, ct);
+        // Se vuelve a comprobar todo: entre la consulta y aquí Transportación pudo confirmar.
+        if (!a.Activa || a.Resultado != ResultadoAsignacionChoferEnum.Confirmada || a.FechaEntregaDestino is null
+            || a.FechaEntregaDestino > limite || a.FechaAlertaRecepcion is not null
+            || a.Envio.EstadoEnvio.Codigo != EstadoEnvioCodigos.PendienteRecepcionTransportacion)
+            return Desenlace.Omitido;
+
+        a.FechaAlertaRecepcion = ahora;
+        registro.Registrar(a.EnvioId, TiposEventoCustodia.AlertaSedeSinConfirmar, null, ahora, a.AsignacionChoferId,
+            a.ChoferInternoId, observaciones: $"El chofer entregó en la sede hace más de {minutos} min y Transportación no lo ha confirmado.");
+        // Solo a Transportación, que es quien confirma: Global lo ve sin otra fila.
+        db.Notificaciones.Add(AvisosDeCustodia.SedeSinConfirmar(a.Envio, a.ChoferInterno.NombreCompleto, minutos, ahora));
         await db.SaveChangesAsync(ct);
         return Desenlace.Hecho;
     }

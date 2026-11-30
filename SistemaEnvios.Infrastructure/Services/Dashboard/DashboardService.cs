@@ -109,7 +109,7 @@ public sealed class DashboardService(
             await envios.CountAsync(cancellationToken),
             await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransito, cancellationToken),
             await db.Incidencias.CountAsync(x => enAlcance.Contains(x.EnvioId), cancellationToken),
-            await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnEsperaDeTecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo, cancellationToken),
+            await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnEsperaDeTecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo, cancellationToken),
             await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoEnFilial || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecepcionValidadaEnFilial, cancellationToken),
             await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnProcesoDeRevision, cancellationToken),
             await envios.CountAsync(x => x.EstadoEnvio.EsFinal, cancellationToken));

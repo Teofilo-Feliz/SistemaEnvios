@@ -64,6 +64,11 @@ public sealed class EstadoEnvioService(
         if (envio.EstadoEnvio.Codigo is EstadoEnvioCodigos.EntregadoAChofer or EstadoEnvioCodigos.RecibidoPorChofer
             or EstadoEnvioCodigos.PendienteRecepcionFilial)
             return Result.Failure("El envío está bajo custodia del chofer; su estado cambia desde la entrega, no a mano.", ErrorType.Conflict);
+        // La entrega en la sede la marca el chofer y la confirma Transportación (token del lote,
+        // cierre de la asignación, aviso a Trámite). Se revisa antes que la asignación activa para
+        // que el mensaje diga qué hacer, y cubre también un envío que quedó ahí sin chofer a cargo.
+        if (envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion)
+            return Result.Failure(SoloEntregaEnSede, ErrorType.Conflict);
         // Lo mismo en tránsito: si un chofer lo tiene, lo mueven su entrega, la recepción o una
         // incidencia. A mano quedaría la asignación activa sin nadie que la cierre.
         if (await db.AsignacionesChofer.AnyAsync(x => x.EnvioId == envio.EnvioId && x.Activa, cancellationToken))
@@ -74,6 +79,10 @@ public sealed class EstadoEnvioService(
         // A mano quedaría "Recibido por Trámite" sin nadie a cargo, o entregado sin entrega.
         if (EstadosDeTramite.Contains(envio.EstadoEnvio.Codigo) || EstadosDeTramite.Contains(destino.Codigo))
             return Result.Failure(SoloPorTramite, ErrorType.Conflict);
+        // Fijarlo a mano dejaría "entregado en la sede, por confirmar" sin token ni código: nadie
+        // podría confirmarlo con el QR.
+        if (destino.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion)
+            return Result.Failure(SoloEntregaEnSede, ErrorType.Conflict);
         if (envio.EstadoEnvioId == destino.EstadoEnvioId) return Result.Failure("El envío ya se encuentra en el estado indicado.", ErrorType.Conflict);
         if (!PerteneceAlFlujo(envio.Direccion, destino.Codigo)) return Result.Failure("El estado indicado no pertenece a la dirección de este envío.", ErrorType.Validation);
         // ENTREGADO_TRANSPORTACION es el flujo anterior, retirado en la Fase 7. Si un envío quedó ahí
@@ -254,6 +263,7 @@ public sealed class EstadoEnvioService(
 
     private static int DeterminarUbicacion(Envio envio, string codigoDestino) =>
         codigoDestino is EstadoEnvioCodigos.RecibidoPorTransportacion or EstadoEnvioCodigos.EnEsperaDeTecnologia or
+            EstadoEnvioCodigos.PendienteRecepcionTransportacion or
             EstadoEnvioCodigos.RecibidoPorTramiteArchivo or EstadoEnvioCodigos.EntregadoATecnologia or
             EstadoEnvioCodigos.EnProcesoDeRevision or EstadoEnvioCodigos.RecibidoPorTecnologia or
             EstadoEnvioCodigos.PendienteRecepcionFilial or EstadoEnvioCodigos.RecibidoEnFilial or
@@ -276,6 +286,12 @@ public sealed class EstadoEnvioService(
         [EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.EntregadoATecnologia];
 
     private const string SoloPorTramite = "Este paso lo registra Trámite y Archivo desde su pantalla, o Tecnología al recibir.";
+
+    /// <summary>
+    /// Entrar a PENDIENTE_RECEPCION_TRANSPORTACION lo hace el chofer ("Entregué en la sede") y salir
+    /// de él, Transportación al confirmar; nunca el cambio manual.
+    /// </summary>
+    private const string SoloEntregaEnSede = "La entrega en la sede la registra el chofer y la confirma Transportación desde su pantalla, no a mano.";
 
     private const string SoloConsultaTransportacion ="El envío ya salió del tramo de Transportación: solo puede consultarlo.";
 

@@ -5,10 +5,11 @@ using SistemaEnvios.Infrastructure.Persistence;
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
 /// <summary>
-/// "Sin equipos para recoger": Trámite y Archivo ya intentó recogerlo (hay un FALTANTE_EN_RECOGIDA)
-/// y faltaron todos sus equipos, así que el envío se quedó en Transportación sin nada que llevar.
-/// Una sola definición para la bandeja de Trámite, la alerta de envío sin recoger, los avisos
-/// pendientes de Trámite y la lista de envíos de Tecnología.
+/// "Sin equipos para recoger": ya se verificaron sus equipos en Transportación y faltaron todos,
+/// así que el envío se quedó allí sin nada que llevar. Lo verificó Trámite y Archivo al intentar
+/// recogerlo (FALTANTE_EN_RECOGIDA) o Transportación al recibirlo del chofer
+/// (RECEPCION_TRANSPORTACION). Una sola definición para la bandeja de Trámite, la alerta de envío
+/// sin recoger, los avisos pendientes de Trámite y la lista de envíos de Tecnología.
 /// </summary>
 internal static class SinEquiposParaRecoger
 {
@@ -17,7 +18,8 @@ internal static class SinEquiposParaRecoger
     /// pendientes, la lista de envíos) y se traduce a una subconsulta, sin ir a la base aparte.
     /// </summary>
     public static IQueryable<int> Ids(SistemaEnviosDbContext db) => db.Envios
-        .Where(x => db.EventosCustodia.Any(ev => ev.EnvioId == x.EnvioId && ev.Tipo == TiposEventoCustodia.FaltanteEnRecogida)
+        .Where(x => db.EventosCustodia.Any(ev => ev.EnvioId == x.EnvioId
+                && (ev.Tipo == TiposEventoCustodia.FaltanteEnRecogida || ev.Tipo == TiposEventoCustodia.RecepcionTransportacion))
             && x.Equipos.Any()
             && x.Equipos.All(e => db.Incidencias.Any(i => i.EnvioEquipoId == e.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante)))
         .Select(x => x.EnvioId);

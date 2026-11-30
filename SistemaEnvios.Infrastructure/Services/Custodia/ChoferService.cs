@@ -57,6 +57,19 @@ public sealed class ChoferService(
                 x.Envio.UbicacionOrigen.Nombre, Equipos(x.EnvioId), x.FechaEntrega, x.FechaPrimerEscaneo))
             .ToList();
 
+        // Lo ya entregado en la sede sigue en su lista hasta que Transportación confirme, con el QR
+        // y el código que tiene que mostrar.
+        var horasQr = await HorasVencimientoQrAsync(ct);
+        EnvioChoferItem Item(AsignacionChofer x)
+        {
+            var enSede = x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion;
+            return new EnvioChoferItem(x.EnvioId, x.Envio.NumeroEnvio, x.Envio.UbicacionOrigen.Nombre,
+                x.Envio.UbicacionDestino.Nombre, Equipos(x.EnvioId), x.Envio.EstadoEnvio.Codigo,
+                enSede ? x.TokenEntregaSede : null,
+                enSede ? x.CodigoEntregaSede : null,
+                enSede && x.FechaCodigoEntregaSede is DateTime desde ? VigenciaCodigoEntregaSede.VenceEn(desde, horasQr) : null);
+        }
+
         // Lo que va hacia Tecnología se entrega en Transportación, todo junto. Lo que va a filiales,
         // en cada filial: un grupo por destino.
         var grupos = asignaciones
@@ -65,10 +78,7 @@ public sealed class ChoferService(
                 ? (Clave: ClaveTransportacion, Destino: "Transportación", Lote: true)
                 : (Clave: $"UBICACION-{x.Envio.UbicacionDestinoId}", Destino: x.Envio.UbicacionDestino.Nombre, Lote: false))
             .OrderBy(g => g.Key.Lote ? 0 : 1).ThenBy(g => g.Key.Destino)
-            .Select(g => new GrupoDestinoChofer(g.Key.Clave, g.Key.Destino, g.Key.Lote, g
-                .Select(x => new EnvioChoferItem(x.EnvioId, x.Envio.NumeroEnvio, x.Envio.UbicacionOrigen.Nombre,
-                    x.Envio.UbicacionDestino.Nombre, Equipos(x.EnvioId), x.Envio.EstadoEnvio.Codigo))
-                .ToList()))
+            .Select(g => new GrupoDestinoChofer(g.Key.Clave, g.Key.Destino, g.Key.Lote, g.Select(Item).ToList()))
             .ToList();
 
         var confirmadas = asignaciones
@@ -276,10 +286,10 @@ public sealed class ChoferService(
         return await GuardarAsync(ct);
     }
 
-    public async Task<Result<EntregaLoteResponse>> EntregarEnTransportacionAsync(
+    public async Task<Result<EntregaSedeResponse>> EntregarEnTransportacionAsync(
         EntregaLoteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
     {
-        static Result<EntregaLoteResponse> Fallo(string error, ErrorType tipo) => Result<EntregaLoteResponse>.Failure(error, tipo);
+        static Result<EntregaSedeResponse> Fallo(string error, ErrorType tipo) => Result<EntregaSedeResponse>.Failure(error, tipo);
         var ids = (request.EnvioIds ?? []).Distinct().ToList();
         if (ids.Count == 0) return Fallo("Selecciona al menos un envío.", ErrorType.Validation);
         if (request.Latitud is < -90m or > 90m || request.Longitud is < -180m or > 180m)
@@ -311,28 +321,77 @@ public sealed class ChoferService(
             }
         }
 
+        // Que el chofer diga que lo dejó no basta: cuenta cuando Transportación lo confirma con su
+        // propia sesión, leyendo este token (QR) o escribiendo este código. Uno por lote.
         var fecha = Ahora();
+        var token = Guid.NewGuid();
+        var codigo = await CodigoEntregaSede.NuevoUnicoAsync(db, ct);
         var ubicacion = ConUbicacion(dispositivo, request.Latitud, request.Longitud);
         foreach (var envio in envios)
         {
-            var llegada = await maquina.AplicarAsync(envio, EstadoEnvioCodigos.RecibidoPorTransportacion, usuarioId, fecha,
-                $"Entregado en Transportación por el chofer {chofer.NombreCompleto}.", ct);
+            var llegada = await maquina.AplicarAsync(envio, EstadoEnvioCodigos.PendienteRecepcionTransportacion, usuarioId, fecha,
+                $"El chofer {chofer.NombreCompleto} lo entregó en Transportación; falta que Transportación lo confirme.", ct);
             if (llegada.IsFailure) return Fallo(llegada.Error!, llegada.ErrorType);
 
+            // El tramo sigue abierto: el chofer responde hasta que Transportación confirme. El aviso
+            // a Trámite y Archivo sale recién con esa confirmación.
             var asignacion = asignaciones[envio.EnvioId];
-            asignacion.Resultado = ResultadoAsignacionChoferEnum.Finalizada;
-            asignacion.Activa = false;
             asignacion.FechaEntregaDestino = fecha;
-            asignacion.FechaFin = fecha;
+            asignacion.TokenEntregaSede = token;
+            asignacion.CodigoEntregaSede = codigo;
+            asignacion.FechaCodigoEntregaSede = fecha;
             registro.Registrar(envio.EnvioId, TiposEventoCustodia.EntregaEnDestino, usuarioId, fecha,
-                asignacion.AsignacionChoferId, chofer.ChoferInternoId, ubicacion, "Entregado en Transportación (sede).");
-            // Quien sigue es Trámite y Archivo: lo recoge en Transportación y lo lleva a Tecnología.
-            db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTramite(envio, fecha));
+                asignacion.AsignacionChoferId, chofer.ChoferInternoId, ubicacion, "Entregado en Transportación (sede), por confirmar.");
         }
 
         var guardado = await GuardarAsync(ct);
         if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);
-        return Result<EntregaLoteResponse>.Success(new EntregaLoteResponse(envios.Count, [.. envios.Select(x => x.NumeroEnvio)]));
+        var horas = await HorasVencimientoQrAsync(ct);
+        return Result<EntregaSedeResponse>.Success(new EntregaSedeResponse(
+            envios.Count, [.. envios.Select(x => x.NumeroEnvio)], token, codigo, VigenciaCodigoEntregaSede.VenceEn(fecha, horas)));
+    }
+
+    public async Task<Result<EntregaSedeResponse>> RenovarEntregaSedeAsync(Guid token, CancellationToken ct = default)
+    {
+        if (usuario.UserId is not Guid usuarioId)
+            return Result<EntregaSedeResponse>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+
+        // Solo lo que sigue esperando a Transportación: lo que ya confirmó no tiene nada que renovar.
+        var lote = await db.AsignacionesChofer
+            .Include(x => x.ChoferInterno)
+            .Include(x => x.Envio).ThenInclude(x => x.EstadoEnvio)
+            .Where(x => x.TokenEntregaSede == token && x.Activa
+                && x.Resultado == ResultadoAsignacionChoferEnum.Confirmada
+                && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion)
+            .OrderBy(x => x.Envio.NumeroEnvio)
+            .ToListAsync(ct);
+        // De lo que no es suyo no se dice nada: igual que si no existiera.
+        if (lote.Count == 0 || lote.Any(x => x.ChoferInterno.UsuarioId != usuarioId))
+            return Result<EntregaSedeResponse>.Failure("La entrega no existe o no está a tu cargo.", ErrorType.NotFound);
+
+        var horas = await HorasVencimientoQrAsync(ct);
+        var ahora = Ahora();
+        var desde = lote.Min(x => x.FechaCodigoEntregaSede) ?? ahora;
+        EntregaSedeResponse Respuesta(Guid t, string c, DateTime vence) =>
+            new(lote.Count, [.. lote.Select(x => x.Envio.NumeroEnvio)], t, c, vence);
+
+        // Si todavía sirve, se devuelve el mismo: así dos toques no invalidan el QR que ya se mostró.
+        if (VigenciaCodigoEntregaSede.Vigente(desde, horas, ahora))
+            return Result<EntregaSedeResponse>.Success(Respuesta(token, lote[0].CodigoEntregaSede!, VigenciaCodigoEntregaSede.VenceEn(desde, horas)));
+
+        // Solo vuelve a empezar la vigencia del código. FechaEntregaDestino no se toca: dice cuándo
+        // lo dejó de verdad, y de ella cuelgan su historial y la alerta de "sin confirmar".
+        var nuevoToken = Guid.NewGuid();
+        var nuevoCodigo = await CodigoEntregaSede.NuevoUnicoAsync(db, ct);
+        foreach (var asignacion in lote)
+        {
+            asignacion.TokenEntregaSede = nuevoToken;
+            asignacion.CodigoEntregaSede = nuevoCodigo;
+            asignacion.FechaCodigoEntregaSede = ahora;
+        }
+        var guardado = await GuardarAsync(ct);
+        if (guardado.IsFailure) return Result<EntregaSedeResponse>.Failure(guardado.Error!, guardado.ErrorType);
+        return Result<EntregaSedeResponse>.Success(Respuesta(nuevoToken, nuevoCodigo, VigenciaCodigoEntregaSede.VenceEn(ahora, horas)));
     }
 
     public async Task<Result> EntregarEnFilialAsync(
@@ -617,6 +676,9 @@ public sealed class ChoferService(
         d with { Latitud = latitud ?? d.Latitud, Longitud = longitud ?? d.Longitud };
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
+
+    /// <summary>Cuánto sirve el QR de la entrega en la sede: la regla vive en <see cref="VigenciaCodigoEntregaSede"/>.</summary>
+    private Task<int> HorasVencimientoQrAsync(CancellationToken ct) => VigenciaCodigoEntregaSede.HorasAsync(db, ct);
 
     /// <summary>
     /// Los equipos del envío que el chofer tiene que verificar: los que ya quedaron reportados como

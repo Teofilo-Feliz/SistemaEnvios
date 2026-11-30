@@ -43,6 +43,11 @@ export const statusMap = {
     label: "Entregado en filial, por verificar",
     tone: "warning",
   },
+  // El chofer lo dejó en la sede y falta que Transportación confirme con su propia sesión.
+  PENDIENTE_RECEPCION_TRANSPORTACION: {
+    label: "Por confirmar en Transportación",
+    tone: "warning",
+  },
   // Retirados del flujo; se conservan para que el historial de envíos viejos siga legible.
   PENDIENTE_CONFIRMACION_TRANSPORTE: {
     label: "Pendiente de confirmación",

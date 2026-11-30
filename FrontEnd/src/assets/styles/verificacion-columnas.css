@@ -1,0 +1,38 @@
+/*
+ * Verificar equipos uno por uno con el botón de confirmar siempre a la vista. Lo comparten
+ * Trámite y Archivo al recoger en Transportación (TramiteRecoger) y Transportación al recibir del
+ * chofer (TransportacionRecibirChofer).
+ *
+ * En el teléfono es una sola columna. Desde 900 px los equipos van a la izquierda y el resumen
+ * con el botón queda fijo a la derecha, aunque la lista sea larga. Cada pantalla pone la altura
+ * de su cabecera en --verificacion-panel-tope (por omisión, la del layout de Trámite).
+ *
+ * Solo composición: los colores son las variables del tema.
+ */
+
+.verificacion-columnas {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+.verificacion-lista {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .verificacion-columnas {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+  }
+  .verificacion-columnas > .verificacion-panel {
+    position: sticky;
+    top: var(--verificacion-panel-tope, 92px);
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: var(--shadow);
+  }
+}

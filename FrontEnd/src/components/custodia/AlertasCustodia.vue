@@ -6,7 +6,8 @@ import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
 
 /**
  * Franja con las alertas de custodia que siguen abiertas: el chofer escaneó y no confirma, o la
- * filial no verifica lo que el chofer le dejó. El backend las filtra por el alcance del usuario,
+ * filial no verifica lo que el chofer le dejó, o Transportación no confirma lo que el chofer dejó
+ * en la sede (SEDE_SIN_CONFIRMAR). El backend las filtra por el alcance del usuario,
  * así que la filial ve las suyas y Transportación todas las del transporte institucional.
  * Desaparecen solas cuando alguien resuelve la entrega.
  */

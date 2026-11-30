@@ -7,21 +7,23 @@
  * no puede (sin batería, sin datos, sin usuario), Transportación confirma en su nombre con un
  * motivo: queda como confirmación manual en la línea de tiempo.
  *
- * Antes esta pantalla confirmaba el flujo anterior (ENTREGADO_TRANSPORTACION) y tenía una
- * segunda bandeja de llegadas; las dos se retiraron en la Fase 7: ahora el chofer confirma y él
- * da el envío por entregado en la sede.
+ * Arriba, "Por confirmar en la sede": lo que los choferes dicen haber dejado aquí. No cuenta como
+ * recibido hasta que Transportación lo verifica en "Recibir del chofer", sea escaneando el QR del
+ * chofer, con el código corto que muestra su teléfono o desde esta lista.
  */
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import Swal from "sweetalert2";
-import { RefreshCw } from "lucide-vue-next";
+import { PackageCheck, RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
 import BaseTable from "@/components/common/BaseTable.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import { transporteService } from "@/services/transporteService";
 import { custodiaService } from "@/services/custodiaService";
+import { recepcionSedeService } from "@/services/recepcionSedeService";
 import { aPagina, filas } from "@/services/paginacion";
+import { haceCuanto } from "@/utils/fechas";
 import { useUiStore } from "@/stores/uiStore";
 import { escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
@@ -110,11 +112,79 @@ async function confirmar(row) {
   }
 }
 
-onMounted(load);
+// ---- Por confirmar en la sede ----
+
+const lotes = ref([]);
+const cargandoSede = ref(true);
+const codigo = ref("");
+const abriendo = ref(false);
+const errorCodigo = ref("");
+let consultaSede = 0;
+let errorSedeAvisado = false;
+
+const totalPorConfirmar = computed(() => lotes.value.reduce((n, x) => n + x.envios.length, 0));
+const rutaRecibir = (lote) => ({
+  path: "/transportacion/recibir",
+  query: { envios: lote.envios.map((x) => x.envioId).join(",") },
+});
+const textoLote = (lote) =>
+  `${lote.chofer} · ${lote.envios.length} ${lote.envios.length === 1 ? "envío" : "envíos"} · ` +
+  `${lote.envios.length === 1 ? "entregado" : "entregados"} ${haceCuanto(lote.entregadoEn)}`;
+
+async function cargarSede() {
+  const numero = ++consultaSede;
+  try {
+    const { data } = await recepcionSedeService.pendientes();
+    if (numero !== consultaSede) return;
+    errorSedeAvisado = false;
+    lotes.value = (data.porConfirmar ?? []).filter((x) => x.envios?.length);
+  } catch (error) {
+    if (numero === consultaSede && !errorSedeAvisado) {
+      errorSedeAvisado = true;
+      ui.notify(error.userMessage || "No fue posible cargar lo que hay por confirmar.", "error");
+    }
+  } finally {
+    cargandoSede.value = false;
+  }
+}
+
+/** El código corto del teléfono del chofer abre su lote, igual que si se escaneara el QR. */
+async function abrirCodigo() {
+  // El teléfono del chofer lo muestra en dos grupos ("USJ 9EY"): se escribe con ese espacio.
+  const valor = codigo.value.replace(/[\s-]/g, "").toUpperCase();
+  errorCodigo.value = "";
+  if (!valor) {
+    errorCodigo.value = "Escribe el código que muestra el teléfono del chofer.";
+    return;
+  }
+  abriendo.value = true;
+  try {
+    const { data } = await recepcionSedeService.loteCodigo(valor);
+    // Con el QR vencido el lote se recibe desde la bandeja, por sus envíos.
+    router.push(
+      data.token && !data.vencido
+        ? { path: "/transportacion/recibir", query: { token: data.token } }
+        : rutaRecibir(data),
+    );
+  } catch (error) {
+    errorCodigo.value =
+      error.response?.status === 404
+        ? "No hay una entrega pendiente con ese código."
+        : error.userMessage || "No fue posible buscar el código.";
+  } finally {
+    abriendo.value = false;
+  }
+}
+
+function cargarTodo() {
+  return Promise.all([load(), cargarSede()]);
+}
+
+onMounted(cargarTodo);
 // Al volver a esta pestaña los datos pueden haber cambiado en otra máquina.
-useRefrescoAlVolver(load);
-// Los choferes confirman desde su teléfono: la lista se vacía sola mientras se mira.
-useConsultaPeriodica(load, 30000);
+useRefrescoAlVolver(cargarTodo);
+// Los choferes confirman y entregan desde su teléfono: las listas cambian solas mientras se mira.
+useConsultaPeriodica(cargarTodo, 30000);
 watch(page, () => {
   loading.value = true;
   load();
@@ -125,12 +195,54 @@ watch(page, () => {
   <div>
     <PageHeader
       title="Recepción del chofer"
-      subtitle="Envíos entregados a un chofer que todavía no confirma con el QR"
+      subtitle="Lo que los choferes dejaron en la sede y lo entregado a un chofer que todavía no confirma"
     >
-      <button class="btn btn-ghost" :disabled="loading" @click="load">
+      <button class="btn btn-ghost" :disabled="loading" @click="cargarTodo">
         <RefreshCw :size="15" /> Actualizar
       </button>
     </PageHeader>
+
+    <BaseCard :title="`Por confirmar en la sede (${totalPorConfirmar})`" class="sede">
+      <form class="codigo" @submit.prevent="abrirCodigo">
+        <label for="codigo-chofer">Código del chofer</label>
+        <div class="codigo-fila">
+          <input
+            id="codigo-chofer"
+            v-model="codigo"
+            class="form-control"
+            maxlength="8"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="Ej.: K7P2QX"
+            :aria-invalid="Boolean(errorCodigo)"
+            aria-describedby="codigo-ayuda codigo-error"
+          />
+          <button type="submit" class="btn btn-primary" :disabled="abriendo">
+            {{ abriendo ? "Buscando…" : "Abrir" }}
+          </button>
+        </div>
+        <small id="codigo-ayuda">El que muestra el teléfono del chofer debajo del QR.</small>
+        <p id="codigo-error" class="codigo-error" aria-live="polite">{{ errorCodigo }}</p>
+      </form>
+
+      <div v-if="cargandoSede" class="page-loading">Cargando…</div>
+      <p v-else-if="!lotes.length" class="sin-lotes">
+        Ningún chofer espera que confirmes una entrega en la sede.
+      </p>
+      <ul v-else class="lotes">
+        <li v-for="lote in lotes" :key="lote.token || lote.envios[0].envioId" class="lote">
+          <div class="lote-texto">
+            <strong>{{ textoLote(lote) }}</strong>
+            <small>{{ lote.envios.map((x) => x.numeroEnvio).join(", ") }}</small>
+          </div>
+          <router-link :to="rutaRecibir(lote)" class="btn btn-primary">
+            <PackageCheck :size="15" /> Recibir
+          </router-link>
+        </li>
+      </ul>
+    </BaseCard>
+
     <BaseCard title="Esperando la confirmación del chofer" :padded="false">
       <div v-if="loading" class="page-loading">Cargando…</div>
       <div v-else-if="!rows.length" class="empty-state">
@@ -152,3 +264,86 @@ watch(page, () => {
     </BaseCard>
   </div>
 </template>
+
+<style scoped>
+.sede {
+  margin-bottom: 18px;
+}
+.codigo {
+  margin-bottom: 14px;
+}
+.codigo label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.codigo-fila {
+  display: flex;
+  gap: 8px;
+  max-width: 360px;
+}
+.codigo-fila .form-control {
+  flex: 1 1 auto;
+  height: 40px;
+  /* 16px: iOS no hace zoom al tocar el campo. */
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.codigo-fila .btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+}
+.codigo small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.codigo-error {
+  margin: 4px 0 0;
+}
+.codigo-error:empty {
+  display: none;
+}
+.codigo-error {
+  color: #b42318;
+  font-weight: 600;
+}
+.sin-lotes {
+  margin: 0;
+  color: var(--muted);
+}
+.lotes {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.lote-texto {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.lote-texto strong,
+.lote-texto small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.lote-texto small {
+  color: var(--muted);
+}
+.lote .btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+}
+</style>

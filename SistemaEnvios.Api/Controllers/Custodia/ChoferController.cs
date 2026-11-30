@@ -51,10 +51,21 @@ public sealed class ChoferController(IChoferService service, ITipoIncidenciaServ
     public async Task<IActionResult> Confirmar(Guid token, [FromBody] ConfirmarEntregaRequest request, CancellationToken ct) =>
         (await service.ConfirmarEntregaAsync(token, request, Dispositivo(), ct)).ToActionResult(this);
 
-    /// <summary>El chofer llegó a la sede y entrega en Transportación lo que trae hacia Tecnología.</summary>
+    /// <summary>
+    /// El chofer llegó a la sede y entrega en Transportación lo que trae hacia Tecnología. Queda por
+    /// confirmar: la respuesta trae el token del QR y el código corto que Transportación usa.
+    /// </summary>
     [HttpPost("entregas-transportacion")]
     public async Task<IActionResult> EntregarEnTransportacion([FromBody] EntregaLoteRequest request, CancellationToken ct) =>
         (await service.EntregarEnTransportacionAsync(request, Dispositivo(), ct)).ToActionResult(this);
+
+    /// <summary>
+    /// El QR de la entrega en la sede venció: token y código nuevos para lo que sigue pendiente.
+    /// POST porque cambia el lote; si no venció, devuelve los mismos.
+    /// </summary>
+    [HttpPost("entregas-sede/{token:guid}/renovar")]
+    public async Task<IActionResult> RenovarEntregaSede(Guid token, CancellationToken ct) =>
+        (await service.RenovarEntregaSedeAsync(token, ct)).ToActionResult(this);
 
     /// <summary>El chofer dejó el envío en la filial; la filial todavía tiene que verificarlo.</summary>
     [HttpPost("envios/{envioId:int}/entrega-filial")]

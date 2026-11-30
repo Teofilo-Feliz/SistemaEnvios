@@ -18,6 +18,9 @@ public sealed class AsignacionChoferConfiguration : IEntityTypeConfiguration<Asi
         b.Property(x => x.Resultado).HasConversion<byte>();
         b.Property(x => x.TipoConfirmacion).HasConversion<byte?>();
         b.Property(x => x.Motivo).HasMaxLength(2000);
+        b.Property(x => x.CodigoEntregaSede).HasMaxLength(8);
+        // DATETIME2(7) NULL, como las demás fechas de la tabla (20261130_ConfirmacionEntregaSede.sql).
+        b.Property(x => x.FechaCodigoEntregaSede);
 
         // Un token por entrega y un solo tramo vivo por envío: la base lo garantiza aunque el
         // código se equivoque o dos peticiones lleguen a la vez.
@@ -25,6 +28,15 @@ public sealed class AsignacionChoferConfiguration : IEntityTypeConfiguration<Asi
         b.HasIndex(x => x.EnvioId).IsUnique().HasFilter("[Activa] = 1");
         b.HasIndex(x => new { x.ChoferInternoId, x.Activa });
         b.HasIndex(x => x.TokenSalida).HasFilter("[TokenSalida] IS NOT NULL");
+        // Transportación busca el lote que el chofer entregó en la sede por el token del QR o por
+        // el código corto. No son únicos: todas las asignaciones del lote comparten los dos. El
+        // código solo se busca mientras la asignación sigue activa (20261130_ConfirmacionEntregaSede.sql).
+        b.HasIndex(x => x.TokenEntregaSede)
+            .HasDatabaseName("IX_AsignacionesChofer_TokenEntregaSede")
+            .HasFilter("[TokenEntregaSede] IS NOT NULL");
+        b.HasIndex(x => x.CodigoEntregaSede)
+            .HasDatabaseName("IX_AsignacionesChofer_CodigoEntregaSede")
+            .HasFilter("[CodigoEntregaSede] IS NOT NULL AND [Activa] = 1");
 
         // Solo Envio borra en cascada. Transporte también cuelga de Envio en cascada, y SQL Server
         // no admite dos caminos de cascada hacia la misma tabla.

@@ -196,7 +196,7 @@ public sealed class MonitorCustodiaService(
     private static readonly string[] AlertasDeCustodia =
     [
         AvisosDeCustodia.TipoEscaneoSinConfirmar, AvisosDeCustodia.TipoQrVencido, AvisosDeCustodia.TipoRecepcionPendiente,
-        AvisosDeCustodia.TipoIncidenciaEnRuta, AvisosDeCustodia.TipoFaltanteEnCambio
+        AvisosDeCustodia.TipoIncidenciaEnRuta, AvisosDeCustodia.TipoFaltanteEnCambio, AvisosDeCustodia.TipoSedeSinConfirmar
     ];
 
     private sealed record Filtrado(IQueryable<EventoCustodia> Consulta, DateTime Desde, DateTime Hasta);

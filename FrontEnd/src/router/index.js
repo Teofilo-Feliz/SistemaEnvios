@@ -146,6 +146,14 @@ const routes = [
         meta: { permission: "transportes.gestionar" },
       },
       {
+        // Transportación confirma lo que el chofer dejó en la sede. Se llega por el QR del chofer
+        // (?token=), desde la bandeja (?envios=1,2) o desde En ruta (?envios=1&respaldo=1).
+        path: "transportacion/recibir",
+        name: "transportacion-recibir",
+        component: () => import("@/views/transportacion/TransportacionRecibirChofer.vue"),
+        meta: { permission: "transportes.confirmar" },
+      },
+      {
         path: "transportacion/operaciones",
         name: "transportacion-operations",
         component: () => import("@/views/transportacion/TransportacionView.vue"),

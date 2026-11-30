@@ -19,6 +19,15 @@ import { ESTRATEGIA_INSTITUCIONAL, ESTRATEGIA_PRIVADA } from "@/utils/transport"
 export const RUTA_RESPALDO_TRAMITE = "/tecnologia/revision?respaldo=1";
 export const TIPO_SIN_EQUIPOS_PARA_RECOGER = "TRAMITE_SIN_EQUIPOS_PARA_RECOGER";
 
+/**
+ * Aviso de Transportación de una entrega del chofer en la sede que nadie confirma: lleva a la
+ * bandeja "Recepción del chofer", donde se recibe. El de equipos con problema al recibir
+ * (SEDE_PROBLEMA_EN_RECEPCION) nace ya confirmado, cuando el envío salió de la bandeja: abre el
+ * detalle del envío, como cualquier otro aviso.
+ */
+export const RUTA_RECEPCION_CHOFER = "/transportacion/recepcion-chofer";
+export const TIPOS_A_RECEPCION_CHOFER = ["SEDE_SIN_CONFIRMAR"];
+
 export const VISTAS_TECNOLOGIA = {
   // El transporte privado va de la filial a Tecnología sin pasar por Transportación, así que en
   // cuanto la filial lo entrega el envío queda EN_TRANSITO y es Tecnología quien tiene que

@@ -7,6 +7,7 @@ import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction } from "@/utils/confirm";
 import { useUiStore } from "@/stores/uiStore";
 import EquipoVerificacionFila from "@/components/tramite/EquipoVerificacionFila.vue";
+import "@/assets/styles/verificacion-columnas.css";
 
 const route = useRoute();
 const router = useRouter();
@@ -172,8 +173,8 @@ onMounted(cargar);
     </template>
 
     <!-- PC: los equipos a la izquierda y el resumen con "Confirmar" fijo a la derecha. -->
-    <div v-else class="tramite-recoger">
-      <div class="tramite-columna">
+    <div v-else class="tramite-recoger verificacion-columnas">
+      <div class="tramite-columna verificacion-lista">
         <p class="chofer-aviso info">
           Revisa cada equipo y marca qué encontraste. Si está pero le falta algo (la fuente, el
           cargador), márcalo Incompleto: te lo llevas igual. Falta es solo cuando el equipo no está.
@@ -191,7 +192,7 @@ onMounted(cargar);
         </div>
       </div>
 
-      <div class="pie tramite-panel">
+      <div class="pie tramite-panel verificacion-panel">
         <p class="contador" aria-live="polite">
           Verificados {{ verificados }} de {{ equipos.length }}
         </p>

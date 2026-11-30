@@ -22,7 +22,8 @@ namespace SistemaEnvios.Tests.Services.Custodia;
 /// </summary>
 public sealed class RevisionFase7Tests
 {
-    // --- C1: Transportación registra la entrega en la sede en nombre del chofer ---
+    // --- C1: Transportación recibe en la sede en nombre del chofer (RecepcionSedeService, vía
+    // EnNombreDelChofer; antes era POST api/envios/{id}/entrega-en-sede) ---
 
     [Fact]
     public async Task EntregaEnSede_ChoferSinUsuarioEInactivo_TransportacionLaRegistra()
@@ -34,8 +35,7 @@ public sealed class RevisionFase7Tests
         e.Chofer.Activo = false;
         await db.SaveChangesAsync();
 
-        var r = await Entregas(db, Transportacion()).RegistrarEntregaEnSedeAsync(envio.EnvioId,
-            new MotivoRequest { Motivo = "El chofer no tiene usuario; los equipos llegaron con él." });
+        var r = await EnNombreDelChoferAsync(db, Transportacion(), envio, "El chofer no tiene usuario; los equipos llegaron con él.");
 
         Assert.True(r.IsSuccess, r.Error);
         db.ChangeTracker.Clear();
@@ -43,7 +43,7 @@ public sealed class RevisionFase7Tests
         var a = await db.AsignacionesChofer.SingleAsync();
         Assert.Equal((ResultadoAsignacionChoferEnum.Finalizada, false), (a.Resultado, a.Activa));
         Assert.NotNull(a.FechaEntregaDestino);
-        var evento = await db.EventosCustodia.SingleAsync(x => x.Tipo == TiposEventoCustodia.EntregaEnDestino);
+        var evento = await db.EventosCustodia.SingleAsync(x => x.Tipo == TiposEventoCustodia.RecepcionTransportacion);
         Assert.NotEqual(EscenarioCustodia.UsuarioChofer, evento.UsuarioId); // lo hizo Transportación, no el chofer
         Assert.Contains("Ramón Castillo", evento.Observaciones);
         Assert.Contains("no tiene usuario", evento.Observaciones);
@@ -57,7 +57,7 @@ public sealed class RevisionFase7Tests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAsync(e);
 
-        var r = await Entregas(db, Transportacion()).RegistrarEntregaEnSedeAsync(envio.EnvioId, new MotivoRequest { Motivo = " " });
+        var r = await EnNombreDelChoferAsync(db, Transportacion(), envio, " ");
 
         Assert.Equal(ErrorType.Validation, r.ErrorType);
     }
@@ -71,7 +71,7 @@ public sealed class RevisionFase7Tests
         IUserContext filial = FakeUserContext.ConRoles(EscenarioCustodia.UsuarioFilial, "Administrador de Filial",
             EscenarioCustodia.FilialExternaId, "Administrador de Filial");
 
-        var r = await Entregas(db, filial).RegistrarEntregaEnSedeAsync(envio.EnvioId, new MotivoRequest { Motivo = "x" });
+        var r = await EnNombreDelChoferAsync(db, filial, envio, "Sin batería.");
 
         Assert.Equal(ErrorType.Forbidden, r.ErrorType);
     }
@@ -86,7 +86,7 @@ public sealed class RevisionFase7Tests
         a.Resultado = ResultadoAsignacionChoferEnum.Confirmada;
         await db.SaveChangesAsync();
 
-        var r = await Entregas(db, Transportacion()).RegistrarEntregaEnSedeAsync(envio.EnvioId, new MotivoRequest { Motivo = "x" });
+        var r = await EnNombreDelChoferAsync(db, Transportacion(), envio, "Sin batería.");
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
     }
@@ -98,10 +98,15 @@ public sealed class RevisionFase7Tests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnTransito);
 
-        var r = await Entregas(db, Transportacion()).RegistrarEntregaEnSedeAsync(envio.EnvioId, new MotivoRequest { Motivo = "x" });
+        var r = await EnNombreDelChoferAsync(db, Transportacion(), envio, "Sin batería.");
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
     }
+
+    private static async Task<Result<RecibirEnSedeResponse>> EnNombreDelChoferAsync(
+        SistemaEnviosDbContext db, IUserContext usuario, Envio envio, string motivo) =>
+        await RecepcionSedeConfirmarTests.Servicio(db, usuario: usuario).RecibirAsync(
+            await RecepcionSedeConfirmarTests.TodoRecibidoAsync(db, ViaRecepcionSedeEnum.EnNombreDelChofer, [envio], motivo: motivo), Flota);
 
     // --- I1: lo que entregó la migración no "vuelve" solo a la filial ---
 

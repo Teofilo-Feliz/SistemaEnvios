@@ -432,6 +432,23 @@ public sealed class MonitorCustodiaServiceTests
         Assert.Equal(ErrorType.Forbidden, r.ErrorType);
     }
 
+    // La entrega del chofer en la sede que Transportación no confirma también es una alerta de custodia.
+    [Fact]
+    public async Task Indicadores_AlertasAbiertas_CuentaLaSedeSinConfirmar()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.PendienteRecepcionTransportacion);
+        db.Notificaciones.Add(AvisosDeCustodia.SedeSinConfirmar(envio, "Ramón Castillo", 30, AhoraUtc.AddMinutes(-5)));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var r = await Monitor(db, Transportacion()).ObtenerIndicadoresAsync();
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(1, r.Value!.AlertasAbiertas);
+    }
+
     // "Alertas abiertas" son las de custodia; el aviso a Tecnología de "envío por retirar" no lo es.
     [Fact]
     public async Task Indicadores_AlertasAbiertas_SoloLasDeCustodia()

@@ -37,10 +37,18 @@ public interface IChoferService
     Task<Result> ConfirmarEntregaAsync(Guid token, ConfirmarEntregaRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
 
     /// <summary>
-    /// El chofer llegó a la sede: los envíos hacia Tecnología pasan a RECIBIDO_TRANSPORTACION, su
-    /// tramo se cierra y Tecnología recibe el aviso. Todo o nada.
+    /// El chofer llegó a la sede: los envíos hacia Tecnología pasan a
+    /// PENDIENTE_RECEPCION_TRANSPORTACION con un token y un código corto por lote. Su tramo sigue
+    /// abierto: responde hasta que Transportación confirme, y recién ahí se avisa a Trámite. Todo o nada.
     /// </summary>
-    Task<Result<EntregaLoteResponse>> EntregarEnTransportacionAsync(EntregaLoteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+    Task<Result<EntregaSedeResponse>> EntregarEnTransportacionAsync(EntregaLoteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+
+    /// <summary>
+    /// El QR de la entrega en la sede venció y Transportación aún no confirma: genera token y código
+    /// nuevos para lo que sigue pendiente de ese lote. Si no venció, devuelve los mismos. Si el lote
+    /// no es del chofer, responde NotFound sin decir nada del envío.
+    /// </summary>
+    Task<Result<EntregaSedeResponse>> RenovarEntregaSedeAsync(Guid token, CancellationToken ct = default);
 
     /// <summary>
     /// El chofer dejó el envío en la filial: pasa a PENDIENTE_RECEPCION_FILIAL. El chofer sigue

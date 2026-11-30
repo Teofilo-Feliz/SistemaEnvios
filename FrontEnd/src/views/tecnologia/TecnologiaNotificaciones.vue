@@ -11,7 +11,12 @@ import { notificacionService } from "@/services/notificacionService";
 import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
-import { RUTA_RESPALDO_TRAMITE, TIPO_SIN_EQUIPOS_PARA_RECOGER } from "@/config/vistasTecnologia";
+import {
+  RUTA_RECEPCION_CHOFER,
+  RUTA_RESPALDO_TRAMITE,
+  TIPO_SIN_EQUIPOS_PARA_RECOGER,
+  TIPOS_A_RECEPCION_CHOFER,
+} from "@/config/vistasTecnologia";
 
 // Una sola pantalla para todos los perfiles: qué avisos entran lo decide el servidor por el
 // perfil. El Global (superadministrador) ve todos y es el único con filtros y con historial.
@@ -41,6 +46,11 @@ const TIPOS = [
   { valor: "CUSTODIA_RECEPCION_PENDIENTE", texto: "Recepción pendiente en filial" },
   { valor: "CUSTODIA_INCIDENCIA_EN_RUTA", texto: "Problema en el camino / cambio rechazado" },
   { valor: "CUSTODIA_FALTANTE_EN_CAMBIO", texto: "Faltan equipos tras un cambio de chofer" },
+  { valor: "SEDE_SIN_CONFIRMAR", texto: "Entrega del chofer sin confirmar (Transportación)" },
+  {
+    valor: "SEDE_PROBLEMA_EN_RECEPCION",
+    texto: "Problema al recibir del chofer (Transportación)",
+  },
   { valor: "GLPI_TICKET_RECHAZADO", texto: "Ticket rechazado por GLPI" },
   { valor: "GLPI_TICKET_SIN_VALIDAR", texto: "Tickets sin validar en GLPI" },
   { valor: "GLPI_RESPONDE", texto: "GLPI responde de nuevo" },
@@ -59,7 +69,7 @@ const subtitulo = computed(() => {
     return "Avisos de envíos que Transportación ya recibió y están listos para retirar";
   if (auth.perfilNombre === "TramiteArchivo")
     return "Avisos de envíos que llegaron a Transportación y están listos para recoger";
-  return "Alertas de custodia: chofer sin confirmar, QR vencido, recepción pendiente y problemas en el camino";
+  return "Alertas de custodia: chofer sin confirmar, QR vencido, recepción pendiente, entregas en la sede sin confirmar y problemas en el camino";
 });
 
 const columns = computed(() => [
@@ -75,10 +85,12 @@ const columns = computed(() => [
 // ("GLPI responde de nuevo") lleva a donde se actúa: Configuración. Envío sin recoger y traslado
 // demorado: Trámite y Archivo actúa desde su pantalla; Global abre el detalle del envío, como con
 // los otros avisos TRAMITE_*. El envío sin equipos para recoger lleva a donde Tecnología lo recibe.
+// Lo que el chofer dejó en la sede sin confirmar: a la bandeja (el problema al recibirlo, al detalle).
 const TIPOS_A_PANTALLA_TRAMITE = ["TRAMITE_SIN_RECOGER", "TRAMITE_TRASLADO_DEMORADO"];
 const verAviso = (row) => {
   if (row.tipo === "ENVIO_DISPONIBLE_TRAMITE") return router.push("/tramite");
   if (row.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return router.push(RUTA_RESPALDO_TRAMITE);
+  if (TIPOS_A_RECEPCION_CHOFER.includes(row.tipo)) return router.push(RUTA_RECEPCION_CHOFER);
   if (auth.perfilNombre === "TramiteArchivo" && TIPOS_A_PANTALLA_TRAMITE.includes(row.tipo))
     return router.push("/tramite");
   return router.push(

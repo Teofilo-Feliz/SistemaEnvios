@@ -64,6 +64,11 @@ internal sealed class EscenarioCustodia
         (EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia),
         (EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.RecibidoPorTecnologia),
         (EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia),
+        // Confirmación de la entrega en la sede (igual que 20261130_ConfirmacionEntregaSede.sql): el
+        // chofer entrega y Transportación confirma. EN_TRANSITO -> RECIBIDO_TRANSPORTACION, arriba,
+        // queda como respaldo "en nombre del chofer".
+        (EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.PendienteRecepcionTransportacion),
+        (EstadoEnvioCodigos.PendienteRecepcionTransportacion, EstadoEnvioCodigos.RecibidoPorTransportacion),
     ];
 
     /// <summary>El catálogo de tipos de incidencia con los seis de sistema, igual que el script de la base.</summary>

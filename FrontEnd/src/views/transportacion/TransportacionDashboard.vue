@@ -1,6 +1,14 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
-import { PackageCheck, Send, Truck, UserRound, Warehouse, RefreshCw } from "lucide-vue-next";
+import {
+  ClipboardCheck,
+  PackageCheck,
+  Send,
+  Truck,
+  UserRound,
+  Warehouse,
+  RefreshCw,
+} from "lucide-vue-next";
 import { useRouter } from "vue-router";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
@@ -46,6 +54,15 @@ const flujoDesdeFilial = computed(() => [
     value: contar("EN_TRANSITO", HACIA_TECNOLOGIA),
   },
   {
+    // El chofer dice que lo dejó en la sede; sigue a su cargo hasta que Transportación lo
+    // confirme. Lleva a la bandeja donde se confirma, no a la lista de operaciones.
+    code: "PENDIENTE_RECEPCION_TRANSPORTACION",
+    title: "Entregados por el chofer, por confirmar",
+    icon: ClipboardCheck,
+    value: contar("PENDIENTE_RECEPCION_TRANSPORTACION"),
+    to: "/transportacion/recepcion-chofer",
+  },
+  {
     code: "RECIBIDO_TRANSPORTACION",
     title: "En punto logístico",
     icon: Warehouse,
@@ -81,7 +98,10 @@ const recientes = computed(() =>
 // Envíos detenidos esperando una acción de Transportación. Sin fechas en el listado no se
 // puede medir demora real, así que se nombra por lo que es: pendientes, no "críticos".
 const pendientes = computed(() =>
-  ["ENTREGADO_CHOFER", "EN_TRANSPORTACION"].reduce((total, codigo) => total + contar(codigo), 0),
+  ["ENTREGADO_CHOFER", "PENDIENTE_RECEPCION_TRANSPORTACION", "EN_TRANSPORTACION"].reduce(
+    (total, codigo) => total + contar(codigo),
+    0,
+  ),
 );
 
 const porTipoTransporte = computed(() =>
@@ -91,6 +111,8 @@ const porTipoTransporte = computed(() =>
 const ETAPAS_TRANSPORTACION = [
   "ENTREGADO_CHOFER",
   "EN_TRANSITO",
+  // El chofer lo dejó en la sede y falta que Transportación lo confirme.
+  "PENDIENTE_RECEPCION_TRANSPORTACION",
   "RECIBIDO_TRANSPORTACION",
   "INCIDENCIA_TRANSPORTACION",
   "DESPACHADO_TECNOLOGIA",
@@ -120,6 +142,7 @@ async function load() {
 }
 
 function open(stage) {
+  if (stage.to) return router.push(stage.to);
   router.push({ path: "/transportacion/operaciones", query: { estado: stage.code } });
 }
 

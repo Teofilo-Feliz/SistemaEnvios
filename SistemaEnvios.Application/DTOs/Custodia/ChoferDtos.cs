@@ -42,8 +42,15 @@ public sealed record EntregaPendienteChofer(
 public sealed record GrupoDestinoChofer(
     string Clave, string Destino, bool PermiteLote, IReadOnlyList<EnvioChoferItem> Envios);
 
+/// <param name="TokenEntregaSede">
+/// Solo si el chofer ya lo entregó en la sede y Transportación aún no confirma
+/// (PENDIENTE_RECEPCION_TRANSPORTACION): el token del QR que muestra su teléfono.
+/// </param>
+/// <param name="CodigoEntregaSede">El código corto de ese mismo lote, en el mismo caso.</param>
+/// <param name="VenceEntregaSede">Cuándo vence ese QR, en el mismo caso.</param>
 public sealed record EnvioChoferItem(
-    int EnvioId, string NumeroEnvio, string Origen, string Destino, int CantidadEquipos, string EstadoCodigo);
+    int EnvioId, string NumeroEnvio, string Origen, string Destino, int CantidadEquipos, string EstadoCodigo,
+    Guid? TokenEntregaSede = null, string? CodigoEntregaSede = null, DateTime? VenceEntregaSede = null);
 
 /// <summary>Lo que ve el chofer al escanear el QR.</summary>
 /// <param name="ChoferAnterior">
@@ -80,6 +87,16 @@ public sealed class EntregaLoteRequest
 }
 
 public sealed record EntregaLoteResponse(int Entregados, IReadOnlyList<string> NumerosEnvio);
+
+/// <summary>
+/// Lo que el chofer declaró entregado en la sede y que Transportación todavía tiene que confirmar.
+/// El teléfono muestra el QR del <paramref name="Token"/> y el <paramref name="Codigo"/> corto.
+/// </summary>
+/// <param name="Token">El mismo para todo el lote; va en el QR.</param>
+/// <param name="Codigo">6 caracteres sin 0/O/1/I/L, para escribirlo si la cámara no lee el QR.</param>
+/// <param name="VenceEn">Hasta cuándo sirve el QR (HORAS_VENCIMIENTO_QR); después el chofer puede renovarlo.</param>
+public sealed record EntregaSedeResponse(
+    int Entregados, IReadOnlyList<string> NumerosEnvio, Guid Token, string Codigo, DateTime VenceEn);
 
 /// <summary>Ubicación opcional del chofer al entregar en una filial.</summary>
 public sealed class UbicacionChoferRequest

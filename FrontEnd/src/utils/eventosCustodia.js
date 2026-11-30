@@ -27,6 +27,9 @@ export const EVENTOS_CUSTODIA = {
   RECEPCION_SIN_TRAMITE: "Recibido sin pasar por Trámite",
   ALERTA_SIN_RECOGER: "Alerta: sin recoger en Transportación",
   ALERTA_TRASLADO_DEMORADO: "Alerta: traslado a Tecnología demorado",
+  // Transportación confirma lo que el chofer dejó en la sede.
+  RECEPCION_TRANSPORTACION: "Recibido por Transportación",
+  ALERTA_SEDE_SIN_CONFIRMAR: "Entrega sin confirmar en la sede",
 };
 
 // Trámite: el faltante pesa como un retiro; el recibo sin Trámite y sus alertas, como las demás
@@ -46,6 +49,7 @@ const AMBAR = [
   "RECEPCION_SIN_TRAMITE",
   "ALERTA_SIN_RECOGER",
   "ALERTA_TRASLADO_DEMORADO",
+  "ALERTA_SEDE_SIN_CONFIRMAR",
 ];
 const VERDES = [
   "CONFIRMACION",
@@ -53,6 +57,7 @@ const VERDES = [
   "ENTREGA_EN_DESTINO",
   "TRANSBORDO",
   "ENTREGA_TECNOLOGIA_TRAMITE",
+  "RECEPCION_TRANSPORTACION",
 ];
 
 /** "rojo", "ambar", "verde" o "neutro". */

@@ -148,6 +148,15 @@ export const GRUPOS = [
 ];
 
 /**
+ * Pantallas que no van en el menú pero que la miga de pan nombra. "Recibir del chofer" se abre con
+ * el QR del chofer, desde la bandeja o desde En ruta; sin esto la miga diría "Dashboard", porque
+ * /transportacion/recibir cuelga de /transportacion.
+ */
+const PANTALLAS_SIN_MENU = [
+  { grupo: "transportacion", label: "Recibir del chofer", to: "/transportacion/recibir" },
+];
+
+/**
  * Dónde está el usuario, para la miga de pan: ["Módulo", "Pantalla"].
  *
  * Una pantalla puede estar en dos módulos —"Crear envío" aparece en Envíos y en Filial— y aquí
@@ -155,6 +164,9 @@ export const GRUPOS = [
  * reconoce.
  */
 export function migaDeRuta(path, titulo = "") {
+  const sinMenu = PANTALLAS_SIN_MENU.find((pantalla) => pantalla.to === path);
+  if (sinMenu) return [GRUPOS.find((g) => g.key === sinMenu.grupo).label, sinMenu.label];
+
   for (const grupo of GRUPOS) {
     const exacta = grupo.items.find((item) => item.to === path);
     if (exacta) return [grupo.label, exacta.label];

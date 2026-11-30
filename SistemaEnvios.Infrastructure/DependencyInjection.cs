@@ -74,6 +74,8 @@ public static class DependencyInjection
         services.AddScoped<IEntregaChoferService, EntregaChoferService>();
         services.AddScoped<IChoferService, ChoferService>();
         services.AddScoped<ITramiteService, TramiteService>();
+        services.Configure<RecepcionSedeOpciones>(configuration.GetSection(RecepcionSedeOpciones.Seccion));
+        services.AddScoped<IRecepcionSedeService, RecepcionSedeService>();
         services.AddScoped<IParametrosSistemaService, ParametrosSistemaService>();
         services.AddScoped<ProcesadorAlertasCustodia>();
         services.AddScoped<IMonitorCustodiaService, MonitorCustodiaService>();

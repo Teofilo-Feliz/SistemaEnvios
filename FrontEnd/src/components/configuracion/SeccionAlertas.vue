@@ -18,6 +18,7 @@ const NOMBRES = {
   MIN_INTERVALO_REVISION_ALERTAS: "Frecuencia de revisión",
   HORAS_ALERTA_RECOGIDA_TRAMITE: "Horas para alertar envío sin recoger por Trámite",
   HORAS_ALERTA_TRASLADO_TRAMITE: "Horas para alertar traslado de Trámite demorado",
+  MIN_ALERTA_CONFIRMACION_SEDE: "Minutos para alertar entrega en la sede sin confirmar",
 };
 
 const ui = useUiStore();

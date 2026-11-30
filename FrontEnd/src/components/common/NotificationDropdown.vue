@@ -1,7 +1,12 @@
 <script setup>
 import { AlertTriangle, Bell } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/authStore";
-import { RUTA_RESPALDO_TRAMITE, TIPO_SIN_EQUIPOS_PARA_RECOGER } from "@/config/vistasTecnologia";
+import {
+  RUTA_RECEPCION_CHOFER,
+  RUTA_RESPALDO_TRAMITE,
+  TIPO_SIN_EQUIPOS_PARA_RECOGER,
+  TIPOS_A_RECEPCION_CHOFER,
+} from "@/config/vistasTecnologia";
 
 defineProps({ items: { type: Array, default: () => [] } });
 const auth = useAuthStore();
@@ -10,13 +15,15 @@ const auth = useAuthStore();
 const TIPOS_A_PANTALLA_TRAMITE = ["TRAMITE_SIN_RECOGER", "TRAMITE_TRASLADO_DEMORADO"];
 // Las alertas de custodia, de Trámite y Archivo y las de GLPI piden actuar: van con su mensaje
 // completo y en otro color.
-const esCustodia = (item) => /^(CUSTODIA_|TRAMITE_|GLPI_)/.test(String(item.tipo));
+const esCustodia = (item) => /^(CUSTODIA_|TRAMITE_|SEDE_|GLPI_)/.test(String(item.tipo));
 // Los equipos por recoger se recogen desde la vista de Trámite y Archivo. Un aviso sin envío
 // ("GLPI responde de nuevo") lleva a donde se actúa: Configuración. El envío sin equipos para
 // recoger es de Tecnología: lleva a donde se recibe (En revisión, sección de respaldo abierta).
+// Lo que el chofer dejó en la sede sin confirmar: a la bandeja (el problema al recibirlo, al detalle).
 const destino = (item) => {
   if (item.tipo === "ENVIO_DISPONIBLE_TRAMITE") return "/tramite";
   if (item.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return RUTA_RESPALDO_TRAMITE;
+  if (TIPOS_A_RECEPCION_CHOFER.includes(item.tipo)) return RUTA_RECEPCION_CHOFER;
   if (auth.perfilNombre === "TramiteArchivo" && TIPOS_A_PANTALLA_TRAMITE.includes(item.tipo))
     return "/tramite";
   return item.envioId ? `/envios/${item.envioId}` : "/administracion/configuracion?seccion=glpi";

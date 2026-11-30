@@ -80,13 +80,6 @@ public sealed class EntregasChoferController(IEntregaChoferService service) : Co
     public async Task<IActionResult> DeclararRetiro(int envioId, [FromBody] MotivoRequest request, CancellationToken ct) =>
         (await service.DeclararRetiroAsync(envioId, request, ct)).ToActionResult(this);
 
-    /// <summary>Transportación confirma en nombre del chofer. Además del permiso, el servicio exige su perfil.</summary>
-    /// <summary>Transportación recibió en la sede lo que trae un chofer que no puede marcarlo él mismo.</summary>
-    [HttpPost("~/api/envios/{envioId:int}/entrega-en-sede")]
-    [Authorize(Policy = PermissionNames.TransportesConfirmar)]
-    public async Task<IActionResult> EntregaEnSede(int envioId, [FromBody] MotivoRequest request, CancellationToken ct) =>
-        (await service.RegistrarEntregaEnSedeAsync(envioId, request, ct)).ToActionResult(this);
-
     /// <summary>Anula una entrega al chofer que quedó sin confirmar; en un cambio en ruta, vuelve al anterior.</summary>
     [HttpPost("~/api/envios/{envioId:int}/anular-entrega")]
     [Authorize(Policy = PermissionNames.TransportesGestionar)]

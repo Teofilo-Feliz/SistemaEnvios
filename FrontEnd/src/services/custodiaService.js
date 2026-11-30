@@ -21,8 +21,6 @@ export const custodiaService = {
   enRuta: () => api.get("/custodia/en-ruta"),
   /** La incidencia en el camino se resolvió: sigue el mismo chofer. */
   continuarEnRuta: (envioId, payload) => api.post(`/envios/${envioId}/continuar-en-ruta`, payload),
-  /** Transportación recibió en la sede lo que trae un chofer que no puede marcarlo él mismo. */
-  entregaEnSede: (envioId, motivo) => api.post(`/envios/${envioId}/entrega-en-sede`, { motivo }),
   /** Transportación anula una entrega al chofer sin confirmar; en un cambio en ruta vuelve al anterior. */
   anularEntrega: (envioId, motivo) => api.post(`/envios/${envioId}/anular-entrega`, { motivo }),
   /** Transportación deshace un "entregué en la filial" marcado por error. */
