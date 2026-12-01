@@ -67,7 +67,7 @@ public sealed class DeclaracionEntregaSedeTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envios = new[] { await CambioDeChoferEnRutaTests.EnCaminoAsync(e), await CambioDeChoferEnRutaTests.EnCaminoAsync(e) };
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 6);
+        await ParametroMinutosAsync(db, 6 * 60);
 
         var r = await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(envios), Flota);
 
@@ -155,7 +155,7 @@ public sealed class DeclaracionEntregaSedeTests
         var entregado = await CambioDeChoferEnRutaTests.EnCaminoAsync(e);
         var enCamino = await CambioDeChoferEnRutaTests.EnCaminoAsync(e);
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 6);
+        await ParametroMinutosAsync(db, 6 * 60);
         var r = (await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(entregado), Flota)).Value!;
 
         var lista = (await Servicio(db, reloj).ListarMisEnviosAsync()).Value!;
@@ -180,7 +180,7 @@ public sealed class DeclaracionEntregaSedeTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envios = new[] { await CambioDeChoferEnRutaTests.EnCaminoAsync(e), await CambioDeChoferEnRutaTests.EnCaminoAsync(e) };
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var original = (await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(envios), Flota)).Value!;
         reloj.Avanzar(TimeSpan.FromHours(3));
 
@@ -209,7 +209,7 @@ public sealed class DeclaracionEntregaSedeTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await CambioDeChoferEnRutaTests.EnCaminoAsync(e);
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var original = (await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(envio), Flota)).Value!;
         db.ChangeTracker.Clear();
         var declarada = await db.AsignacionesChofer.SingleAsync();
@@ -243,7 +243,7 @@ public sealed class DeclaracionEntregaSedeTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await CambioDeChoferEnRutaTests.EnCaminoAsync(e);
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var original = (await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(envio), Flota)).Value!;
         reloj.Avanzar(TimeSpan.FromMinutes(30));
 
@@ -308,12 +308,12 @@ public sealed class DeclaracionEntregaSedeTests
         Assert.Single(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaEnDestino).ToListAsync());
     }
 
-    private static async Task ParametroHorasAsync(SistemaEnviosDbContext db, int horas)
+    private static async Task ParametroMinutosAsync(SistemaEnviosDbContext db, int minutos)
     {
         db.ParametrosSistema.Add(new ParametroSistema
         {
-            Codigo = ParametrosSistemaCodigos.HorasVencimientoQr, Valor = horas, Unidad = "horas",
-            Minimo = 1, Maximo = 168, Descripcion = "Horas para que venza el QR."
+            Codigo = ParametrosSistemaCodigos.MinVencimientoCodigoSede, Valor = minutos, Unidad = "minutos",
+            Minimo = 5, Maximo = 10080, Descripcion = "Minutos que sirve el código del chofer en la sede."
         });
         await db.SaveChangesAsync();
     }

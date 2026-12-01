@@ -231,7 +231,7 @@ watch(page, () => {
         Ningún chofer espera que confirmes una entrega en la sede.
       </p>
       <ul v-else class="lotes">
-        <li v-for="lote in lotes" :key="lote.token || lote.envios[0].envioId" class="lote">
+        <li v-for="lote in lotes" :key="lote.envios[0].envioId" class="lote">
           <div class="lote-texto">
             <strong>{{ textoLote(lote) }}</strong>
             <small>{{ lote.envios.map((x) => x.numeroEnvio).join(", ") }}</small>

@@ -12,7 +12,23 @@ public interface IParametrosSistemaService
     /// </summary>
     Task<int> ObtenerValorAsync(string codigo, CancellationToken ct = default);
 
+    /// <summary>Los tiempos de las alertas (lista cerrada <c>DeAlertas</c>): los de otras secciones tienen la suya.</summary>
     Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Los vencimientos de los códigos (sección Códigos QR de Configuración), en minutos, en el orden
+    /// del flujo: QR del chofer, código en la sede, código en Tecnología. Solo el perfil Global.
+    /// </summary>
+    Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarCodigosQrAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Sección Límites de operación: máximo de envíos por salida, de equipos por asignación, largo
+    /// mínimo de los motivos y días del historial por omisión, en ese orden. Solo el perfil Global.
+    /// </summary>
+    Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarLimitesAsync(CancellationToken ct = default);
+
+    /// <summary>Sección Notificaciones: el interruptor general del sonido (0 o 1). Solo el perfil Global.</summary>
+    Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarNotificacionesAsync(CancellationToken ct = default);
 
     /// <summary>Cambia el valor dentro de [Minimo, Maximo] y deja historial (anterior, nuevo, quién, cuándo).</summary>
     Task<Result> ActualizarAsync(string codigo, ActualizarParametroRequest request, CancellationToken ct = default);

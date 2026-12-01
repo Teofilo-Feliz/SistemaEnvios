@@ -182,6 +182,12 @@ const TIEMPOS = {
       "Cada cuánto el sistema comprueba solo los tickets que entraron sin validar. Con la validación apagada, en cada vuelta pregunta si la mesa de ayuda ya responde y le avisa en la campana.",
     aplica: "Aplica desde la próxima vuelta del proceso automático.",
   },
+  DIAS_REVALIDACION_RECHAZO_GLPI: {
+    titulo: "Espera tras un rechazo",
+    ayuda:
+      "Si GLPI dice que un ticket no es válido, el sistema espera este tiempo antes de volver a consultarlo solo, por si lo corrigieron en la mesa de ayuda.",
+    aplica: "Aplica desde la próxima vuelta del proceso automático.",
+  },
 };
 
 async function alGuardarTiempo() {

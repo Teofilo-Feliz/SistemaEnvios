@@ -23,15 +23,22 @@ public sealed record EnvioSedeResponse(
 /// </summary>
 /// <param name="EntregadoEn">El más viejo de los envíos del lote.</param>
 /// <param name="Vencido">
-/// El QR y el código ya no sirven (HORAS_VENCIMIENTO_QR): el lote se recibe desde la bandeja.
+/// El QR y el código ya no sirven (MIN_VENCIMIENTO_CODIGO_SEDE): el lote se recibe desde la bandeja.
 /// </param>
+/// <param name="Token">
+/// El del QR. Solo en la consulta por token o por código (quien pregunta ya lo tiene en la mano);
+/// en la bandeja (pendientes) siempre nulo: el código lo muestra el chofer, no la lista.
+/// </param>
+/// <param name="Codigo">El código corto, con la misma regla que <paramref name="Token"/>.</param>
+/// <param name="TieneCodigo">True si el lote tiene QR y código, aunque no vengan en la respuesta.</param>
 public sealed record LoteSedeResponse(
     Guid? Token,
     string? Codigo,
     string Chofer,
     DateTime EntregadoEn,
     bool Vencido,
-    IReadOnlyList<EnvioSedeResponse> Envios);
+    IReadOnlyList<EnvioSedeResponse> Envios,
+    bool TieneCodigo);
 
 /// <summary>Un envío que sigue en tránsito hacia la sede, para recibirlo en nombre del chofer.</summary>
 public sealed record EnvioSedeEnRutaResponse(

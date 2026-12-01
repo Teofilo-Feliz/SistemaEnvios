@@ -89,46 +89,47 @@ public sealed class RecepcionConTramiteTests
     }
 
     /// <summary>
-    /// Antes por la recepción individual (atajo de CrearAsync), ahora por «Recibir de Trámite» desde
-    /// la PC: la entrega que Trámite no marcó queda a nombre de quien recibe, y no en el historial de
-    /// quien recogió.
+    /// Lo que Trámite trajo sin marcar "Entregué" ya no se recibe desde la PC: sigue a su nombre
+    /// (lo lleva encima) hasta que lo marque y muestre su código. Ya no se anota una entrega
+    /// "registrada por Tecnología".
     /// </summary>
     [Fact]
-    public async Task Recibir_DesdeRecibidoTramite_RegistraEntregaPorTecnologia()
+    public async Task Recibir_DesdeRecibidoTramite_SinCodigo_NoSeRecibeHastaQueTramiteEntregue()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioEnTransportacionAsync(2);
-        var hoy = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-4));
         await RecogerAsync(db, Tramite(db, EscenarioCustodia.UsuarioOtroTramite, Luis), envio);
 
-        var antes = DateTime.UtcNow;
+        var sinCodigo = await RecibirDeTramiteAsync(db, envio, conIncidencia: false, sinCodigo: true);
+
+        Assert.Equal(ErrorType.Validation, sinCodigo.ErrorType);
+        Assert.Equal(RecepcionTramiteService.LoTieneTramite(envio.NumeroEnvio), sinCodigo.Error);
+        db.ChangeTracker.Clear();
+        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        var traslado = await db.TrasladosTramite.SingleAsync();
+        Assert.True(traslado.Activo);
+        Assert.Null(traslado.FechaEntrega);
+        Assert.Null(traslado.EntregadoPorUsuarioId);
+        Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite).ToListAsync());
+        Assert.Empty(await db.Recepciones.ToListAsync());
+        // Luis lo sigue llevando encima, y puede entregarlo.
+        var pendientes = await Tramite(db, EscenarioCustodia.UsuarioOtroTramite, Luis).ObtenerPendientesAsync();
+        Assert.Equal(envio.EnvioId, Assert.Single(pendientes.Value!.LlevoEncima).EnvioId);
+
+        var entrega = await Tramite(db, EscenarioCustodia.UsuarioOtroTramite, Luis)
+            .EntregarAsync(new EntregarTramiteRequest { EnvioIds = [envio.EnvioId] }, Telefono);
+        Assert.True(entrega.IsSuccess, entrega.Error);
+        db.ChangeTracker.Clear();
         var r = await RecibirDeTramiteAsync(db, envio, conIncidencia: false);
 
         Assert.True(r.IsSuccess, r.Error);
         db.ChangeTracker.Clear();
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
-        var traslado = await db.TrasladosTramite.SingleAsync();
+        traslado = await db.TrasladosTramite.SingleAsync();
         Assert.False(traslado.Activo);
-        Assert.NotNull(traslado.FechaEntrega);
-        Assert.True(traslado.FechaEntrega >= antes);
-        Assert.Equal(RecepcionTramiteConsultaTests.UsuarioSoporte, traslado.EntregadoPorUsuarioId);
-        Assert.Equal("Registrada por Tecnología al recibir.", traslado.MotivoEntregaEnNombre);
-        var evento = await db.EventosCustodia.SingleAsync(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite);
-        Assert.Equal(RecepcionTramiteConsultaTests.UsuarioSoporte, evento.UsuarioId);
-        Assert.Equal("Registrada por Tecnología al recibir.", evento.Observaciones);
-        Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.RecepcionSinTramite).ToListAsync());
-
-        // Luis no entregó: su historial solo muestra la recogida, y ya no lo lleva encima.
-        var historial = await Tramite(db, EscenarioCustodia.UsuarioOtroTramite, Luis).ObtenerHistorialAsync(hoy, hoy);
-        Assert.True(historial.IsSuccess, historial.Error);
-        Assert.Equal([(envio.NumeroEnvio, TramiteService.AccionRecogido)],
-            historial.Value!.Dias.SelectMany(x => x.Movimientos).Select(x => (x.NumeroEnvio, x.Accion)));
-        var pendientes = await Tramite(db, EscenarioCustodia.UsuarioOtroTramite, Luis).ObtenerPendientesAsync();
-        Assert.Empty(pendientes.Value!.LlevoEncima);
-        var entrega = await Tramite(db, EscenarioCustodia.UsuarioOtroTramite, Luis)
-            .EntregarAsync(new EntregarTramiteRequest { EnvioIds = [envio.EnvioId] }, Telefono);
-        Assert.Equal(ErrorType.Conflict, entrega.ErrorType);
+        // La entrega es de Luis: recibirla no la reescribe a nombre de soporte.
+        Assert.Null(traslado.EntregadoPorUsuarioId);
     }
 
     [Fact]
@@ -416,24 +417,6 @@ public sealed class RecepcionConTramiteTests
     }
 
     [Fact]
-    public async Task Completar_DesdeRecibidoTramite_CierraTraslado()
-    {
-        await using var db = EscenarioCustodia.CrearContexto();
-        var e = await EscenarioCustodia.CrearAsync(db);
-        var envio = await e.EnvioEnTransportacionAsync(1);
-        await RecogerAsync(db, Tramite(db), envio);
-
-        var r = await RecibirDeTramiteAsync(db, envio, conIncidencia: false);
-
-        Assert.True(r.IsSuccess, r.Error);
-        db.ChangeTracker.Clear();
-        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
-        var traslado = await db.TrasladosTramite.SingleAsync();
-        Assert.False(traslado.Activo);
-        Assert.Equal(RecepcionTramiteConsultaTests.UsuarioSoporte, traslado.EntregadoPorUsuarioId);
-    }
-
-    [Fact]
     public async Task Crear_Privado_SinCambios()
     {
         await using var db = EscenarioCustodia.CrearContexto();
@@ -493,17 +476,21 @@ public sealed class RecepcionConTramiteTests
     }
 
     /// <summary>
-    /// Recibe por «Recibir de Trámite» desde la PC (sirve para lo entregado y para lo que Trámite
-    /// trajo sin marcar), el primer equipo dañado si se pide.
+    /// Recibe por «Recibir de Trámite» con el QR del traslado activo (o desde la PC sin código, si
+    /// se pide), el primer equipo dañado si se pide.
     /// </summary>
-    private static async Task<Result<RecibirDeTramiteResponse>> RecibirDeTramiteAsync(SistemaEnviosDbContext db, Envio envio, bool conIncidencia)
+    private static async Task<Result<RecibirDeTramiteResponse>> RecibirDeTramiteAsync(
+        SistemaEnviosDbContext db, Envio envio, bool conIncidencia, bool sinCodigo = false)
     {
         var lineas = await db.EnvioEquipos.Where(x => x.EnvioId == envio.EnvioId).OrderBy(x => x.EnvioEquipoId)
             .Select(x => x.EnvioEquipoId).ToListAsync();
+        var token = await db.TrasladosTramite.Where(x => x.EnvioId == envio.EnvioId && x.Activo)
+            .Select(x => x.TokenEntrega).SingleOrDefaultAsync();
         var pedido = new RecibirDeTramiteRequest
         {
-            Via = ViaRecepcionTramiteEnum.SinQr,
-            Motivo = "Recibido desde la PC.",
+            Via = sinCodigo ? ViaRecepcionTramiteEnum.SinQr : ViaRecepcionTramiteEnum.Qr,
+            Token = sinCodigo ? null : token,
+            Motivo = sinCodigo ? "Recibido desde la PC." : null,
             Envios =
             [
                 new RecogerEnvioRequest

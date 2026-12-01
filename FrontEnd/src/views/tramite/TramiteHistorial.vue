@@ -2,9 +2,11 @@
 import { onMounted, ref, watch } from "vue";
 import { ArrowLeft } from "lucide-vue-next";
 import { tramiteService } from "@/services/tramiteService";
+import { useReglasStore } from "@/stores/reglasStore";
 
 // Lo que el usuario recogió y entregó, por día en hora de República Dominicana. El servidor
-// agrupa los días; aquí solo se elige el rango (por defecto, los últimos siete días).
+// agrupa los días; aquí solo se elige el rango (por defecto, los últimos días que fija el
+// superadministrador en Configuración › Límites de operación, contando hoy).
 const ZONA_RD = "America/Santo_Domingo";
 
 /** aaaa-mm-dd de hoy (o de hace `dias` días) en hora RD, para los <input type="date">. */
@@ -15,7 +17,7 @@ const diaRd = (dias = 0) => {
 };
 
 const hoy = diaRd();
-const desde = ref(diaRd(6));
+const desde = ref(diaRd(useReglasStore().reglas.diasHistorialPorDefecto - 1));
 const hasta = ref(hoy);
 const cargando = ref(true);
 const error = ref("");

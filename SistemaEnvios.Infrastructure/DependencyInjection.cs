@@ -86,6 +86,8 @@ public static class DependencyInjection
         services.AddScoped<IConfiguracionService, ConfiguracionService>();
         services.AddScoped<ITipoIncidenciaService, TipoIncidenciaService>();
         services.AddScoped<ProcesadorRevalidacionGlpi>();
+        // Límites y reglas que leen los validadores y la interfaz (por petición: ver IReglasOperacion).
+        services.AddScoped<IReglasOperacion, ReglasOperacion>();
         services.AddValidatorsFromAssemblyContaining<CrearEnvioRequestValidator>();
         services.AddGlpi(configuration);
         return services;

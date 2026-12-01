@@ -34,17 +34,17 @@ public sealed class RecepcionTramiteService(
     private const string SinUsuario = "No fue posible identificar al usuario autenticado.";
     private const string SoloTecnologia = "Solo Tecnología puede recibir lo que entrega Trámite y Archivo.";
     private const string SinLote = "No hay ninguna entrega por confirmar con ese código.";
-    private const string CodigoAmbiguo = "Ese código coincide con más de una entrega: recíbela desde la PC.";
+    private const string CodigoAmbiguo = "Ese código coincide con más de una entrega: escanea el QR.";
     private const string OtroDeTramite = "otra persona de Trámite y Archivo";
     private const string EntregaPropia = "No puedes confirmar una entrega tuya.";
-    private const string CodigoVencido = "El código venció: pide a Trámite que lo muestre de nuevo, o recíbelo desde la PC con motivo.";
+    private const string CodigoMostradoPorTi = "No puedes confirmar un código que mostraste o generaste tú.";
+    private const string CodigoVencido = "El código venció: pídele a Trámite y Archivo que genere uno nuevo.";
     private const string FaltanEquipos = "faltan equipos por verificar";
     private const string EquiposNoCoinciden = "los equipos indicados no son los del envío";
     private const string NoLlegoFaltante = "No llegó: se reportó como faltante en el camino.";
     private const string CambioAlGuardar = "Los envíos cambiaron mientras guardabas. Actualiza para ver cómo quedaron e intenta de nuevo.";
     private const string PrefijoObservacion = "Recibido en Tecnología por ";
     private const int LargoNombre = 200;
-    private const string EntregaRegistradaPorTecnologia = "Registrada por Tecnología al recibir.";
     /// <summary>Quien "entregó" un envío de Trámite que quedó sin traslado: no se sabe quién.</summary>
     private const string SinTrasladoEntregadoPor = "Trámite y Archivo";
 
@@ -54,10 +54,18 @@ public sealed class RecepcionTramiteService(
     internal const string RecibirloEnRecibirDeTramite = "Este envío lo entregó Trámite y Archivo: recíbelo en «Recibir de Trámite».";
 
     /// <summary>
+    /// Sin código solo se recibe lo que quedó sin traslado (huérfano). Lo que Trámite y Archivo
+    /// lleva, trajo sin marcar o entregó con un código ya vencido se prueba con su QR o su código:
+    /// si venció, lo generan de nuevo quien entregó, el dueño del traslado o Global.
+    /// </summary>
+    public static string LoTieneTramite(string numeroEnvio) =>
+        $"El envío {numeroEnvio} lo tiene Trámite y Archivo: recíbelo con su QR o su código. Si venció, pídele que lo genere de nuevo.";
+
+    /// <summary>
     /// Envío de Trámite pendiente de confirmar: institucional hacia Tecnología que Trámite y Archivo
     /// entregó (ENTREGADO_TECNOLOGIA) o trajo sin marcar la entrega (RECIBIDO_TRAMITE_ARCHIVO). Solo
-    /// se recibe por aquí —QR, código o PC con motivo—; los demás caminos lo rechazan, para que no
-    /// quede una puerta trasera sin motivo. Una sola definición, usada por todos.
+    /// se recibe por aquí —con QR o código; desde la PC con motivo solo si quedó sin traslado—; los
+    /// demás caminos lo rechazan, para que no quede una puerta trasera. Una sola definición, usada por todos.
     /// </summary>
     public static bool EsDeTramite(DireccionEnvioEnum direccion, string codigoEstado, EstrategiaTransporteEnum? estrategia) =>
         direccion == DireccionEnvioEnum.HaciaTecnologia
@@ -86,8 +94,20 @@ public sealed class RecepcionTramiteService(
         var traslados = await db.TrasladosTramite
             .Where(x => ids.Contains(x.EnvioId) && x.Activo)
             .ToDictionaryAsync(x => x.EnvioId, ct);
-        // Los de Trámite que quedaron sin traslado activo: solo desde la PC con motivo.
+        // Los de Trámite que quedaron sin traslado activo (huérfanos): solo desde la PC con motivo.
         var sinTraslado = await SinTrasladoAsync(envios.Values.Where(x => !traslados.ContainsKey(x.EnvioId)), ct);
+
+        // Sin código solo lo que quedó sin traslado: lo que Trámite lleva, trajo sin marcar o
+        // entregó con un código ya vencido se prueba con su QR o su código (si venció, Trámite lo
+        // genera de nuevo). Así nadie lo da por recibido sin que Trámite lo muestre. Va antes que
+        // cualquier otra revisión: sea quien sea quien lo pida, la respuesta es la misma.
+        if (request.Via == ViaRecepcionTramiteEnum.SinQr)
+        {
+            var conTraslado = request.Envios
+                .Select(x => envios.GetValueOrDefault(x.EnvioId))
+                .FirstOrDefault(x => x is not null && traslados.ContainsKey(x.EnvioId) && PorConfirmarEn(x, traslados, sinTraslado));
+            if (conTraslado is not null) return Fallo(LoTieneTramite(conTraslado.NumeroEnvio), ErrorType.Validation);
+        }
 
         // Con QR o código, el lote entero de esa entrega (aunque no se pidan todos sus envíos).
         Guid? tokenDelLote = null;
@@ -112,6 +132,12 @@ public sealed class RecepcionTramiteService(
             && (traslados.Values.Any(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId)
                 || lote.Any(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId)))
             return Fallo(EntregaPropia, ErrorType.Forbidden);
+        // Tampoco quien vio el código sin ser de Trámite (el superadministrador al renovarlo): si
+        // pudiera confirmarlo, recibiría como Tecnología algo que Trámite nunca le mostró. Cuenta lo
+        // que vio desde que se generó el código vigente del lote; uno nuevo de Trámite lo libera.
+        if (!opciones.Value.PermitirConfirmarEntregaPropia && lote.Count > 0
+            && await VioElCodigoAsync(lote, usuarioId, ct))
+            return Fallo(CodigoMostradoPorTi, ErrorType.Forbidden);
 
         var confirmaciones = await db.EventosCustodia.AsNoTracking()
             .Where(x => ids.Contains(x.EnvioId) && x.Tipo == TiposEventoCustodia.RecepcionTecnologiaTramite)
@@ -132,8 +158,9 @@ public sealed class RecepcionTramiteService(
         }
         if (lote.Count > 0)
         {
-            var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
-            if (lote.Min(x => x.Desde) is not DateTime desde || !VigenciaCodigoEntregaSede.Vigente(desde, horas, Ahora()))
+            // El vencimiento que el código guardó al generarse (las filas de antes, con el valor vigente).
+            var minutos = await MinutosCodigoAsync(ct);
+            if (!VigenciaCodigo.Vigente(lote.Min(x => VigenciaCodigo.Vence(x.Vence, x.Desde, minutos)), Ahora()))
                 return Fallo(CodigoVencido, ErrorType.Conflict);
         }
 
@@ -156,7 +183,7 @@ public sealed class RecepcionTramiteService(
                     : Fallo($"El envío {nombre} ya no está por confirmar.", ErrorType.Conflict);
             }
             // Con QR o código solo se reciben los envíos de esa entrega; lo que Trámite trajo sin
-            // marcar, o lo que quedó sin traslado, no tiene código: va desde la PC con motivo.
+            // marcar no tiene código todavía (primero tiene que pulsar "Entregué").
             if (request.Via != ViaRecepcionTramiteEnum.SinQr
                 && (envio.EstadoEnvio.Codigo != EstadoEnvioCodigos.EntregadoATecnologia || traslado?.TokenEntrega != tokenDelLote))
                 return Fallo($"El envío {nombre} no es de esta entrega.", ErrorType.Validation);
@@ -205,8 +232,9 @@ public sealed class RecepcionTramiteService(
                 foreach (var pedido in request.Envios)
                 {
                     var envio = envios[pedido.EnvioId];
-                    // Sin traslado activo (dato viejo o movido a mano): no hay entrega de Trámite que
-                    // anotar ni QR que limpiar, y no se inventan.
+                    // Sin traslado activo (huérfano, vía SinQr): no hay entrega de Trámite que anotar
+                    // ni QR que limpiar, y no se inventan. Con QR o código, la entrega ya está
+                    // declarada (FechaEntrega): solo se confirma.
                     var traslado = traslados.GetValueOrDefault(pedido.EnvioId);
                     var entrego = quienEntrego.GetValueOrDefault(envio.EnvioId) ?? traslado?.NombreUsuario ?? SinTrasladoEntregadoPor;
                     var recepcion = await RecepcionAbiertaAsync(envio, usuarioId, fecha, ct);
@@ -222,17 +250,6 @@ public sealed class RecepcionTramiteService(
                     if (problemas.Count > 0)
                         db.Notificaciones.Add(AvisosDeCustodia.ProblemaEnTecnologia(envio, entrego, ResumenProblemasEquipo.Texto(problemas), fecha));
 
-                    // El atajo: Trámite dejó los equipos sin marcar la entrega. Queda anotada a
-                    // nombre de quien recibe (como hacía la recepción individual), para que el
-                    // historial de quien recogió no muestre una entrega que no hizo.
-                    if (traslado is not null && traslado.FechaEntrega is null)
-                    {
-                        traslado.FechaEntrega = fecha;
-                        traslado.EntregadoPorUsuarioId = usuarioId;
-                        traslado.MotivoEntregaEnNombre = EntregaRegistradaPorTecnologia;
-                        registro.Registrar(envio.EnvioId, TiposEventoCustodia.EntregaTecnologiaTramite, usuarioId, fecha,
-                            observaciones: EntregaRegistradaPorTecnologia);
-                    }
                     // Se toca el envío: otra confirmación a la vez cambia su RowVersion y choca al guardar.
                     envio.FechaModificacion = fecha;
                     envio.UsuarioModificacionId = usuarioId;
@@ -249,6 +266,7 @@ public sealed class RecepcionTramiteService(
                         traslado.TokenEntrega = null;
                         traslado.CodigoEntrega = null;
                         traslado.FechaCodigoEntrega = null;
+                        traslado.VenceCodigoEntrega = null;
                     }
                     await db.SaveChangesAsync(ct);
                     recibidos.Add(envio.NumeroEnvio);
@@ -283,6 +301,20 @@ public sealed class RecepcionTramiteService(
             throw;
         }
         return Result<RecibirDeTramiteResponse>.Success(new RecibirDeTramiteResponse(recibidos));
+    }
+
+    /// <summary>
+    /// Si el usuario tiene un CODIGO_REGENERADO en algún envío del lote, posterior (o igual) a la
+    /// generación del código vigente de ese envío.
+    /// </summary>
+    private async Task<bool> VioElCodigoAsync(List<LoteEntrega> lote, Guid usuarioId, CancellationToken ct)
+    {
+        var ids = lote.Select(x => x.EnvioId).ToList();
+        var vistos = await db.EventosCustodia.AsNoTracking()
+            .Where(x => ids.Contains(x.EnvioId) && x.Tipo == TiposEventoCustodia.CodigoRegenerado && x.UsuarioId == usuarioId)
+            .Select(x => new { x.EnvioId, x.Fecha })
+            .ToListAsync(ct);
+        return vistos.Any(v => lote.Any(x => x.EnvioId == v.EnvioId && v.Fecha >= (x.Desde ?? DateTime.MinValue)));
     }
 
     private static bool EsChoque(DbUpdateException ex) =>
@@ -323,9 +355,10 @@ public sealed class RecepcionTramiteService(
     }
 
     /// <summary>
-    /// Lo que se puede recibir de Trámite: entregado y por confirmar, o el atajo (Trámite lo trajo
-    /// sin marcar la entrega). En los dos, con su traslado todavía activo; o un envío de Trámite
-    /// que quedó sin traslado (<see cref="SinTrasladoAsync"/>), que la revisión limita a la PC.
+    /// Lo pendiente de Trámite: entregado y por confirmar, o traído sin marcar la entrega, con su
+    /// traslado todavía activo (la revisión exige su QR o código, y lo traído sin marcar aún no
+    /// tiene); o un envío de Trámite que quedó sin traslado (<see cref="SinTrasladoAsync"/>), que
+    /// solo se recibe desde la PC con motivo.
     /// </summary>
     private static bool PorConfirmarEn(Envio envio, Dictionary<int, TrasladoTramite> traslados, HashSet<int> sinTraslado) =>
         (traslados.ContainsKey(envio.EnvioId) || sinTraslado.Contains(envio.EnvioId))
@@ -487,7 +520,7 @@ public sealed class RecepcionTramiteService(
 
     /// <summary>Los traslados de una entrega por QR o código, con lo que hace falta para revisarla.</summary>
     private static Task<List<LoteEntrega>> LoteEntregaAsync(IQueryable<TrasladoTramite> traslados, CancellationToken ct) => traslados
-        .Select(x => new LoteEntrega(x.TokenEntrega, x.FechaCodigoEntrega, x.UsuarioId, x.EntregadoPorUsuarioId))
+        .Select(x => new LoteEntrega(x.EnvioId, x.TokenEntrega, x.FechaCodigoEntrega, x.VenceCodigoEntrega, x.UsuarioId, x.EntregadoPorUsuarioId))
         .ToListAsync(ct);
 
     /// <summary>
@@ -506,7 +539,11 @@ public sealed class RecepcionTramiteService(
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
 
-    private sealed record LoteEntrega(Guid? Token, DateTime? Desde, Guid UsuarioId, Guid? EntregadoPorUsuarioId);
+    /// <summary>MIN_VENCIMIENTO_CODIGO_TECNOLOGIA, el mismo con que Trámite genera y renueva el código.</summary>
+    private Task<int> MinutosCodigoAsync(CancellationToken ct) =>
+        VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia, ct);
+
+    private sealed record LoteEntrega(int EnvioId, Guid? Token, DateTime? Desde, DateTime? Vence, Guid UsuarioId, Guid? EntregadoPorUsuarioId);
 
     private sealed record Confirmacion(int EnvioId, Guid? UsuarioId, string? Observaciones, DateTime Fecha);
 
@@ -518,13 +555,13 @@ public sealed class RecepcionTramiteService(
         var permitido = await VerificarPerfilAsync(ct);
         if (permitido.IsFailure) return Result<PendientesTramiteRecepcionResponse>.Failure(permitido.Error!, permitido.ErrorType);
 
-        var porConfirmar = await LotesAsync(PorConfirmar(), ct);
+        // Sin token ni código: la bandeja no da el código de nadie (lo muestra Trámite).
+        var porConfirmar = await LotesAsync(PorConfirmar(), conCodigo: false, ct);
 
-        // El atajo: Trámite lo trajo pero no marcó "Entregué en Tecnología". No hay código que leer;
-        // soporte lo recibe desde la PC con motivo (vía SinQr).
-        var sinDeclarar = await FilasAsync(db.TrasladosTramite.AsNoTracking()
-            .Where(x => x.Activo && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo), ct);
-        sinDeclarar.AddRange(await FilasSinTrasladoAsync(ct));
+        // Solo los huérfanos: envíos de Trámite que quedaron sin traslado activo, que soporte recibe
+        // desde la PC con motivo (vía SinQr). Lo que Trámite trajo sin marcar "Entregué en
+        // Tecnología" no sale aquí: no se recibe hasta que lo marque y muestre su código.
+        var sinDeclarar = await FilasSinTrasladoAsync(ct);
         var detalle = await DetalleAsync(sinDeclarar, ct);
         var envios = sinDeclarar
             .OrderBy(x => x.FechaRecogida).ThenBy(x => x.NumeroEnvio)
@@ -539,9 +576,9 @@ public sealed class RecepcionTramiteService(
         var permitido = await VerificarPerfilAsync(ct);
         if (permitido.IsFailure) return Result<LoteTramiteRecepcionResponse>.Failure(permitido.Error!, permitido.ErrorType);
 
-        // Un QR vencido se muestra igual (Vencido = true): la pantalla dice que Trámite lo renueve o
-        // que se reciba desde la PC. Uno ya confirmado o que nunca existió no tiene nada que mostrar.
-        var lotes = await LotesAsync(PorConfirmar().Where(x => x.TokenEntrega == token), ct);
+        // Un QR vencido se muestra igual (Vencido = true): la pantalla dice que Trámite genere uno
+        // nuevo. Uno ya confirmado o que nunca existió no tiene nada que mostrar.
+        var lotes = await LotesAsync(PorConfirmar().Where(x => x.TokenEntrega == token), conCodigo: true, ct);
         return lotes.Count == 0
             ? Result<LoteTramiteRecepcionResponse>.Failure(SinLote, ErrorType.NotFound)
             : Result<LoteTramiteRecepcionResponse>.Success(lotes[0]);
@@ -556,7 +593,7 @@ public sealed class RecepcionTramiteService(
         if (normalizado.Length == 0) return Result<LoteTramiteRecepcionResponse>.Failure(SinLote, ErrorType.NotFound);
 
         // PorConfirmar ya exige el traslado activo: el código de uno cerrado se puede repetir.
-        var lotes = await LotesAsync(PorConfirmar().Where(x => x.CodigoEntrega == normalizado), ct);
+        var lotes = await LotesAsync(PorConfirmar().Where(x => x.CodigoEntrega == normalizado), conCodigo: true, ct);
         if (lotes.Count == 0) return Result<LoteTramiteRecepcionResponse>.Failure(SinLote, ErrorType.NotFound);
         // El generador no repite códigos entre traslados activos; si aun así pasara, no se adivina cuál era.
         if (lotes.Select(x => x.Token).Distinct().Count() > 1)
@@ -586,33 +623,39 @@ public sealed class RecepcionTramiteService(
     /// Los traslados agrupados en lotes (un token por lote; sin token, uno por envío), del más
     /// viejo al más nuevo.
     /// </summary>
-    private async Task<List<LoteTramiteRecepcionResponse>> LotesAsync(IQueryable<TrasladoTramite> traslados, CancellationToken ct)
+    /// <param name="conCodigo">
+    /// Si la respuesta lleva el token y el código: solo cuando quien consulta ya los tiene (por token o
+    /// por código). La bandeja no los da: soporte confirmaría sin que Trámite se los mostrara.
+    /// </param>
+    private async Task<List<LoteTramiteRecepcionResponse>> LotesAsync(IQueryable<TrasladoTramite> traslados, bool conCodigo, CancellationToken ct)
     {
         var filas = await FilasAsync(traslados, ct);
         if (filas.Count == 0) return [];
 
         var detalle = await DetalleAsync(filas, ct);
-        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
+        var minutos = await MinutosCodigoAsync(ct);
         var ahora = reloj.GetUtcNow().UtcDateTime;
 
         return filas
             .GroupBy(x => x.TokenEntrega is Guid token ? ((Guid?)token, 0) : ((Guid?)null, x.EnvioId))
             .Select(g =>
             {
-                // Todas las del lote comparten la fecha; la más vieja, por si alguna quedara distinta.
+                // Todas las del lote comparten el vencimiento; el más próximo, por si alguna quedara distinta.
                 // Sin token (entregado antes del despliegue) no hay QR que valga: como vencido.
-                var desde = g.Key.Item1 is null ? null : g.Min(x => x.FechaCodigoEntrega);
-                var vencido = desde is not DateTime d || !VigenciaCodigoEntregaSede.Vigente(d, horas, ahora);
+                var vence = g.Key.Item1 is null ? null
+                    : g.Min(x => VigenciaCodigo.Vence(x.VenceCodigoEntrega, x.FechaCodigoEntrega, minutos));
+                var vencido = !VigenciaCodigo.Vigente(vence, ahora);
                 var envios = g.OrderBy(x => x.NumeroEnvio)
                     .Select(x => RespuestaEnvio(x, detalle, x.FechaEntrega))
                     .ToList();
                 return new LoteTramiteRecepcionResponse(
-                    g.Key.Item1,
-                    g.Key.Item1 is null ? null : g.Select(x => x.CodigoEntrega).FirstOrDefault(x => x is not null),
+                    conCodigo ? g.Key.Item1 : null,
+                    !conCodigo || g.Key.Item1 is null ? null : g.Select(x => x.CodigoEntrega).FirstOrDefault(x => x is not null),
                     envios[0].EntregadoPor,
                     g.Min(x => x.FechaEntrega),
                     vencido,
-                    envios);
+                    envios,
+                    g.Key.Item1 is not null);
             })
             .OrderBy(x => x.EntregadoEn).ThenBy(x => x.EntregadoPor)
             .ToList();
@@ -635,6 +678,7 @@ public sealed class RecepcionTramiteService(
             x.TokenEntrega,
             x.CodigoEntrega,
             x.FechaCodigoEntrega,
+            x.VenceCodigoEntrega,
             x.FechaRecogida,
             x.FechaEntrega,
             x.NombreUsuario,
@@ -642,9 +686,9 @@ public sealed class RecepcionTramiteService(
         .ToListAsync(ct);
 
     /// <summary>
-    /// Los envíos de Trámite que quedaron sin traslado activo (dato viejo o movido a mano): se
-    /// listan con lo que Trámite trajo sin marcar, para recibirlos desde la PC con motivo. Sin
-    /// traslado no hay quién entregó ni cuándo lo recogió: se usa el envío.
+    /// Los envíos de Trámite que quedaron sin traslado activo (dato viejo o movido a mano): los
+    /// únicos que se reciben desde la PC con motivo, porque no hay código ni nadie de Trámite que
+    /// lo genere. Sin traslado no hay quién entregó ni cuándo lo recogió: se usa el envío.
     /// </summary>
     private async Task<List<Fila>> FilasSinTrasladoAsync(CancellationToken ct)
     {
@@ -665,7 +709,7 @@ public sealed class RecepcionTramiteService(
             .ToListAsync(ct);
         return [.. candidatos
             .Where(x => EsDeTramite(x.Direccion, x.Codigo, x.Estrategia))
-            .Select(x => new Fila(x.EnvioId, x.NumeroEnvio, x.Filial, null, null, null, x.Desde, null, SinTrasladoEntregadoPor, null))];
+            .Select(x => new Fila(x.EnvioId, x.NumeroEnvio, x.Filial, null, null, null, null, x.Desde, null, SinTrasladoEntregadoPor, null))];
     }
 
     /// <summary>Equipos por verificar, cuántos ya faltaban y quién entregó, para todos los envíos de una vez.</summary>
@@ -776,6 +820,7 @@ public sealed class RecepcionTramiteService(
         Guid? TokenEntrega,
         string? CodigoEntrega,
         DateTime? FechaCodigoEntrega,
+        DateTime? VenceCodigoEntrega,
         DateTime FechaRecogida,
         DateTime? FechaEntrega,
         string NombreUsuario,

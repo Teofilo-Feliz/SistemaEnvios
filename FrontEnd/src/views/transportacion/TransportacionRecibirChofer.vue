@@ -30,11 +30,14 @@ import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { fechaHora, haceCuanto } from "@/utils/fechas";
 import { useUiStore } from "@/stores/uiStore";
+import { MAX_CARACTERES_MOTIVO, useReglasStore } from "@/stores/reglasStore";
 import "@/assets/styles/verificacion-columnas.css";
 
 const BANDEJA = "/transportacion/recepcion-chofer";
-const MOTIVO_MINIMO = 3;
-const MOTIVO_MAXIMO = 500;
+// El mínimo de motivos y comentarios lo fija el superadministrador (Configuración › Límites de
+// operación); el máximo es el largo de la columna.
+const reglas = useReglasStore().reglas;
+const MOTIVO_MAXIMO = MAX_CARACTERES_MOTIVO;
 
 const route = useRoute();
 const router = useRouter();
@@ -78,7 +81,8 @@ const dejado = (envio) => puedeDejar.value && Boolean(dejados[envio.envioId]);
 const incluidos = computed(() => envios.value.filter((x) => !dejado(x)));
 const pendientesDejados = computed(() => envios.value.filter((x) => dejado(x)));
 const equipos = computed(() => incluidos.value.flatMap((x) => x.equipos ?? []));
-const comentarioValido = (v) => v.resultado === "Recibido" || v.comentario.trim().length >= 3;
+const comentarioValido = (v) =>
+  v.resultado === "Recibido" || v.comentario.trim().length >= reglas.minCaracteresMotivo;
 const excepciones = computed(() =>
   incluidos.value.flatMap((envio) =>
     (envio.equipos ?? [])
@@ -90,7 +94,8 @@ const motivoLimpio = computed(() => motivo.value.trim());
 const motivoValido = computed(
   () =>
     !enNombreDelChofer.value ||
-    (motivoLimpio.value.length >= MOTIVO_MINIMO && motivoLimpio.value.length <= MOTIVO_MAXIMO),
+    (motivoLimpio.value.length >= reglas.minCaracteresMotivo &&
+      motivoLimpio.value.length <= MOTIVO_MAXIMO),
 );
 const listo = computed(
   () =>
@@ -362,8 +367,8 @@ watch(
             @blur="motivoTocado = true"
           />
           <small id="motivo-ayuda" :class="{ falta: motivoTocado && !motivoValido }"
-            >Obligatorio: de {{ MOTIVO_MINIMO }} a {{ MOTIVO_MAXIMO }} caracteres. Queda en el
-            registro.</small
+            >Obligatorio: de {{ reglas.minCaracteresMotivo }} a {{ MOTIVO_MAXIMO }} caracteres.
+            Queda en el registro.</small
           >
         </BaseCard>
 

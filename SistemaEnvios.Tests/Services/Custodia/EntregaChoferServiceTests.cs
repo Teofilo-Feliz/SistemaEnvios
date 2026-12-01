@@ -39,6 +39,55 @@ public sealed class EntregaChoferServiceTests
     }
 
     [Fact]
+    public async Task Entregar_GuardaVenceQrConSuParametro_YUnCambioPosteriorNoLoMueve()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        await ParametrosSistemaServiceTests.SembrarAsync(db);
+        // Cada código con un tiempo distinto: el QR del chofer usa el suyo, no el de la sede ni el de Tecnología.
+        await FijarAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, 45);
+        await FijarAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoSede, 90);
+        await FijarAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia, 120);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
+
+        var entrega = await Servicio(db, Filial()).EntregarAsync(envio.EnvioId, new EntregarAChoferRequest());
+
+        Assert.True(entrega.IsSuccess, entrega.Error);
+        var asignacion = await db.AsignacionesChofer.AsNoTracking().SingleAsync();
+        Assert.Equal(asignacion.FechaEntrega.AddMinutes(45), asignacion.VenceQr);
+        Assert.Equal(asignacion.VenceQr, entrega.Value!.FechaVencimiento);
+
+        await FijarAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, 600);
+        var r = await Servicio(db, Filial()).ObtenerEstadoAsync(envio.EnvioId);
+
+        Assert.Equal(asignacion.FechaEntrega.AddMinutes(45), r.Value!.FechaVencimiento);
+    }
+
+    [Fact]
+    public async Task Estado_AsignacionSinVenceQr_UsaElParametroVigente()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        await ParametrosSistemaServiceTests.SembrarAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
+        await Servicio(db, Filial()).EntregarAsync(envio.EnvioId, new EntregarAChoferRequest());
+        // Una asignación de antes de la columna.
+        (await db.AsignacionesChofer.SingleAsync()).VenceQr = null;
+        await db.SaveChangesAsync();
+        await FijarAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, 90);
+
+        var r = await Servicio(db, Filial()).ObtenerEstadoAsync(envio.EnvioId);
+
+        Assert.Equal(r.Value!.FechaEntrega.AddMinutes(90), r.Value.FechaVencimiento);
+    }
+
+    private static async Task FijarAsync(SistemaEnviosDbContext db, string codigo, int valor)
+    {
+        (await db.ParametrosSistema.SingleAsync(x => x.Codigo == codigo)).Valor = valor;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
     public async Task Estado_QrEscaneadoOConfirmado_NoVencePorTiempo()
     {
         await using var db = EscenarioCustodia.CrearContexto();

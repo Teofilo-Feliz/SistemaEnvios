@@ -11,6 +11,7 @@ using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Infrastructure.Services.Notificaciones;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Configuracion;
 using static SistemaEnvios.Tests.Services.Custodia.RecepcionTramiteConsultaTests;
 
 namespace SistemaEnvios.Tests.Services.Custodia;
@@ -221,7 +222,7 @@ public sealed class AlertasEntregaTecnologiaTests
         Assert.True(Assert.Single(global.Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia).Pendiente);
 
         // Sigue a la vista hasta el final de la ventana.
-        reloj.Avanzar(TimeSpan.FromHours(NotificacionService.HorasProblemaEnTecnologiaPendiente));
+        reloj.Avanzar(TimeSpan.FromHours(ParametrosSistemaPorOmision.HorasAvisoProblemaTecnologia));
         Assert.Contains((await Campana(db, UsuarioTramite(db), reloj: reloj)).Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia);
     }
 
@@ -230,7 +231,7 @@ public sealed class AlertasEntregaTecnologiaTests
     {
         var (db, e, reloj) = await EscenarioAsync();
         await ConProblemaEnTecnologiaAsync(db, e, reloj);
-        Assert.Equal(72, NotificacionService.HorasProblemaEnTecnologiaPendiente);
+        Assert.Equal(72, ParametrosSistemaPorOmision.HorasAvisoProblemaTecnologia);
 
         reloj.Avanzar(TimeSpan.FromHours(72) + TimeSpan.FromMinutes(1));
 
@@ -238,6 +239,24 @@ public sealed class AlertasEntregaTecnologiaTests
         // Queda en la base: Global lo ve entre todas, ya sin pendiente.
         var global = await Campana(db, Global(), new() { IncluirResueltas = true }, reloj);
         Assert.False(Assert.Single(global.Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia).Pendiente);
+    }
+
+    [Fact]
+    public async Task AvisoProblemaEnTecnologia_SeCierraConLasHorasConfiguradas()
+    {
+        var (db, e, reloj) = await EscenarioAsync();
+        await ConProblemaEnTecnologiaAsync(db, e, reloj);
+        // Configuración → Alertas: 24 h en vez de 72.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.HorasAvisoProblemaTecnologia, 24);
+
+        reloj.Avanzar(TimeSpan.FromHours(24));
+        Assert.Contains((await Campana(db, UsuarioTramite(db), reloj: reloj)).Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia);
+        reloj.Avanzar(TimeSpan.FromMinutes(1));
+        Assert.DoesNotContain((await Campana(db, UsuarioTramite(db), reloj: reloj)).Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia);
+
+        // Subirlo lo vuelve a mostrar: la ventana se mide desde que se creó, con el valor vigente.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.HorasAvisoProblemaTecnologia, 48);
+        Assert.Contains((await Campana(db, UsuarioTramite(db), reloj: reloj)).Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia);
     }
 
     [Fact]

@@ -1,19 +1,39 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { ArrowRight, Boxes, History, Link2, RefreshCw, Tags, Timer, Truck } from "lucide-vue-next";
+import {
+  ArrowRight,
+  BellRing,
+  Boxes,
+  Gauge,
+  History,
+  Link2,
+  QrCode,
+  RefreshCw,
+  Tags,
+  Timer,
+  Truck,
+} from "lucide-vue-next";
 import Pagination from "@/components/common/Pagination.vue";
 import { configuracionService } from "@/services/configuracionService";
 import { aPagina } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
+import { textoValorEnMinutos } from "@/utils/duracion";
 
 /** Todo cambio hecho desde Configuración, agrupado por día: quién, qué, de qué valor a cuál. */
 const SECCIONES = {
   ALERTAS: { texto: "Alertas de custodia", icono: Timer },
+  CODIGOS_QR: { texto: "Códigos QR", icono: QrCode },
+  LIMITES: { texto: "Límites de operación", icono: Gauge },
+  NOTIFICACIONES: { texto: "Notificaciones", icono: BellRing },
   GLPI: { texto: "Validación con GLPI", icono: Link2 },
   TRANSPORTE_PRIVADO: { texto: "Transporte privado", icono: Truck },
   TIPOS_EQUIPO: { texto: "Tipos de equipo", icono: Boxes },
   TIPOS_INCIDENCIA: { texto: "Tipos de incidencia", icono: Tags },
 };
+
+// Los tiempos de los códigos QR se guardan en minutos ("1440 minutos"): se leen como en su
+// sección ("1 día").
+const valor = (c, v) => (c.seccion === "CODIGOS_QR" && v ? textoValorEnMinutos(v) : v);
 
 const ui = useUiStore();
 const seccion = ref("");
@@ -134,10 +154,10 @@ onMounted(cargar);
               <p class="que">{{ c.elemento }}</p>
               <p class="valores">
                 <template v-if="c.valorAnterior">
-                  <span class="antes">{{ c.valorAnterior }}</span>
+                  <span class="antes">{{ valor(c, c.valorAnterior) }}</span>
                   <ArrowRight :size="13" class="flecha" />
                 </template>
-                <span class="despues">{{ c.valorNuevo ?? "—" }}</span>
+                <span class="despues">{{ valor(c, c.valorNuevo) ?? "—" }}</span>
               </p>
             </div>
             <div class="cambio-quien">

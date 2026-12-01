@@ -16,7 +16,8 @@ using SistemaEnvios.Application.Security;
 namespace SistemaEnvios.Tests.Api;
 
 /// <summary>
-/// api/tramite: operar exige tramite.traslado; consultar (pendientes, historial), tramite.traslado
+/// api/tramite: recoger y entregar exigen tramite.traslado; renovar el código, tramite.traslado o
+/// parametros.administrar (superadministrador); consultar (pendientes, historial), tramite.traslado
 /// o envios.consultar. Sin servidor de pruebas en este proyecto, la
 /// política se comprueba como lo hace el middleware: atributo en la acción + IAuthorizationService.
 /// </summary>
@@ -48,18 +49,61 @@ public sealed class TramiteControllerTests
         var consulta = Usuario(PermissionNames.EnviosConsultar, PermissionNames.TransportesChofer);
         var tramite = Usuario(PermissionNames.TramiteTraslado);
 
+        // El superadministrador: parametros.administrar (más lo de Global), sin tramite.traslado.
+        var superAdmin = Usuario(PermissionNames.ParametrosAdministrar, PermissionNames.EnviosConsultar);
+        var soloParametros = Usuario(PermissionNames.ParametrosAdministrar);
+
         foreach (var (ruta, politicas) in acciones)
         {
             // Las consultas admiten también envios.consultar (Global supervisa; el servicio deja
-            // fuera a los demás perfiles). Operar exige tramite.traslado. Ninguna AllowAnonymous.
+            // fuera a los demás perfiles). Renovar el código admite también parametros.administrar
+            // (el superadministrador refresca el de cualquiera). Recoger y entregar exigen
+            // tramite.traslado. Ninguna AllowAnonymous.
             var esConsulta = ruta.StartsWith("GET ", StringComparison.Ordinal);
-            Assert.Equal([esConsulta ? PoliticasCompuestas.TramiteConsulta : PermissionNames.TramiteTraslado], politicas);
+            var esRenovar = ruta.EndsWith("/renovar", StringComparison.Ordinal);
+            var esperada = esConsulta ? PoliticasCompuestas.TramiteConsulta
+                : esRenovar ? PoliticasCompuestas.TramiteRenovar
+                : PermissionNames.TramiteTraslado;
+            Assert.Equal([esperada], politicas);
             foreach (var politica in politicas)
             {
                 Assert.False((await autorizacion.AuthorizeAsync(chofer, null, politica)).Succeeded, ruta);
                 Assert.Equal(esConsulta, (await autorizacion.AuthorizeAsync(consulta, null, politica)).Succeeded);
                 Assert.True((await autorizacion.AuthorizeAsync(tramite, null, politica)).Succeeded, ruta);
+                Assert.Equal(esConsulta || esRenovar, (await autorizacion.AuthorizeAsync(superAdmin, null, politica)).Succeeded);
+                Assert.Equal(esRenovar, (await autorizacion.AuthorizeAsync(soloParametros, null, politica)).Succeeded);
             }
+        }
+    }
+
+    /// <summary>
+    /// Renovar: basta tramite.traslado o parametros.administrar; envios.consultar solo no alcanza.
+    /// Recoger, entregar y entregar en nombre de siguen exigiendo tramite.traslado.
+    /// </summary>
+    [Fact]
+    public async Task Politica_Renovar_TramiteOParametros()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddApplicationAuthorization();
+        await using var provider = services.BuildServiceProvider();
+        var autorizacion = provider.GetRequiredService<IAuthorizationService>();
+        var acciones = Acciones().ToDictionary(x => x.Ruta, x => x.Politicas);
+
+        foreach (var ruta in new[] { "POST api/tramite/entrega/{token:guid}/renovar", "POST api/tramite/entrega/envio/{envioId:int}/renovar" })
+        {
+            var politica = Assert.Single(acciones[ruta]);
+            Assert.Equal(PoliticasCompuestas.TramiteRenovar, politica);
+            Assert.True((await autorizacion.AuthorizeAsync(Usuario(PermissionNames.ParametrosAdministrar), null, politica)).Succeeded, ruta);
+            Assert.True((await autorizacion.AuthorizeAsync(Usuario(PermissionNames.TramiteTraslado), null, politica)).Succeeded, ruta);
+            Assert.False((await autorizacion.AuthorizeAsync(Usuario(PermissionNames.EnviosConsultar), null, politica)).Succeeded, ruta);
+        }
+        foreach (var ruta in new[] { "POST api/tramite/recoger", "POST api/tramite/entregar", "POST api/tramite/entregar-en-nombre" })
+        {
+            var politica = Assert.Single(acciones[ruta]);
+            Assert.Equal(PermissionNames.TramiteTraslado, politica);
+            Assert.False((await autorizacion.AuthorizeAsync(Usuario(PermissionNames.ParametrosAdministrar), null, politica)).Succeeded, ruta);
+            Assert.False((await autorizacion.AuthorizeAsync(Usuario(PermissionNames.EnviosConsultar), null, politica)).Succeeded, ruta);
         }
     }
 

@@ -6,9 +6,11 @@ using SistemaEnvios.Application.DTOs.Equipos;
 using SistemaEnvios.Application.Interfaces.Repositories;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services;
+using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.Equipos;
 
@@ -34,7 +36,6 @@ public sealed class InventarioEquipoService(
     private const int DetalleMaximo = 250;
     private const string SoloTecnologia = "Solo Tecnología quita equipos de una filial o los descarta.";
 
-    private const int MaximoEquiposPorAsignacion = 50;
     private const string MotivoReasignacion = "Se reasigna a otra filial";
 
     public async Task<Result<EnvioResponse>> AsignarAsync(AsignarEquiposRequest r, CancellationToken ct)
@@ -46,9 +47,11 @@ public sealed class InventarioEquipoService(
             return Result<EnvioResponse>.Failure("Solo Tecnología asigna equipos a una filial.", ErrorType.Forbidden);
 
         var pedidos = r.Equipos ?? [];
-        if (pedidos.Count == 0 || pedidos.Count > MaximoEquiposPorAsignacion)
-            return Result<EnvioResponse>.Failure(
-                $"Indique entre 1 y {MaximoEquiposPorAsignacion} equipos.", ErrorType.Validation);
+        // Tope por asignación: MAX_EQUIPOS_POR_ASIGNACION (Configuración → Límites de operación).
+        var maximo = await ParametroVigente.ValorAsync(db, ParametrosSistemaCodigos.MaxEquiposPorAsignacion,
+            ParametrosSistemaPorOmision.MaxEquiposPorAsignacion, ct);
+        if (pedidos.Count == 0 || pedidos.Count > maximo)
+            return Result<EnvioResponse>.Failure($"Indique entre 1 y {maximo} equipos.", ErrorType.Validation);
         var ids = pedidos.Select(x => x.EquipoId).Distinct().ToArray();
         if (ids.Length != pedidos.Count)
             return Result<EnvioResponse>.Failure("Un mismo equipo no puede ir dos veces.", ErrorType.Validation);

@@ -75,7 +75,9 @@ public sealed class ModuloConfiguracionTests
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.DoesNotContain(r.Value!, x => x.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva);
-        Assert.Equal(6, r.Value!.Count);
+        // Ni los vencimientos de los códigos: tienen su sección (Códigos QR).
+        Assert.DoesNotContain(r.Value!, x => ParametrosSistemaCodigos.DeCodigosQr.Contains(x.Codigo));
+        Assert.Equal(5, r.Value!.Count);
     }
 
     // ───────────── GLPI ─────────────
@@ -408,6 +410,30 @@ public sealed class ModuloConfiguracionTests
         Assert.Equal(todas.Items.OrderByDescending(x => x.Fecha).Select(x => x.Seccion), todas.Items.Select(x => x.Seccion));
         var renombre = Assert.Single(soloTipos.Items);
         Assert.Equal(("Otro", "Otro motivo"), (renombre.ValorAnterior, renombre.ValorNuevo));
+    }
+
+    [Fact]
+    public async Task Historial_LosCodigosQrVanEnSuSeccion_NoEnAlertas()
+    {
+        await using var db = await ContextoAsync();
+        var parametros = new ParametrosSistemaService(db, new UnitOfWork(db), Global, AlcanceDePrueba.Crear(db, Global), TimeProvider.System);
+        Assert.True((await parametros.ActualizarAsync(ParametrosSistemaCodigos.MinVencimientoCodigoSede,
+            new ActualizarParametroRequest { Valor = 90 })).IsSuccess);
+        Assert.True((await parametros.ActualizarAsync(ParametrosSistemaCodigos.MinAlertaEscaneo,
+            new ActualizarParametroRequest { Valor = 30 })).IsSuccess);
+
+        var qr = (await Configuracion(db, Global).ListarHistorialAsync(new ConsultarHistorialConfiguracionRequest
+        {
+            Seccion = SeccionesConfiguracion.CodigosQr
+        })).Value!;
+        var alertas = (await Configuracion(db, Global).ListarHistorialAsync(new ConsultarHistorialConfiguracionRequest
+        {
+            Seccion = SeccionesConfiguracion.Alertas
+        })).Value!;
+
+        var cambio = Assert.Single(qr.Items);
+        Assert.Equal((SeccionesConfiguracion.CodigosQr, "1440 minutos", "90 minutos"), (cambio.Seccion, cambio.ValorAnterior, cambio.ValorNuevo));
+        Assert.Equal(SeccionesConfiguracion.Alertas, Assert.Single(alertas.Items).Seccion);
     }
 
     // ───────────── Apoyo ─────────────

@@ -48,24 +48,35 @@ public sealed record EnvioTramiteRecepcionResponse(
 /// </summary>
 /// <param name="EntregadoEn">El más viejo de los envíos del lote.</param>
 /// <param name="Vencido">
-/// El QR y el código ya no sirven (HORAS_VENCIMIENTO_QR) o nunca los hubo: Trámite lo renueva, o
-/// soporte lo recibe desde la PC con motivo.
+/// El QR y el código ya no sirven (MIN_VENCIMIENTO_CODIGO_TECNOLOGIA) o nunca los hubo: soporte le
+/// pide a Trámite que genere uno nuevo (quien entregó, el dueño del traslado o Global). Sin código
+/// no se recibe: la vía SinQr es solo para envíos sin traslado activo.
 /// </param>
+/// <param name="Token">
+/// El del QR. Solo en la consulta por token o por código (quien pregunta ya lo tiene en la mano);
+/// en la bandeja (pendientes) siempre nulo: si soporte pudiera leerlo ahí, confirmaría sin que
+/// Trámite se lo mostrara.
+/// </param>
+/// <param name="Codigo">El código corto, con la misma regla que <paramref name="Token"/>.</param>
+/// <param name="TieneCodigo">True si el lote tiene QR y código, aunque no vengan en la respuesta.</param>
 public sealed record LoteTramiteRecepcionResponse(
     Guid? Token,
     string? Codigo,
     string EntregadoPor,
     DateTime? EntregadoEn,
     bool Vencido,
-    IReadOnlyList<EnvioTramiteRecepcionResponse> Envios);
+    IReadOnlyList<EnvioTramiteRecepcionResponse> Envios,
+    bool TieneCodigo);
 
 /// <summary>Bandeja de soporte técnico: lo que Trámite y Archivo trae a Tecnología.</summary>
 /// <param name="PorConfirmar">
 /// Lotes en ENTREGADO_TECNOLOGIA que Trámite dice haber dejado, del más viejo al más nuevo.
 /// </param>
 /// <param name="SinDeclarar">
-/// Envíos en RECIBIDO_TRAMITE_ARCHIVO: Trámite los trajo pero no marcó la entrega. Solo se reciben
-/// sin el código de Trámite (vía SinQr, con motivo).
+/// Envíos de Trámite (ENTREGADO_TECNOLOGIA o RECIBIDO_TRAMITE_ARCHIVO) que quedaron sin traslado
+/// activo (dato viejo o movido a mano): no hay código ni nadie de Trámite que lo genere, así que se
+/// reciben sin él (vía SinQr, con motivo). Lo que Trámite trajo sin marcar la entrega no sale aquí:
+/// no se recibe hasta que pulse "Entregué" y muestre su código.
 /// </param>
 public sealed record PendientesTramiteRecepcionResponse(
     IReadOnlyList<LoteTramiteRecepcionResponse> PorConfirmar,
@@ -86,7 +97,10 @@ public sealed class RecibirDeTramiteRequest
     /// <summary>El código corto del lote. Obligatorio (y vigente) en la vía Codigo.</summary>
     public string? Codigo { get; init; }
 
-    /// <summary>Por qué se recibe sin el código de Trámite (3–500, recortado). Solo en SinQr.</summary>
+    /// <summary>
+    /// Por qué se recibe sin el código de Trámite (3–500, recortado). Solo en SinQr, que solo admite
+    /// envíos sin traslado activo.
+    /// </summary>
     public string? Motivo { get; init; }
 
     /// <summary>

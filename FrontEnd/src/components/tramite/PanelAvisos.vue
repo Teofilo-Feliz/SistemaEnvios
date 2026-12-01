@@ -2,6 +2,8 @@
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { X } from "lucide-vue-next";
+import Interruptor from "@/components/configuracion/Interruptor.vue";
+import { usePreferenciaSonido } from "@/composables/useAvisoDeNuevas";
 
 /**
  * Los avisos de Trámite y Archivo sin salir de su pantalla. Antes la campana llevaba a
@@ -14,9 +16,14 @@ const props = defineProps({
   avisos: { type: Array, default: () => [] },
   cargando: { type: Boolean, default: false },
   error: { type: String, default: "" },
+  // Ids recién llegados (useAvisoDeNuevas): entran deslizándose y quedan resaltados unos segundos.
+  nuevas: { type: Set, default: () => new Set() },
 });
 const emit = defineEmits(["cerrar", "reintentar"]);
 const router = useRouter();
+// Trámite y Archivo no pasa por el menú de usuario del sistema: el interruptor de sonido de
+// Preferencias vive también aquí, al pie de sus avisos (es la misma preferencia del dispositivo).
+const sonido = usePreferenciaSonido();
 
 // Qué es cada aviso para quien camina: el tono dice si hay que moverse, si algo se atrasó o si
 // faltó algo. El texto lo pone el servidor; aquí solo se elige la marca.
@@ -121,7 +128,10 @@ onBeforeUnmount(() => {
                 class="aviso"
                 :class="[
                   TONOS[aviso.tipo] || 'informativo',
-                  { accionable: ACCIONABLES.has(aviso.tipo) },
+                  {
+                    accionable: ACCIONABLES.has(aviso.tipo),
+                    'es-nueva': nuevas.has(aviso.notificacionId),
+                  },
                 ]"
                 @click="ACCIONABLES.has(aviso.tipo) && abrir()"
               >
@@ -135,6 +145,23 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </div>
+
+        <footer class="avisos-sonido">
+          <div>
+            <span class="avisos-sonido-titulo">Sonido de notificaciones</span>
+            <small v-if="!sonido.general.value"
+              >El sonido está desactivado para todo el sistema por el administrador.</small
+            >
+            <small v-else>Un tono breve en este dispositivo cuando llega un aviso nuevo.</small>
+          </div>
+          <Interruptor
+            pequeno
+            :activo="sonido.general.value && sonido.personal.value"
+            :disabled="!sonido.general.value"
+            etiqueta="Sonido de notificaciones en este dispositivo"
+            @alternar="sonido.cambiar(!sonido.personal.value)"
+          />
+        </footer>
       </section>
     </div>
   </Transition>
@@ -239,8 +266,44 @@ onBeforeUnmount(() => {
 .aviso.informativo {
   --tono: var(--border);
 }
+/* Aviso recién llegado: entra deslizándose (keyframes aviso-entra de avisos-animados.css) y queda
+   con el fondo claro del tono primario unos segundos; al quitarse la clase, el fondo se desvanece. */
+.aviso {
+  transition:
+    background-color 0.8s ease,
+    border-color 0.15s;
+}
+.aviso.es-nueva {
+  background: #e6eef2;
+  animation: aviso-entra 0.35s ease-out;
+}
 .aviso-titulo {
   font-weight: 600;
+}
+
+/* Pie: el interruptor de sonido de este dispositivo. */
+.avisos-sonido {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: #fff;
+}
+.avisos-sonido > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.avisos-sonido-titulo {
+  font-weight: 600;
+  font-size: 14px;
+}
+.avisos-sonido small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
 }
 .aviso-cuando {
   color: var(--muted);
@@ -304,8 +367,12 @@ onBeforeUnmount(() => {
   .avisos-enter-active,
   .avisos-leave-active,
   .avisos-enter-active .avisos-panel,
-  .avisos-leave-active .avisos-panel {
+  .avisos-leave-active .avisos-panel,
+  .aviso {
     transition: none;
+  }
+  .aviso.es-nueva {
+    animation: none;
   }
 }
 </style>

@@ -25,6 +25,12 @@ const auth = useAuthStore();
 // Sin tramite.traslado (p. ej. un superadministrador al que no se le dio) solo se consulta: el
 // backend exige ese permiso para recoger y entregar. Con el permiso, Global opera como Trámite.
 const soloConsulta = computed(() => !auth.can("tramite.traslado"));
+// Volver a mostrar (o generar de nuevo) el código de una entrega por confirmar: quien entregó, el
+// dueño del traslado y el superadministrador (política tramite.renovar = tramite.traslado o
+// parametros.administrar). El superadministrador ve todos los lotes, para destrabar los ajenos.
+const puedeRenovar = computed(
+  () => auth.can("tramite.traslado") || auth.can("parametros.administrar"),
+);
 const cargando = ref(true);
 const error = ref("");
 const datos = ref(null);
@@ -130,7 +136,7 @@ async function entregarEnNombre(motivo) {
 // El QR y el código del lote: los escanea (o los escribe) soporte técnico con su propia sesión. La
 // entrega solo cuenta cuando confirma; hasta entonces el lote sigue en "Por confirmar".
 const panel = ref(null);
-function mostrarPanel(entrega) {
+function mostrarPanel(entrega, entregadoPor = "") {
   // Sin token no hay nada que escanear (respuesta inesperada): el aviso de éxito ya salió.
   if (!entrega?.token) return;
   panel.value = {
@@ -138,26 +144,44 @@ function mostrarPanel(entrega) {
     codigo: entrega.codigo ?? "",
     venceEn: entrega.venceEn ?? "",
     numerosEnvio: entrega.numerosEnvio ?? [],
+    entregadoPor,
   };
 }
 
-/** Clave estable de un lote: el token, o el envío si se entregó antes de que hubiera QR. */
+// Quien solo consulta (el superadministrador) muestra el código de una entrega ajena: responde
+// quien entregó, no él.
+const notaPanel = computed(() =>
+  soloConsulta.value && panel.value?.entregadoPor
+    ? `${panel.value.entregadoPor} sigue respondiendo por los equipos hasta que soporte técnico confirme.`
+    : "Sigues respondiendo por los equipos hasta que soporte técnico confirme.",
+);
+const instruccionPanel = computed(() =>
+  soloConsulta.value
+    ? "Muéstrale este código a soporte técnico para que lo escanee con su celular, o díctaselo."
+    : "Muéstrale este código a soporte técnico para que lo escanee con su celular. Si no puede escanear, díctale el código.",
+);
+
+/**
+ * Clave estable de un lote: el token, o el envío si se entregó antes de que hubiera QR o si es un
+ * lote ajeno que el superadministrador ve sin su código.
+ */
 function claveLote(lote) {
   return lote.token ?? `envio-${lote.envios[0]?.envioId}`;
 }
 
 // Volver a mostrar el código. Si sigue vigente el servidor devuelve el mismo; si venció (o el lote
-// es de antes del QR y no tiene), genera otro. Primero se mira el token: un lote sin token llega
-// con vencido = false y se renueva por su envío.
+// es de antes del QR y no tiene), genera otro. Si hay token se renueva por él; si no (lote de antes
+// del QR, o ajeno: el servidor no le da el código al superadministrador en la lista), por su envío,
+// que renueva el lote entero y deja registrado quién lo vio.
 const renovando = ref(null);
 async function mostrarCodigo(lote) {
-  if (renovando.value) return;
+  if (renovando.value || !puedeRenovar.value) return;
   renovando.value = claveLote(lote);
   try {
     const { data } = lote.token
       ? await tramiteService.renovarEntrega(lote.token)
       : await tramiteService.renovarEntregaPorEnvio(lote.envios[0].envioId);
-    mostrarPanel(data);
+    mostrarPanel(data, lote.entregadoPor ?? "");
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible mostrar el código.", "error");
   } finally {
@@ -187,6 +211,9 @@ useRefrescoAlVolver(cargar);
         <p v-if="error" class="chofer-aviso">{{ error }}</p>
         <p v-if="soloConsulta" class="chofer-aviso">
           Solo consulta: recoger y entregar lo hace el personal de Trámite y Archivo.
+          <template v-if="puedeRenovar">
+            Sí puedes mostrar o generar de nuevo el código de una entrega por confirmar.
+          </template>
         </p>
       </div>
 
@@ -242,6 +269,9 @@ useRefrescoAlVolver(cargar);
         <div v-if="porConfirmar.length" class="chofer-card">
           <h2>Por confirmar en Tecnología ({{ porConfirmar.length }})</h2>
           <div v-for="lote in porConfirmar" :key="claveLote(lote)" class="lote">
+            <p v-if="lote.entregadoPor" class="lote-quien">
+              Entregó <strong>{{ lote.entregadoPor }}</strong>
+            </p>
             <EnvioTramiteTarjeta
               v-for="envio in lote.envios"
               :key="envio.envioId"
@@ -249,13 +279,14 @@ useRefrescoAlVolver(cargar);
               seccion="porConfirmar"
             />
             <button
+              v-if="puedeRenovar"
               type="button"
               class="chofer-boton secundario boton-codigo"
               :disabled="Boolean(renovando)"
               @click="mostrarCodigo(lote)"
             >
               <QrCode :size="18" />
-              {{ lote.token && lote.vencido ? "Generar código nuevo" : "Mostrar código" }}
+              {{ lote.tieneCodigo && lote.vencido ? "Generar código nuevo" : "Mostrar código" }}
             </button>
           </div>
         </div>
@@ -308,9 +339,9 @@ useRefrescoAlVolver(cargar);
       :numeros-envio="panel?.numerosEnvio ?? []"
       url-base="/tecnologia/recibir-tramite"
       titulo="Entrega en Tecnología"
-      instruccion="Muéstrale este código a soporte técnico para que lo escanee con su celular. Si no puede escanear, díctale el código."
+      :instruccion="instruccionPanel"
       texto-qr="QR para que soporte técnico confirme la entrega"
-      nota="Sigues respondiendo por los equipos hasta que soporte técnico confirme."
+      :nota="notaPanel"
       @cerrar="panel = null"
     />
   </section>
@@ -329,6 +360,16 @@ useRefrescoAlVolver(cargar);
 .companero :deep(.chofer-fila),
 .lote :deep(.chofer-fila:first-child) {
   border-top: 0;
+}
+/* De quién es cada entrega por confirmar (el superadministrador las ve todas). */
+.lote-quien {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lote-quien strong {
+  color: var(--ink);
 }
 .accion-tarjeta {
   margin-top: 10px;

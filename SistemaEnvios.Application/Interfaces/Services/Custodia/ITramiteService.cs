@@ -33,7 +33,8 @@ public interface ITramiteService
 
     /// <summary>
     /// Vuelve a mostrar el QR y el código de un lote que espera la confirmación de Tecnología: el
-    /// mismo si sigue vigente, otros (para todo el lote) si venció. Solo quien recogió o entregó.
+    /// mismo si sigue vigente, otros (para todo el lote) si venció. Solo quien recogió o entregó, o
+    /// Global (superadministrador), que puede refrescar el de cualquiera.
     /// </summary>
     Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default);
 

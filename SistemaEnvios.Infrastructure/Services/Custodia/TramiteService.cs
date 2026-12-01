@@ -10,6 +10,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
@@ -35,7 +36,6 @@ public sealed class TramiteService(
 
     /// <summary>República Dominicana no tiene horario de verano: siempre UTC−4 (como ChoferService).</summary>
     private static readonly TimeSpan DesfaseRepublicaDominicana = TimeSpan.FromHours(-4);
-    private const int DiasHistorialPorDefecto = 7;
     private const int DiasHistorialMaximo = 92;
 
     private const string SinUsuario = "No fue posible identificar al usuario autenticado.";
@@ -79,15 +79,22 @@ public sealed class TramiteService(
             .Where(x => x.Activo && x.FechaEntrega == null)
             .Select(x => new { x.EnvioId, x.UsuarioId, x.NombreUsuario, x.FechaRecogida, x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre })
             .ToListAsync(ct);
-        // Solo quien entregó y el dueño del traslado: son los que pueden volver a mostrar el QR.
+        // Quien entregó y el dueño del traslado ven lo suyo: son los que pueden volver a mostrar el
+        // QR. Global (superadministrador) ve todos los lotes, para refrescar el de cualquiera si
+        // quien entregó no puede (sin el código, Tecnología no lo recibe); el código de un lote
+        // ajeno no le llega aquí, sino al renovar.
+        var global = perfil == PerfilAlcance.Global;
         var porConfirmar = await PorConfirmarQuery().AsNoTracking()
-            .Where(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId)
+            .Where(x => global || x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId)
             .Select(x => new
             {
-                x.EnvioId, x.TokenEntrega, x.CodigoEntrega, x.FechaCodigoEntrega, FechaEntrega = x.FechaEntrega!.Value,
-                x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre
+                x.EnvioId, x.TokenEntrega, x.CodigoEntrega, x.FechaCodigoEntrega, x.VenceCodigoEntrega, FechaEntrega = x.FechaEntrega!.Value,
+                x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre, x.NombreUsuario, x.EntregadoPorUsuarioId, x.UsuarioId
             })
             .ToListAsync(ct);
+        // Quien está frente a soporte por cada envío, con el mismo nombre que verá Tecnología.
+        var entregadoPor = await RecepcionTramiteService.QuienEntregoAsync(db,
+            [.. porConfirmar.Select(x => new RecepcionTramiteService.EntregaDeTraslado(x.EnvioId, x.NombreUsuario, x.EntregadoPorUsuarioId))], ct);
 
         var ids = enTransportacion.Select(x => x.EnvioId).Concat(traslados.Select(x => x.EnvioId))
             .Concat(porConfirmar.Select(x => x.EnvioId)).Distinct().ToList();
@@ -129,7 +136,7 @@ public sealed class TramiteService(
             .ToList();
 
         // Un lote por token; lo entregado antes del despliegue no tiene, y va un lote por envío.
-        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
+        var minutos = await MinutosCodigoAsync(ct);
         var ahora = Ahora();
         var lotes = porConfirmar
             .GroupBy(x => x.TokenEntrega is null ? (null, x.EnvioId) : (x.TokenEntrega, 0))
@@ -138,14 +145,22 @@ public sealed class TramiteService(
                 var envios = g.OrderBy(x => x.FechaEntrega).ThenBy(x => x.NumeroEnvio)
                     .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaEntrega, Faltantes(x.EnvioId), null, Equipos(x.EnvioId)))
                     .ToList();
-                // Misma cuenta que al renovar: la vigencia corre desde el más viejo del lote.
-                var desde = g.Key.Item1 is null ? null : g.Min(x => x.FechaCodigoEntrega);
+                // Misma cuenta que al renovar: el vencimiento guardado más próximo del lote.
+                var vence = g.Key.Item1 is null ? null
+                    : g.Min(x => VigenciaCodigo.Vence(x.VenceCodigoEntrega, x.FechaCodigoEntrega, minutos));
                 var codigo = g.Key.Item1 is null ? null : g.Select(x => x.CodigoEntrega).FirstOrDefault(x => x is not null);
+                // El código vivo solo lo ven quien recogió y quien entregó. Global ve el lote, pero no
+                // su código: si lo leyera aquí podría confirmarlo él mismo como Tecnología sin que
+                // Trámite lo mostrara. Para verlo lo pide al renovar, y eso queda registrado.
+                var propio = g.Any(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId);
                 return new LoteTramitePorConfirmarResponse(
-                    g.Key.Item1, codigo,
-                    desde is DateTime d ? VigenciaCodigoEntregaSede.VenceEn(d, horas) : null,
-                    desde is DateTime v && !VigenciaCodigoEntregaSede.Vigente(v, horas, ahora),
-                    envios);
+                    propio ? g.Key.Item1 : null, propio ? codigo : null,
+                    vence,
+                    vence is DateTime v && !VigenciaCodigo.Vigente(v, ahora),
+                    envios,
+                    // Si por algo no se pudo resolver, quien lo recogió: nunca se cae la bandeja por el nombre.
+                    entregadoPor.GetValueOrDefault(envios[0].EnvioId) ?? g.First(x => x.EnvioId == envios[0].EnvioId).NombreUsuario,
+                    g.Key.Item1 is not null);
             })
             // El que más lleva esperando a Tecnología, primero.
             .OrderBy(x => x.Envios.Min(e => e.Desde))
@@ -308,12 +323,14 @@ public sealed class TramiteService(
         var fecha = Ahora();
         var token = Guid.NewGuid();
         var codigo = await CodigoLibreAsync(ct);
+        // Nace con su vencimiento: un cambio posterior del parámetro no mueve el de este código.
+        var vence = VigenciaCodigo.VenceEn(fecha, await MinutosCodigoAsync(ct));
         var ubicacion = dispositivo with { Latitud = request.Latitud ?? dispositivo.Latitud, Longitud = request.Longitud ?? dispositivo.Longitud };
         var observacion = ObservacionEntregaTramite.Propia(NombreUsuario());
         var entregados = new List<string>();
         foreach (var id in ids)
         {
-            var paso = await AplicarEntregaAsync(envios[id], traslados[id], usuarioId, fecha, observacion, ubicacion, token, codigo, ct);
+            var paso = await AplicarEntregaAsync(envios[id], traslados[id], usuarioId, fecha, observacion, ubicacion, token, codigo, vence, ct);
             if (paso.IsFailure)
             {
                 db.ChangeTracker.Clear();
@@ -324,7 +341,7 @@ public sealed class TramiteService(
 
         var guardado = await GuardarEntregaAsync(ct);
         if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);
-        return Result<EntregaTramiteResponse>.Success(await RespuestaAsync(entregados, token, codigo, fecha, ct));
+        return Result<EntregaTramiteResponse>.Success(Respuesta(entregados, token, codigo, vence));
     }
 
     public async Task<Result<EntregaTramiteResponse>> EntregarEnNombreAsync(
@@ -353,8 +370,9 @@ public sealed class TramiteService(
         // Un lote de uno: su propio token, aunque quien entrega tenga otro lote por confirmar.
         var token = Guid.NewGuid();
         var codigo = await CodigoLibreAsync(ct);
+        var vence = VigenciaCodigo.VenceEn(fecha, await MinutosCodigoAsync(ct));
         var observacion = ObservacionEntregaTramite.EnNombre(NombreUsuario(), traslado.NombreUsuario, porQue);
-        var paso = await AplicarEntregaAsync(envio!, traslado, usuarioId, fecha, observacion, dispositivo, token, codigo, ct);
+        var paso = await AplicarEntregaAsync(envio!, traslado, usuarioId, fecha, observacion, dispositivo, token, codigo, vence, ct);
         if (paso.IsFailure)
         {
             db.ChangeTracker.Clear();
@@ -364,7 +382,7 @@ public sealed class TramiteService(
         traslado.MotivoEntregaEnNombre = porQue;
         var guardado = await GuardarEntregaAsync(ct);
         if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);
-        return Result<EntregaTramiteResponse>.Success(await RespuestaAsync([envio!.NumeroEnvio], token, codigo, fecha, ct));
+        return Result<EntregaTramiteResponse>.Success(Respuesta([envio!.NumeroEnvio], token, codigo, vence));
     }
 
     public async Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default)
@@ -397,32 +415,69 @@ public sealed class TramiteService(
         static Result<EntregaTramiteResponse> Fallo(string error, ErrorType tipo) => Result<EntregaTramiteResponse>.Failure(error, tipo);
         if (lote.Count == 0) return Fallo("Esta entrega ya no está por confirmar.", ErrorType.NotFound);
         // Quien recogió o quien entregó en su nombre: son los que están frente a soporte técnico.
-        if (!lote.Any(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId))
+        // También Global (superadministrador): sin el código Tecnología no lo recibe, y si quien
+        // entregó no puede refrescarlo, alguien tiene que poder.
+        var propio = lote.Any(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId);
+        if (!propio && await alcance.ResolverPerfilAsync(ct) != PerfilAlcance.Global)
             return Fallo("Solo quien entregó puede volver a mostrar este código.", ErrorType.Forbidden);
 
         var numeros = lote.Select(x => x.Envio.NumeroEnvio).Order().ToList();
-        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
+        var minutos = await MinutosCodigoAsync(ct);
         var ahora = Ahora();
+        // El vencimiento guardado más próximo del lote (los de antes de guardarlo, con el valor vigente).
         if (lote[0].TokenEntrega is Guid actual && lote[0].CodigoEntrega is string vigente
-            && lote.Min(x => x.FechaCodigoEntrega) is DateTime desde && VigenciaCodigoEntregaSede.Vigente(desde, horas, ahora))
+            && lote.Min(x => VigenciaCodigo.Vence(x.VenceCodigoEntrega, x.FechaCodigoEntrega, minutos)) is DateTime vence
+            && VigenciaCodigo.Vigente(vence, ahora))
+        {
+            if (!propio)
+            {
+                // El superadministrador vio un código ajeno: queda a su nombre, y con eso
+                // RecepcionTramiteService le impide confirmar esta entrega como Tecnología.
+                RegistrarCodigoMostrado(lote, usuarioId, ahora, "mostrado");
+                var anotado = await GuardarEntregaAsync(ct);
+                if (anotado.IsFailure) return Fallo(anotado.Error!, anotado.ErrorType);
+            }
             return Result<EntregaTramiteResponse>.Success(
-                new EntregaTramiteResponse(lote.Count, numeros, actual, vigente, VigenciaCodigoEntregaSede.VenceEn(desde, horas)));
+                new EntregaTramiteResponse(lote.Count, numeros, actual, vigente, vence));
+        }
 
         // Solo vuelve a empezar la vigencia del código. FechaEntrega no se toca: dice cuándo Trámite
         // lo dejó de verdad, y de ella cuelgan su historial y la alerta de "sin confirmar".
         var nuevoToken = Guid.NewGuid();
         var nuevoCodigo = await CodigoLibreAsync(ct);
+        // El nuevo vale lo que diga el parámetro hoy.
+        var nuevoVence = VigenciaCodigo.VenceEn(ahora, minutos);
         foreach (var traslado in lote)
         {
             traslado.TokenEntrega = nuevoToken;
             traslado.CodigoEntrega = nuevoCodigo;
             traslado.FechaCodigoEntrega = ahora;
+            traslado.VenceCodigoEntrega = nuevoVence;
         }
+        if (!propio) RegistrarCodigoMostrado(lote, usuarioId, ahora, "generado");
         var guardado = await GuardarEntregaAsync(ct);
         if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);
         return Result<EntregaTramiteResponse>.Success(
-            new EntregaTramiteResponse(lote.Count, numeros, nuevoToken, nuevoCodigo, VigenciaCodigoEntregaSede.VenceEn(ahora, horas)));
+            new EntregaTramiteResponse(lote.Count, numeros, nuevoToken, nuevoCodigo, nuevoVence));
     }
+
+    /// <summary>
+    /// CODIGO_REGENERADO en cada envío del lote, a nombre de quien vio el código sin haberlo
+    /// recogido ni entregado. Así queda quién lo tuvo, y que esa persona no puede confirmarlo.
+    /// </summary>
+    private void RegistrarCodigoMostrado(List<TrasladoTramite> lote, Guid usuarioId, DateTime fecha, string como)
+    {
+        var observacion = $"Código de entrega {como} por {NombreUsuario()} (superadministrador).";
+        foreach (var traslado in lote)
+            registro.Registrar(traslado.EnvioId, TiposEventoCustodia.CodigoRegenerado, usuarioId, fecha, observaciones: observacion);
+    }
+
+    /// <summary>
+    /// MIN_VENCIMIENTO_CODIGO_TECNOLOGIA: cuánto vale el QR o código que Trámite muestra en
+    /// Tecnología. El mismo que usa Tecnología al leerlo (RecepcionTramiteService).
+    /// </summary>
+    private Task<int> MinutosCodigoAsync(CancellationToken ct) =>
+        VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia, ct);
 
     /// <summary>
     /// Lo que Trámite entregó y Tecnología todavía no confirma: traslado activo, con fecha de
@@ -433,12 +488,8 @@ public sealed class TramiteService(
         .Where(x => x.Activo && x.FechaEntrega != null
             && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia);
 
-    private async Task<EntregaTramiteResponse> RespuestaAsync(
-        List<string> numeros, Guid token, string codigo, DateTime desde, CancellationToken ct)
-    {
-        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
-        return new EntregaTramiteResponse(numeros.Count, numeros, token, codigo, VigenciaCodigoEntregaSede.VenceEn(desde, horas));
-    }
+    private static EntregaTramiteResponse Respuesta(List<string> numeros, Guid token, string codigo, DateTime vence) =>
+        new(numeros.Count, numeros, token, codigo, vence);
 
     /// <summary>
     /// Un código que no usa ningún traslado activo: es lo que soporte técnico busca, así que dos
@@ -467,7 +518,10 @@ public sealed class TramiteService(
         // El día se cuenta en hora local, no en UTC, igual que el historial del chofer.
         var hoy = DateOnly.FromDateTime(Ahora().Add(DesfaseRepublicaDominicana));
         var ultimo = hasta ?? hoy;
-        var primero = desde ?? ultimo.AddDays(-(DiasHistorialPorDefecto - 1));
+        // Sin fechas, los últimos DIAS_HISTORIAL_POR_DEFECTO días (Configuración → Límites de operación).
+        var diasPorDefecto = await ParametroVigente.ValorAsync(db, ParametrosSistemaCodigos.DiasHistorialPorDefecto,
+            ParametrosSistemaPorOmision.DiasHistorialPorDefecto, ct);
+        var primero = desde ?? ultimo.AddDays(-(diasPorDefecto - 1));
         if (primero > ultimo) return Fallo("La fecha inicial no puede ser posterior a la final.", ErrorType.Validation);
         if (ultimo.DayNumber - primero.DayNumber + 1 > DiasHistorialMaximo)
             return Fallo($"El historial se consulta por un máximo de {DiasHistorialMaximo} días.", ErrorType.Validation);
@@ -541,7 +595,7 @@ public sealed class TramiteService(
     /// es activo y sin <see cref="TrasladoTramite.FechaEntrega"/>.
     /// </remarks>
     private async Task<Result> AplicarEntregaAsync(Envio envio, TrasladoTramite traslado, Guid usuarioId, DateTime fecha,
-        string observacion, DatosDispositivo dispositivo, Guid token, string codigo, CancellationToken ct)
+        string observacion, DatosDispositivo dispositivo, Guid token, string codigo, DateTime vence, CancellationToken ct)
     {
         var paso = await maquina.AplicarAsync(envio, EstadoEnvioCodigos.EntregadoATecnologia, usuarioId, fecha, observacion, ct);
         if (paso.IsFailure) return paso;
@@ -549,6 +603,7 @@ public sealed class TramiteService(
         traslado.TokenEntrega = token;
         traslado.CodigoEntrega = codigo;
         traslado.FechaCodigoEntrega = fecha;
+        traslado.VenceCodigoEntrega = vence;
         registro.Registrar(envio.EnvioId, TiposEventoCustodia.EntregaTecnologiaTramite, usuarioId, fecha, dispositivo: dispositivo, observaciones: observacion);
         db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTecnologiaPorTramite(envio, fecha));
         return Result.Success();

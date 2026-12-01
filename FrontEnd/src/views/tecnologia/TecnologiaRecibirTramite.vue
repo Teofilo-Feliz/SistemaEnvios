@@ -10,8 +10,12 @@
  *                 con la cámara del teléfono, porque el QR es un enlace a esta pantalla.
  *  - ?codigo=…    el código corto, si la cámara no lee el QR (vía Codigo). Sin nada en la URL se
  *                 pide ese código.
- *  - ?envios=1,2  desde la bandeja, sin el código de Trámite (vía SinQr): pide motivo, que queda
- *                 en el historial.
+ *  - ?envio=1     desde la bandeja o un aviso, para un envío: si Trámite y Archivo lo entregó (tiene
+ *                 traslado activo) se pide su QR o su código, como sin nada en la URL; si el
+ *                 servidor lo lista sin traslado (huérfano, pendientes.sinDeclarar), pasa a ?envios=.
+ *  - ?envios=1,2  sin el código de Trámite (vía SinQr), solo para huérfanos: pide motivo, que queda
+ *                 en el historial. Lo que tiene traslado activo no se recibe así (el servidor lo
+ *                 rechaza): si el código venció, Trámite genera uno nuevo.
  *
  * Lo normal es que todo llegue bien, así que cada equipo empieza en "Recibido" y solo se tocan las
  * excepciones; el que ya traía un daño o le faltaba algo de un tramo anterior empieza con ese
@@ -33,16 +37,21 @@ import {
   VIAS_RECEPCION_TRAMITE,
 } from "@/services/recepcionTramiteService";
 import { RESULTADOS_EQUIPO } from "@/services/tramiteService";
+import { envioService } from "@/services/envioService";
+import { catalogoService } from "@/services/catalogoService";
 import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { fechaHora, haceCuanto } from "@/utils/fechas";
 import { useUiStore } from "@/stores/uiStore";
+import { MAX_CARACTERES_MOTIVO, useReglasStore } from "@/stores/reglasStore";
 import "@/assets/styles/verificacion-columnas.css";
 
 const BANDEJA = "/tecnologia/revision";
-const MOTIVO_MINIMO = 3;
-const MOTIVO_MAXIMO = 500;
-const COMENTARIO_MAXIMO = 500;
+// El mínimo de motivos y comentarios lo fija el superadministrador (Configuración › Límites de
+// operación); el máximo es el largo de la columna.
+const reglas = useReglasStore().reglas;
+const MOTIVO_MAXIMO = MAX_CARACTERES_MOTIVO;
+const COMENTARIO_MAXIMO = MAX_CARACTERES_MOTIVO;
 const CODIGO_MAXIMO = 8;
 
 const route = useRoute();
@@ -61,6 +70,10 @@ const pedidos = computed(() =>
     .map((x) => Number.parseInt(x, 10))
     .filter((x) => Number.isInteger(x) && x > 0),
 );
+const envioUnico = computed(() => {
+  const id = Number.parseInt(String(route.query.envio ?? ""), 10);
+  return Number.isInteger(id) && id > 0 ? id : null;
+});
 const via = computed(() => {
   if (token.value) return VIAS_RECEPCION_TRAMITE.qr;
   if (codigo.value) return VIAS_RECEPCION_TRAMITE.codigo;
@@ -69,15 +82,25 @@ const via = computed(() => {
 const sinCodigo = computed(() => via.value === VIAS_RECEPCION_TRAMITE.sinQr);
 // Abierta sin QR, sin código y sin envíos (el botón "Recibir de Trámite" de la bandeja): se pide
 // el código que muestra el teléfono de Trámite.
-const pideCodigo = computed(() => !token.value && !codigo.value && !pedidos.value.length);
+const sinNada = computed(
+  () => !token.value && !codigo.value && !pedidos.value.length && !envioUnico.value,
+);
+// Por qué se pide el código cuando se llegó con un envío que Trámite y Archivo entregó: de quién
+// es, y si su código venció. Vacío si no aplica.
+const avisoCodigo = ref("");
+const pideCodigo = computed(() => sinNada.value || Boolean(avisoCodigo.value));
+// Se llegó con un envío que Trámite y Archivo recogió y todavía lleva (RECIBIDO_TRAMITE_ARCHIVO con
+// traslado activo): no está en ninguna lista de pendientes porque aún no marcó la entrega, y no se
+// recibe hasta que la marque. Vacío si no aplica.
+const avisoLleva = ref("");
+const LLEVA_TRAMITE =
+  "Trámite y Archivo todavía lo lleva: se recibe cuando marque «Entregué en Tecnología» y te muestre su código.";
 
 const cargando = ref(false);
 const enviando = ref(false);
 const error = ref("");
 const fallaCarga = ref(false);
 const vencido = ref(false);
-// Los envíos del lote vencido, para pasar a recibirlos sin código (con motivo).
-const idsVencidos = ref([]);
 const envios = ref([]);
 const motivo = ref("");
 const motivoTocado = ref(false);
@@ -103,7 +126,8 @@ const equipos = computed(() => incluidos.value.flatMap((x) => x.equipos ?? []));
 const faltantesPrevios = computed(() =>
   incluidos.value.reduce((total, x) => total + (x.equiposFaltantes ?? 0), 0),
 );
-const comentarioValido = (v) => v.resultado === "Recibido" || v.comentario.trim().length >= 3;
+const comentarioValido = (v) =>
+  v.resultado === "Recibido" || v.comentario.trim().length >= reglas.minCaracteresMotivo;
 const excepciones = computed(() =>
   incluidos.value.flatMap((envio) =>
     (envio.equipos ?? [])
@@ -115,7 +139,8 @@ const motivoLimpio = computed(() => motivo.value.trim());
 const motivoValido = computed(
   () =>
     !sinCodigo.value ||
-    (motivoLimpio.value.length >= MOTIVO_MINIMO && motivoLimpio.value.length <= MOTIVO_MAXIMO),
+    (motivoLimpio.value.length >= reglas.minCaracteresMotivo &&
+      motivoLimpio.value.length <= MOTIVO_MAXIMO),
 );
 const listo = computed(
   () =>
@@ -191,29 +216,96 @@ function ajustarUrl(ids) {
   router.replace({ query: { envios: ids.join(",") } });
 }
 
-/** Un lote del QR o del código. Si venció no se recibe por esa vía: se ofrece hacerlo con motivo. */
+/**
+ * Un lote del QR o del código. Si venció no se recibe: Trámite y Archivo genera uno nuevo. No se
+ * ofrece recibirlo sin código: lo que tiene traslado activo solo se recibe con su código.
+ */
 function delLote(data) {
   vencido.value = Boolean(data.vencido);
-  if (vencido.value) {
-    idsVencidos.value = (data.envios ?? []).map((x) => x.envioId);
-    return [];
+  return vencido.value ? [] : (data.envios ?? []);
+}
+
+/** "El envío X lo entregó Fulano: …", para pedir el código de lo que Trámite entregó. */
+function textoConCodigo(conCodigo, lotes) {
+  const numeros = conCodigo.map((x) => x.numeroEnvio).join(", ");
+  const quienes = [...new Set(conCodigo.map((x) => x.entregadoPor).filter(Boolean))];
+  const quien = quienes.join(", ") || "Trámite y Archivo";
+  const sujeto =
+    conCodigo.length === 1 ? `El envío ${numeros} lo entregó` : `Los envíos ${numeros} los entregó`;
+  const vencio = lotes.some((x) => x.tieneCodigo && x.vencido)
+    ? " Su código venció: pídele a Trámite y Archivo que genere uno nuevo."
+    : "";
+  return `${sujeto} ${quien}. Escanea el QR que muestra su teléfono o escribe el código de la entrega.${vencio}`;
+}
+
+/** Los lotes por confirmar que contienen alguno de estos envíos, y esos envíos. */
+function conTraslado(data, ids) {
+  const lotes = (data.porConfirmar ?? []).filter((lote) =>
+    (lote.envios ?? []).some((x) => ids.includes(x.envioId)),
+  );
+  const conCodigo = lotes
+    .flatMap((lote) => lote.envios ?? [])
+    .filter((x) => ids.includes(x.envioId));
+  return { lotes, conCodigo };
+}
+
+/**
+ * Si el envío sigue en RECIBIDO_TRAMITE_ARCHIVO: no es huérfano (no salió en sinDeclarar), así que
+ * Trámite lo lleva y aún no marcó la entrega. Si no se puede averiguar, false: queda el aviso general.
+ */
+async function laLlevaTramite(id) {
+  try {
+    const [{ data: envio }, estados] = await Promise.all([
+      envioService.get(id),
+      catalogoService.allStates(),
+    ]);
+    const codigoEstado = estados.find((x) => x.estadoEnvioId === envio.estadoEnvioId)?.codigo;
+    return codigoEstado === "RECIBIDO_TRAMITE_ARCHIVO";
+  } catch {
+    return false;
   }
-  return data.envios ?? [];
+}
+
+/**
+ * ?envio=: si el servidor lo lista sin traslado (huérfano), se recibe sin código con motivo; si
+ * Trámite y Archivo lo entregó, se pide su código; si todavía lo lleva sin marcar la entrega, se
+ * dice eso. Devuelve null si cambió la URL (la recarga la hace el watch de la ruta).
+ */
+async function deUnEnvio(id) {
+  const { data } = await recepcionTramiteService.pendientes();
+  if ((data.sinDeclarar ?? []).some((x) => x.envioId === id)) {
+    await router.replace({ query: { envios: String(id) } });
+    return null;
+  }
+  const { lotes, conCodigo } = conTraslado(data, [id]);
+  if (conCodigo.length) avisoCodigo.value = textoConCodigo(conCodigo, lotes);
+  else if (await laLlevaTramite(id)) avisoLleva.value = LLEVA_TRAMITE;
+  return [];
 }
 
 async function traer() {
   if (token.value) return delLote((await recepcionTramiteService.loteToken(token.value)).data);
   if (codigo.value) return delLote((await recepcionTramiteService.loteCodigo(codigo.value)).data);
+  if (envioUnico.value) return deUnEnvio(envioUnico.value);
   if (!pedidos.value.length) return [];
   const { data } = await recepcionTramiteService.pendientes();
-  // Sin código se recibe tanto lo que Trámite declaró como lo que trajo sin marcar.
-  const quedan = [
-    ...(data.porConfirmar ?? []).flatMap((lote) => lote.envios ?? []),
-    ...(data.sinDeclarar ?? []),
-  ].filter((x) => pedidos.value.includes(x.envioId));
+  // Sin código solo se recibe lo huérfano (sin traslado de Trámite activo). Lo que Trámite entregó
+  // se recibe con su código: si no queda nada más, se pide; si quedan huérfanos, se avisa.
+  const quedan = (data.sinDeclarar ?? []).filter((x) => pedidos.value.includes(x.envioId));
+  const { lotes, conCodigo } = conTraslado(data, pedidos.value);
+  if (conCodigo.length && !quedan.length) avisoCodigo.value = textoConCodigo(conCodigo, lotes);
+  else if (conCodigo.length)
+    ui.notify(
+      `${conCodigo.map((x) => x.numeroEnvio).join(", ")}: lo tiene Trámite y Archivo; recíbelo con su QR o su código.`,
+      "warning",
+    );
   ajustarUrl(quedan.map((x) => x.envioId));
   return quedan;
 }
+
+// Cada carga lleva un número: si la URL cambia mientras llega la respuesta (?envio= que pasa a
+// ?envios=), la carga vieja no pisa lo que trae la nueva.
+let cargaActual = 0;
 
 /**
  * conservarError: la recarga tras un envío fallido no tapa el mensaje del servidor ("ya lo confirmó
@@ -221,20 +313,25 @@ async function traer() {
  * viendo ese mensaje con el camino de vuelta a la bandeja.
  */
 async function cargar({ conservarError = false } = {}) {
+  const id = ++cargaActual;
   fallaCarga.value = false;
   vencido.value = false;
-  idsVencidos.value = [];
-  if (pideCodigo.value) {
+  avisoCodigo.value = "";
+  avisoLleva.value = "";
+  if (sinNada.value) {
     envios.value = [];
+    cargando.value = false;
     return;
   }
   cargando.value = !envios.value.length;
   try {
     const quedan = await traer();
+    if (id !== cargaActual || quedan === null) return;
     for (const equipo of quedan.flatMap((x) => x.equipos ?? []))
       verificacion[equipo.envioEquipoId] ??= estadoInicial(equipo);
     envios.value = quedan;
   } catch (e) {
+    if (id !== cargaActual) return;
     envios.value = [];
     if (!conservarError || !error.value)
       error.value = e.userMessage || "No fue posible cargar la entrega de Trámite y Archivo.";
@@ -242,7 +339,7 @@ async function cargar({ conservarError = false } = {}) {
     // reintentar. Sin respuesta, sí.
     fallaCarga.value = !e.response;
   } finally {
-    cargando.value = false;
+    if (id === cargaActual) cargando.value = false;
   }
 }
 
@@ -252,8 +349,10 @@ function buscarCodigo() {
   router.push({ query: { codigo: valor } });
 }
 
-function recibirSinCodigo() {
-  router.push({ query: { envios: idsVencidos.value.join(",") } });
+// Tras pedirle a Trámite un código nuevo, se escanea o se escribe ese.
+function buscarOtroCodigo() {
+  codigoEscrito.value = "";
+  router.push({ query: {} });
 }
 
 function resumenHtml() {
@@ -382,30 +481,27 @@ watch(
 
     <div v-if="cargando" class="page-loading">Cargando la entrega de Trámite y Archivo…</div>
 
-    <!-- El QR o el código venció: Trámite lo muestra de nuevo, o se recibe sin código con motivo. -->
+    <!-- El QR o el código venció: solo Trámite puede generar uno nuevo. Sin código no se recibe. -->
     <BaseCard v-else-if="vencido">
       <p class="aviso" role="alert">
-        <AlertTriangle :size="18" aria-hidden="true" /> El código venció. Pide a Trámite que lo
-        muestre de nuevo.
+        <AlertTriangle :size="18" aria-hidden="true" /> El código venció. Pídele a Trámite y Archivo
+        que genere uno nuevo.
       </p>
       <div class="acciones-vacio">
-        <button
-          v-if="idsVencidos.length"
-          type="button"
-          class="btn btn-secondary"
-          @click="recibirSinCodigo"
-        >
-          Recibir sin código (con motivo)
+        <button type="button" class="btn btn-primary" @click="buscarOtroCodigo">
+          <QrCode :size="15" /> Escanear o escribir el código nuevo
         </button>
         <router-link :to="BANDEJA" class="btn btn-ghost">Ir a la bandeja</router-link>
       </div>
     </BaseCard>
 
-    <!-- Sin QR (o con un código que no se encontró): se escribe el código que muestra Trámite. -->
+    <!-- Sin QR (o con un código que no se encontró, o con un envío que Trámite entregó): se
+         escanea el QR o se escribe el código que muestra Trámite. -->
     <BaseCard v-else-if="pideCodigo || (codigo && !envios.length)" title="Buscar la entrega">
       <p v-if="error" class="aviso" role="alert">
         <AlertTriangle :size="18" aria-hidden="true" /> {{ error }}
       </p>
+      <p v-if="avisoCodigo" class="aviso info guia">{{ avisoCodigo }}</p>
       <p class="ayuda">
         Toca «Escanear QR» y apunta la cámara al QR que muestra el teléfono de Trámite y Archivo. Si
         la cámara no lo lee, escribe el código que aparece debajo del QR.
@@ -443,7 +539,8 @@ watch(
       <p class="aviso" role="alert">
         {{
           error ||
-          (token || pedidos.length
+          avisoLleva ||
+          (token || pedidos.length || envioUnico
             ? "Ninguno de estos envíos sigue esperando que lo recibas."
             : "No se eligió ningún envío para recibir.")
         }}
@@ -496,8 +593,8 @@ watch(
 
         <BaseCard v-if="sinCodigo" title="Recibir sin código">
           <label for="motivo-sin-codigo" class="etiqueta"
-            >Recibes sin el código de Trámite y Archivo. Indica por qué; quedará en el
-            historial.</label
+            >Trámite y Archivo no registró la entrega de este envío, así que no tiene código. Indica
+            por qué lo recibes; quedará en el historial.</label
           >
           <textarea
             id="motivo-sin-codigo"
@@ -505,13 +602,13 @@ watch(
             class="motivo"
             rows="2"
             :maxlength="MOTIVO_MAXIMO"
-            placeholder="Ej.: a Trámite se le descargó el teléfono"
+            placeholder="Ej.: Trámite lo dejó sin registrar la entrega"
             :aria-invalid="motivoTocado && !motivoValido"
             aria-describedby="motivo-ayuda"
             @blur="motivoTocado = true"
           />
           <small id="motivo-ayuda" :class="{ falta: motivoTocado && !motivoValido }"
-            >Obligatorio: de {{ MOTIVO_MINIMO }} a {{ MOTIVO_MAXIMO }} caracteres ·
+            >Obligatorio: de {{ reglas.minCaracteresMotivo }} a {{ MOTIVO_MAXIMO }} caracteres ·
             {{ motivo.length }}/{{ MOTIVO_MAXIMO }}</small
           >
         </BaseCard>
@@ -653,6 +750,9 @@ watch(
   border-color: #c7d9e5;
   background: #eef4f8;
   color: var(--ink);
+}
+.aviso.info.guia {
+  margin-bottom: 12px;
 }
 .acciones-vacio {
   display: flex;

@@ -57,7 +57,7 @@ public sealed class RobustezTests
     }
 
     [Fact]
-    public void SoloUnaAccionOmiteLaPolitica_YEsElPerfil()
+    public void SoloDosAccionesOmitenLaPolitica_ElPerfilYLasReglas()
     {
         // Refuerza la garantía del análisis: la excepción no puede crecer sin decisión.
         var marcadas = typeof(SistemaEnvios.Api.Controllers.Envios.EnviosController).Assembly
@@ -66,7 +66,7 @@ public sealed class RobustezTests
             .SelectMany(x => x.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
             .Count(x => x.GetCustomAttribute<SistemaEnvios.Api.Security.AutenticacionSuficienteAttribute>() is not null);
 
-        Assert.Equal(1, marcadas);
+        Assert.Equal(2, marcadas);
     }
 
     private static SistemaEnviosDbContext CrearContexto() => new(

@@ -51,11 +51,24 @@ public sealed class AsignacionChofer
     public string? CodigoEntregaSede { get; set; }
 
     /// <summary>
-    /// Desde cuándo valen ese token y ese código: vencen a las HORAS_VENCIMIENTO_QR de esta fecha.
-    /// Al renovarlos cambia solo esta fecha; <see cref="FechaEntregaDestino"/> sigue diciendo cuándo
-    /// el chofer lo dejó de verdad.
+    /// Desde cuándo valen ese token y ese código. Al renovarlos cambia solo esta fecha;
+    /// <see cref="FechaEntregaDestino"/> sigue diciendo cuándo el chofer lo dejó de verdad.
     /// </summary>
     public DateTime? FechaCodigoEntregaSede { get; set; }
+
+    /// <summary>
+    /// Hasta cuándo valen ese token y ese código: se fija al generarlos o renovarlos con
+    /// MIN_VENCIMIENTO_CODIGO_SEDE, y un cambio posterior del parámetro no lo mueve. Null en las
+    /// filas de antes de esta columna: se cuenta desde <see cref="FechaCodigoEntregaSede"/>.
+    /// </summary>
+    public DateTime? VenceCodigoEntregaSede { get; set; }
+
+    /// <summary>
+    /// Hasta cuándo vale el QR de la entrega (<see cref="TokenQr"/>) si nadie lo escanea: se fija al
+    /// crear la asignación con MIN_VENCIMIENTO_QR_CHOFER, y un cambio posterior del parámetro no lo
+    /// mueve. Null en las filas de antes de esta columna: se cuenta desde <see cref="FechaEntrega"/>.
+    /// </summary>
+    public DateTime? VenceQr { get; set; }
 
     public DateTime FechaEntrega { get; set; }
     public DateTime? FechaPrimerEscaneo { get; set; }

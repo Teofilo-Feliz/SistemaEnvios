@@ -16,8 +16,8 @@ namespace SistemaEnvios.Tests.Services.Custodia;
 
 /// <summary>
 /// Lo que soporte técnico ve antes de confirmar lo que entrega Trámite y Archivo: los lotes que
-/// Trámite dice haber dejado (por token o por código corto) y, para recibir sin el código, lo que
-/// Trámite todavía lleva encima sin haber marcado la entrega.
+/// Trámite dice haber dejado (por token o por código corto) y, para recibir sin el código, solo lo
+/// que quedó sin traslado activo (huérfano).
 /// </summary>
 public sealed class RecepcionTramiteConsultaTests
 {
@@ -49,13 +49,19 @@ public sealed class RecepcionTramiteConsultaTests
         Assert.True(r.IsSuccess, r.Error);
         var lotes = r.Value!.PorConfirmar;
         Assert.Equal(2, lotes.Count);
-        Assert.Equal(loteLuis.Token, lotes[0].Token);
-        Assert.Equal(loteLuis.Codigo, lotes[0].Codigo);
+        // La bandeja no da el código de nadie: lo muestra Trámite. Solo dice que lo hay.
+        Assert.All(lotes, x =>
+        {
+            Assert.Null(x.Token);
+            Assert.Null(x.Codigo);
+            Assert.True(x.TieneCodigo);
+        });
+        Assert.NotNull(loteLuis.Token);
         Assert.Equal(Luis, lotes[0].EntregadoPor);
         Assert.Equal(Inicio, lotes[0].EntregadoEn);
         Assert.False(lotes[0].Vencido);
         Assert.Equal([deLuis.EnvioId], lotes[0].Envios.Select(x => x.EnvioId));
-        Assert.Equal(loteAna.Token, lotes[1].Token);
+        Assert.NotNull(loteAna.Token);
         Assert.Equal(Ana, lotes[1].EntregadoPor);
         Assert.Equal(Inicio.AddMinutes(20), lotes[1].EntregadoEn);
         Assert.Equal(deAna.Select(x => x.EnvioId).Order(), lotes[1].Envios.Select(x => x.EnvioId).Order());
@@ -90,8 +96,13 @@ public sealed class RecepcionTramiteConsultaTests
         Assert.Equal(Ana, Assert.Single(lote.Envios).EntregadoPor);
     }
 
+    /// <summary>
+    /// "Sin declarar" (lo que se recibe sin código) solo trae los huérfanos: envíos de Trámite sin
+    /// traslado activo. Lo que Trámite trajo sin marcar la entrega no sale: lo sigue teniendo
+    /// Trámite, y no se recibe hasta que pulse "Entregué" y muestre su código.
+    /// </summary>
     [Fact]
-    public async Task Pendientes_SinDeclararIncluyeRecibidoTramite()
+    public async Task Pendientes_SinDeclarar_SoloHuerfanos()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -99,6 +110,8 @@ public sealed class RecepcionTramiteConsultaTests
         var entregado = await e.EnvioEnTransportacionAsync(1);
         // Todavía en Transportación: nadie de Trámite lo lleva, no es de esta pantalla.
         await e.EnvioEnTransportacionAsync(1);
+        // En un paso de Trámite sin traslado (dato viejo o movido a mano).
+        var huerfano = await e.EnvioAsync(EstadoEnvioCodigos.RecibidoPorTramiteArchivo);
         await RecogerAsync(db, Tramite(db, EscenarioCustodia.UsuarioOtroTramite, Luis), encima);
         await RecogerAsync(db, Tramite(db), entregado);
         await EntregarAsync(db, Tramite(db), entregado);
@@ -108,13 +121,12 @@ public sealed class RecepcionTramiteConsultaTests
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(entregado.EnvioId, Assert.Single(Assert.Single(r.Value!.PorConfirmar).Envios).EnvioId);
         var sin = Assert.Single(r.Value.SinDeclarar);
-        Assert.Equal(encima.EnvioId, sin.EnvioId);
-        Assert.Equal(encima.NumeroEnvio, sin.NumeroEnvio);
-        Assert.Equal("Filial La Vega", sin.Filial);
-        // Quien lo lleva encima; nunca dijo que lo entregó.
-        Assert.Equal(Luis, sin.EntregadoPor);
+        Assert.Equal(huerfano.EnvioId, sin.EnvioId);
+        Assert.Equal(huerfano.NumeroEnvio, sin.NumeroEnvio);
+        // Sin traslado no se sabe quién: se dice Trámite y Archivo.
+        Assert.Equal("Trámite y Archivo", sin.EntregadoPor);
         Assert.Null(sin.EntregadoEn);
-        Assert.Equal(2, sin.Equipos.Count);
+        Assert.DoesNotContain(r.Value.SinDeclarar, x => x.EnvioId == encima.EnvioId);
     }
 
     [Fact]
@@ -267,7 +279,7 @@ public sealed class RecepcionTramiteConsultaTests
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var envio = await e.EnvioEnTransportacionAsync(1);
         await RecogerAsync(db, Tramite(db), envio);
         var lote = await EntregarAsync(db, Tramite(db, reloj: reloj), envio);
@@ -409,9 +421,38 @@ public sealed class RecepcionTramiteConsultaTests
         var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo);
 
         Assert.True(pendientes.IsSuccess, pendientes.Error);
-        Assert.Equal(lote.Token, Assert.Single(pendientes.Value!.PorConfirmar).Token);
+        // Ni Global obtiene el código desde la bandeja; por token o por código, quien ya lo tiene, sí.
+        Assert.Null(Assert.Single(pendientes.Value!.PorConfirmar).Token);
         Assert.True(porToken.IsSuccess, porToken.Error);
         Assert.True(porCodigo.IsSuccess, porCodigo.Error);
+        Assert.Equal(lote.Codigo, porToken.Value!.Codigo);
+        Assert.Equal(lote.Token, porCodigo.Value!.Token);
+    }
+
+    /// <summary>
+    /// Soporte no puede sacar el código de una entrega de la bandeja: si pudiera, confirmaría sin
+    /// que Trámite se lo mostrara. Ni el token ni el código aparecen en ninguna parte de la respuesta.
+    /// </summary>
+    [Fact]
+    public async Task Pendientes_Tecnologia_NoObtieneElCodigoDeNingunLote()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Tramite(db), envio);
+        var lote = await EntregarAsync(db, Tramite(db), envio);
+
+        var r = await Servicio(db).ObtenerPendientesAsync();
+
+        Assert.True(r.IsSuccess, r.Error);
+        var enBandeja = Assert.Single(r.Value!.PorConfirmar);
+        Assert.Null(enBandeja.Token);
+        Assert.Null(enBandeja.Codigo);
+        Assert.True(enBandeja.TieneCodigo);
+        Assert.False(enBandeja.Vencido);
+        var json = System.Text.Json.JsonSerializer.Serialize(r.Value);
+        Assert.DoesNotContain(lote.Token.ToString(), json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(lote.Codigo, json);
     }
 
     internal static async Task IncidenciaAsync(
@@ -426,12 +467,12 @@ public sealed class RecepcionTramiteConsultaTests
         db.ChangeTracker.Clear();
     }
 
-    internal static async Task ParametroHorasAsync(SistemaEnviosDbContext db, int horas)
+    internal static async Task ParametroMinutosAsync(SistemaEnviosDbContext db, int minutos)
     {
         db.ParametrosSistema.Add(new ParametroSistema
         {
-            Codigo = ParametrosSistemaCodigos.HorasVencimientoQr, Valor = horas, Unidad = "horas",
-            Minimo = 1, Maximo = 168, Descripcion = "Horas para que venza el QR."
+            Codigo = ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia, Valor = minutos, Unidad = "minutos",
+            Minimo = 5, Maximo = 10080, Descripcion = "Minutos que sirve el código."
         });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();

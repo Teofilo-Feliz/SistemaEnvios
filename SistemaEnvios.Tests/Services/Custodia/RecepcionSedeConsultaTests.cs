@@ -42,13 +42,19 @@ public sealed class RecepcionSedeConsultaTests
         Assert.True(r.IsSuccess, r.Error);
         var lotes = r.Value!.PorConfirmar;
         Assert.Equal(2, lotes.Count);
-        Assert.Equal(loteJose.Token, lotes[0].Token);
-        Assert.Equal(loteJose.Codigo, lotes[0].Codigo);
+        // La bandeja no da el código de ningún chofer: lo muestra él. Solo dice que lo hay.
+        Assert.All(lotes, x =>
+        {
+            Assert.Null(x.Token);
+            Assert.Null(x.Codigo);
+            Assert.True(x.TieneCodigo);
+        });
+        Assert.NotNull(loteJose.Token);
         Assert.Equal("José Encarnación", lotes[0].Chofer);
         Assert.Equal(Inicio, lotes[0].EntregadoEn);
         Assert.False(lotes[0].Vencido);
         Assert.Equal([deJose.EnvioId], lotes[0].Envios.Select(x => x.EnvioId));
-        Assert.Equal(loteRamon.Token, lotes[1].Token);
+        Assert.NotNull(loteRamon.Token);
         Assert.Equal("Ramón Castillo", lotes[1].Chofer);
         Assert.Equal(Inicio.AddMinutes(20), lotes[1].EntregadoEn);
         Assert.Equal(deRamon.Select(x => x.EnvioId).Order(), lotes[1].Envios.Select(x => x.EnvioId).Order());
@@ -198,12 +204,55 @@ public sealed class RecepcionSedeConsultaTests
     }
 
     [Fact]
+    public async Task Lote_CambioDelParametro_NoMueveElVencimientoGuardado()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var reloj = new RelojDePrueba(Inicio);
+        await ParametroMinutosAsync(db, 2 * 60);
+        var envio = await EnCaminoAsync(e, e.Chofer);
+        var lote = await EntregarAsync(db, reloj, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
+        // Bajarlo a 30 min no acorta el código que el chofer ya tiene en el teléfono.
+        (await db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoCodigoSede)).Valor = 30;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        reloj.Avanzar(TimeSpan.FromMinutes(90));
+
+        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.False(r.Value!.Vencido);
+        Assert.Equal(Inicio.AddHours(2), (await db.AsignacionesChofer.AsNoTracking().SingleAsync(x => x.Activa)).VenceCodigoEntregaSede);
+    }
+
+    [Fact]
+    public async Task Lote_FilaSinVencimientoGuardado_UsaElParametroVigente()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var reloj = new RelojDePrueba(Inicio);
+        await ParametroMinutosAsync(db, 2 * 60);
+        var envio = await EnCaminoAsync(e, e.Chofer);
+        var lote = await EntregarAsync(db, reloj, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
+        // Una entrega de antes de la columna: cuenta desde FechaCodigoEntregaSede con el valor de hoy.
+        (await db.AsignacionesChofer.SingleAsync(x => x.Activa)).VenceCodigoEntregaSede = null;
+        (await db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoCodigoSede)).Valor = 60;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        reloj.Avanzar(TimeSpan.FromMinutes(60));
+
+        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+
+        Assert.True(r.Value!.Vencido);
+    }
+
+    [Fact]
     public async Task Lote_TokenVencido_MarcaVencido()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var envio = await EnCaminoAsync(e, e.Chofer);
         var lote = await EntregarAsync(db, reloj, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
 
@@ -296,9 +345,32 @@ public sealed class RecepcionSedeConsultaTests
         var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo);
 
         Assert.True(pendientes.IsSuccess, pendientes.Error);
-        Assert.Equal(lote.Token, Assert.Single(pendientes.Value!.PorConfirmar).Token);
+        // Ni Global obtiene el código desde la bandeja; por token o por código, quien ya lo tiene, sí.
+        Assert.Null(Assert.Single(pendientes.Value!.PorConfirmar).Token);
         Assert.True(porToken.IsSuccess, porToken.Error);
         Assert.True(porCodigo.IsSuccess, porCodigo.Error);
+        Assert.Equal(lote.Codigo, porToken.Value!.Codigo);
+    }
+
+    /// <summary>Transportación no obtiene de la bandeja el código del chofer: lo muestra el chofer.</summary>
+    [Fact]
+    public async Task Pendientes_Transportacion_NoObtieneElCodigoDelChofer()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await EnCaminoAsync(e, e.Chofer);
+        var lote = await EntregarAsync(db, TimeProvider.System, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
+
+        var r = await Servicio(db).ObtenerPendientesAsync();
+
+        Assert.True(r.IsSuccess, r.Error);
+        var enBandeja = Assert.Single(r.Value!.PorConfirmar);
+        Assert.Null(enBandeja.Token);
+        Assert.Null(enBandeja.Codigo);
+        Assert.True(enBandeja.TieneCodigo);
+        var json = System.Text.Json.JsonSerializer.Serialize(r.Value);
+        Assert.DoesNotContain(lote.Token.ToString(), json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(lote.Codigo, json);
     }
 
     /// <summary>
@@ -355,12 +427,12 @@ public sealed class RecepcionSedeConsultaTests
         return r.Value!;
     }
 
-    private static async Task ParametroHorasAsync(SistemaEnviosDbContext db, int horas)
+    private static async Task ParametroMinutosAsync(SistemaEnviosDbContext db, int minutos)
     {
         db.ParametrosSistema.Add(new ParametroSistema
         {
-            Codigo = ParametrosSistemaCodigos.HorasVencimientoQr, Valor = horas, Unidad = "horas",
-            Minimo = 1, Maximo = 168, Descripcion = "Horas para que venza el QR."
+            Codigo = ParametrosSistemaCodigos.MinVencimientoCodigoSede, Valor = minutos, Unidad = "minutos",
+            Minimo = 5, Maximo = 10080, Descripcion = "Minutos que sirve el código."
         });
         await db.SaveChangesAsync();
     }

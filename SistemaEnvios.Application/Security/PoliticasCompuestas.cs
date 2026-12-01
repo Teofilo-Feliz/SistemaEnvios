@@ -25,11 +25,22 @@ public static class PoliticasCompuestas
     /// </summary>
     public const string TramiteConsulta = "tramite.consulta";
 
+    /// <summary>
+    /// Volver a mostrar o refrescar el QR y el código de un lote de Trámite por confirmar
+    /// (api/tramite/entrega/.../renovar): Trámite y Archivo, o el superadministrador, que tiene
+    /// parametros.administrar y no tramite.traslado. Sin el código Tecnología no recibe, así que
+    /// alguien más que quien entregó tiene que poder refrescarlo. Quién puede renovar qué lote lo
+    /// decide TramiteService (quien entregó, el dueño del traslado o el perfil Global). Recoger y
+    /// entregar siguen exigiendo <see cref="PermissionNames.TramiteTraslado"/>.
+    /// </summary>
+    public const string TramiteRenovar = "tramite.renovar";
+
     /// <summary>Los permisos que satisfacen cada política (basta uno).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Permisos =
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             [NotificacionesPropias] = [PermissionNames.EnviosConsultar, PermissionNames.TramiteTraslado],
-            [TramiteConsulta] = [PermissionNames.TramiteTraslado, PermissionNames.EnviosConsultar]
+            [TramiteConsulta] = [PermissionNames.TramiteTraslado, PermissionNames.EnviosConsultar],
+            [TramiteRenovar] = [PermissionNames.TramiteTraslado, PermissionNames.ParametrosAdministrar]
         };
 }

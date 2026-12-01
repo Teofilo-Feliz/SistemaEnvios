@@ -4,7 +4,7 @@
  *
  * Los envíos se listan agrupados por destino —así se planifica la salida: lo que va a la misma
  * filial puede salir con el mismo chofer—. Cada uno tiene su botón, y además se pueden marcar
- * varios (hasta 15) para dárselos al mismo chofer de una vez: es una "salida", con un solo QR. El
+ * varios (hasta el tope configurado) para dárselos al mismo chofer de una vez: es una "salida", con un solo QR. El
  * chofer lo escanea, ve todos los envíos con su destino y confirma cada uno por separado.
  *
  * El tipo de transporte no se pregunta: desde aquí siempre sale en el transporte de la
@@ -34,11 +34,16 @@ import { custodiaService } from "@/services/custodiaService";
 import { catalogoService } from "@/services/catalogoService";
 import { urlDeSalida } from "@/services/choferService";
 import { useUiStore } from "@/stores/uiStore";
+import { useReglasStore } from "@/stores/reglasStore";
 import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
 import "@/assets/styles/shipment-create.css";
 
-/** El mismo tope que aplica el servidor (EntregaChoferService.MaximoEnviosPorSalida). */
-const MAXIMO_POR_SALIDA = 15;
+/**
+ * El mismo tope que aplica el servidor (MAX_ENVIOS_POR_SALIDA): lo fija el superadministrador en
+ * Configuración › Límites de operación.
+ */
+const reglas = useReglasStore().reglas;
+const maximoPorSalida = computed(() => reglas.maxEnviosPorSalida);
 
 const router = useRouter();
 const ui = useUiStore();
@@ -92,7 +97,7 @@ const grupos = computed(() => {
 const seleccionados = computed(() =>
   shipments.value.filter((x) => seleccion.value.includes(x.envioId)),
 );
-const lleno = computed(() => seleccion.value.length >= MAXIMO_POR_SALIDA);
+const lleno = computed(() => seleccion.value.length >= maximoPorSalida.value);
 const destinosSeleccionados = computed(() => [
   ...new Set(seleccionados.value.map((x) => nombreUbicacion(x.ubicacionDestinoId))),
 ]);
@@ -119,11 +124,11 @@ function alternarGrupo(grupo) {
   }
   const nuevos = [...seleccion.value];
   for (const envio of grupo.envios) {
-    if (nuevos.length >= MAXIMO_POR_SALIDA) break;
+    if (nuevos.length >= maximoPorSalida.value) break;
     if (!nuevos.includes(envio.envioId)) nuevos.push(envio.envioId);
   }
   if (nuevos.length - seleccion.value.length < grupo.envios.filter((x) => !estaMarcado(x)).length)
-    ui.notify(`Una salida admite hasta ${MAXIMO_POR_SALIDA} envíos.`, "warning");
+    ui.notify(`Una salida admite hasta ${maximoPorSalida.value} envíos.`, "warning");
   seleccion.value = nuevos;
 }
 function limpiarSeleccion() {
@@ -387,7 +392,7 @@ onMounted(load);
             {{ seleccion.length === 1 ? "envío marcado" : "envíos marcados" }}</strong
           >
           <span>{{ destinosSeleccionados.join(", ") }}</span>
-          <small v-if="lleno">Llegaste al máximo de {{ MAXIMO_POR_SALIDA }} por salida.</small>
+          <small v-if="lleno">Llegaste al máximo de {{ maximoPorSalida }} por salida.</small>
         </div>
         <button type="button" class="btn btn-ghost" @click="limpiarSeleccion">Desmarcar</button>
         <button type="button" class="btn btn-primary" @click="abrirPopup(seleccionados)">

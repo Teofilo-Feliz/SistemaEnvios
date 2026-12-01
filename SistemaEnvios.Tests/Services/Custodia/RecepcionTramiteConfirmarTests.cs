@@ -20,8 +20,9 @@ namespace SistemaEnvios.Tests.Services.Custodia;
 
 /// <summary>
 /// Soporte técnico confirma con su propia sesión lo que Trámite y Archivo entregó, verificando
-/// equipo por equipo en el mismo paso: leyendo el QR de Trámite, escribiendo su código o desde la
-/// PC con motivo. Recién ahí el envío queda recibido por Tecnología y el traslado se cierra.
+/// equipo por equipo en el mismo paso: leyendo el QR de Trámite o escribiendo su código. Desde la
+/// PC con motivo, solo lo que quedó sin traslado (huérfano). Recién ahí el envío queda recibido por
+/// Tecnología y el traslado se cierra.
 /// </summary>
 public sealed class RecepcionTramiteConfirmarTests
 {
@@ -111,16 +112,16 @@ public sealed class RecepcionTramiteConfirmarTests
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var reloj = new RelojDePrueba(Inicio);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var envio = await e.EnvioEnTransportacionAsync(1);
         await RecogerAsync(db, Tramite(db), envio);
         var lote = await EntregarAsync(db, Tramite(db, reloj: reloj), envio);
         reloj.Avanzar(TimeSpan.FromHours(2));
-        const string Mensaje = "El código venció: pide a Trámite que lo muestre de nuevo, o recíbelo desde la PC con motivo.";
+        const string Mensaje = "El código venció: pídele a Trámite y Archivo que genere uno nuevo.";
 
         var qr = await Servicio(db, reloj).RecibirAsync(await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.Qr, [envio], token: lote.Token), Celular);
         var codigo = await Servicio(db, reloj).RecibirAsync(await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.Codigo, [envio], codigo: lote.Codigo), Celular);
-        // Desde la PC, con motivo, sí.
+        // Desde la PC, con motivo, tampoco: lo tiene Trámite, que genera uno nuevo.
         var sinQr = await Servicio(db, reloj).RecibirAsync(
             await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.SinQr, [envio], motivo: "Se le apagó el teléfono."), Pc);
 
@@ -128,7 +129,61 @@ public sealed class RecepcionTramiteConfirmarTests
         Assert.Equal(Mensaje, qr.Error);
         Assert.Equal(ErrorType.Conflict, codigo.ErrorType);
         Assert.Equal(Mensaje, codigo.Error);
-        Assert.True(sinQr.IsSuccess, sinQr.Error);
+        Assert.Equal(ErrorType.Validation, sinQr.ErrorType);
+        Assert.Equal(RecepcionTramiteService.LoTieneTramite(envio.NumeroEnvio), sinQr.Error);
+        db.ChangeTracker.Clear();
+        Assert.Equal(EstadoEnvioCodigos.EntregadoATecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+
+        // Trámite genera uno nuevo y con ese sí.
+        var nuevo = await Tramite(db, reloj: reloj).RenovarEntregaAsync(lote.Token);
+        Assert.True(nuevo.IsSuccess, nuevo.Error);
+        db.ChangeTracker.Clear();
+        var conNuevo = await Servicio(db, reloj).RecibirAsync(
+            await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.Qr, [envio], token: nuevo.Value!.Token), Celular);
+        Assert.True(conNuevo.IsSuccess, conNuevo.Error);
+    }
+
+    [Fact]
+    public async Task Recibir_Codigo_ParametroBajadoDespues_ValeLoQueSeGuardo()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var reloj = new RelojDePrueba(Inicio);
+        await ParametroMinutosAsync(db, 2 * 60);
+        var envio = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Tramite(db), envio);
+        var lote = await EntregarAsync(db, Tramite(db, reloj: reloj), envio);
+        // El superadministrador lo baja a 30 min: el código ya generado sigue valiendo sus 2 h.
+        (await db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia)).Valor = 30;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        reloj.Avanzar(TimeSpan.FromMinutes(90));
+
+        var r = await Servicio(db, reloj).RecibirAsync(await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.Codigo, [envio], codigo: lote.Codigo), Celular);
+
+        Assert.True(r.IsSuccess, r.Error);
+    }
+
+    [Fact]
+    public async Task Recibir_Codigo_FilaSinVencimientoGuardado_UsaElParametroVigente()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var reloj = new RelojDePrueba(Inicio);
+        await ParametroMinutosAsync(db, 2 * 60);
+        var envio = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Tramite(db), envio);
+        var lote = await EntregarAsync(db, Tramite(db, reloj: reloj), envio);
+        // Un traslado de antes de la columna: cuenta desde FechaCodigoEntrega con el valor de hoy.
+        (await db.TrasladosTramite.SingleAsync()).VenceCodigoEntrega = null;
+        (await db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia)).Valor = 60;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        reloj.Avanzar(TimeSpan.FromMinutes(60));
+
+        var r = await Servicio(db, reloj).RecibirAsync(await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.Codigo, [envio], codigo: lote.Codigo), Celular);
+
+        Assert.Equal(ErrorType.Conflict, r.ErrorType);
     }
 
     [Fact]
@@ -170,22 +225,92 @@ public sealed class RecepcionTramiteConfirmarTests
         Assert.Equal(lote.Token, pendiente.TokenEntrega);
     }
 
-    [Fact]
-    public async Task Recibir_SinQr_ConMotivo_Ok()
+    /// <summary>
+    /// Sin código no se recibe nada que tenga traslado de Trámite activo: ni lo entregado con el
+    /// código vigente, ni lo entregado antes de que existiera el QR (sin token), ni lo que Trámite
+    /// trajo sin marcar la entrega. (El código vencido, en <see cref="Recibir_Qr_TokenVencido_Conflict"/>.)
+    /// Nada cambia: ni el envío, ni el traslado, ni se abre recepción.
+    /// </summary>
+    [Theory]
+    [InlineData("vigente")]
+    [InlineData("sinToken")]
+    [InlineData("sinDeclarar")]
+    public async Task Recibir_SinQr_ConTrasladoActivo_Validation(string caso)
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioEnTransportacionAsync(2);
         await RecogerAsync(db, Tramite(db), envio);
-        await EntregarAsync(db, Tramite(db), envio);
+        if (caso != "sinDeclarar") await EntregarAsync(db, Tramite(db), envio);
+        if (caso == "sinToken")
+        {
+            // Entregado antes del despliegue del QR: sin token ni código.
+            var traslado = await db.TrasladosTramite.SingleAsync();
+            (traslado.TokenEntrega, traslado.CodigoEntrega, traslado.FechaCodigoEntrega, traslado.VenceCodigoEntrega) = (null, null, null, null);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+        var estado = (await e.RecargarAsync(envio)).EstadoEnvio.Codigo;
+        db.ChangeTracker.Clear();
 
         var r = await Servicio(db).RecibirAsync(
-            await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.SinQr, [envio], motivo: "  Se le apagó el teléfono.  "), Pc);
+            await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.SinQr, [envio], motivo: "Prueba"), Pc);
+
+        Assert.Equal(ErrorType.Validation, r.ErrorType);
+        Assert.Equal(
+            $"El envío {envio.NumeroEnvio} lo tiene Trámite y Archivo: recíbelo con su QR o su código. Si venció, pídele que lo genere de nuevo.",
+            r.Error);
+        db.ChangeTracker.Clear();
+        Assert.Equal(estado, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        var despues = await db.TrasladosTramite.SingleAsync();
+        Assert.True(despues.Activo);
+        Assert.Null(despues.EntregadoPorUsuarioId);
+        Assert.Equal(caso == "sinDeclarar", despues.FechaEntrega is null);
+        Assert.Empty(await db.Recepciones.ToListAsync());
+        Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.RecepcionTecnologiaTramite).ToListAsync());
+    }
+
+    /// <summary>
+    /// Todo o nada: con un huérfano (se podría recibir sin código) y uno que tiene Trámite, se
+    /// rechaza el lote entero y el mensaje nombra el que tiene Trámite.
+    /// </summary>
+    [Fact]
+    public async Task Recibir_SinQr_HuerfanoYUnoConTraslado_NoRecibeNinguno()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var huerfano = await e.EnvioAsync(EstadoEnvioCodigos.EntregadoATecnologia);
+        var conTraslado = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Tramite(db), conTraslado);
+        await EntregarAsync(db, Tramite(db), conTraslado);
+
+        var r = await Servicio(db).RecibirAsync(
+            await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.SinQr, [huerfano, conTraslado], motivo: "Desde la PC."), Pc);
+
+        Assert.Equal(ErrorType.Validation, r.ErrorType);
+        Assert.Equal(RecepcionTramiteService.LoTieneTramite(conTraslado.NumeroEnvio), r.Error);
+        db.ChangeTracker.Clear();
+        Assert.Equal(EstadoEnvioCodigos.EntregadoATecnologia, (await e.RecargarAsync(huerfano)).EstadoEnvio.Codigo);
+        Assert.Empty(await db.Recepciones.ToListAsync());
+    }
+
+    /// <summary>Sin traslado activo (huérfano) sí: no hay código ni nadie de Trámite que lo genere.</summary>
+    [Theory]
+    [InlineData(EstadoEnvioCodigos.EntregadoATecnologia)]
+    [InlineData(EstadoEnvioCodigos.RecibidoPorTramiteArchivo)]
+    public async Task Recibir_SinQr_Huerfano_ConMotivo_Ok(string estado)
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(estado);
+
+        var r = await Servicio(db).RecibirAsync(
+            await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.SinQr, [envio], motivo: "  Quedó sin traslado.  "), Pc);
 
         Assert.True(r.IsSuccess, r.Error);
         db.ChangeTracker.Clear();
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
-        Assert.False((await db.TrasladosTramite.SingleAsync()).Activo);
+        Assert.Empty(await db.TrasladosTramite.ToListAsync());
     }
 
     [Theory]
@@ -195,9 +320,7 @@ public sealed class RecepcionTramiteConfirmarTests
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
-        var envio = await e.EnvioEnTransportacionAsync(1);
-        await RecogerAsync(db, Tramite(db), envio);
-        await EntregarAsync(db, Tramite(db), envio);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EntregadoATecnologia);
 
         var r = await Servicio(db).RecibirAsync(await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.SinQr, [envio], motivo: motivo), Pc);
 
@@ -205,9 +328,12 @@ public sealed class RecepcionTramiteConfirmarTests
         Assert.Equal("Indica por qué recibes sin el código de Trámite (entre 3 y 500 caracteres).", r.Error);
     }
 
-    /// <summary>El atajo: Trámite dejó los equipos sin marcar "Entregué en Tecnología".</summary>
+    /// <summary>
+    /// Trámite dejó los equipos sin marcar "Entregué en Tecnología": no tiene código, así que no
+    /// se recibe (ni con QR ni sin él) hasta que lo marque. No se anota una entrega en su nombre.
+    /// </summary>
     [Fact]
-    public async Task Recibir_SinQr_DesdeRecibidoTramite_Ok()
+    public async Task Recibir_DesdeRecibidoTramite_NiConQrNiSinQr()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -219,14 +345,14 @@ public sealed class RecepcionTramiteConfirmarTests
             await TodoRecibidoAsync(db, ViaRecepcionTramiteEnum.SinQr, [envio], motivo: "Lo dejó sin marcar."), Pc);
 
         Assert.Equal(ErrorType.NotFound, qr.ErrorType);
-        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(ErrorType.Validation, r.ErrorType);
+        Assert.Equal(RecepcionTramiteService.LoTieneTramite(envio.NumeroEnvio), r.Error);
         db.ChangeTracker.Clear();
-        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
         var traslado = await db.TrasladosTramite.SingleAsync();
-        Assert.False(traslado.Activo);
-        // La entrega que Trámite no marcó queda anotada al recibir.
-        Assert.NotNull(traslado.FechaEntrega);
-        Assert.Single(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.RecepcionTecnologiaTramite).ToListAsync());
+        Assert.True(traslado.Activo);
+        Assert.Null(traslado.FechaEntrega);
+        Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite).ToListAsync());
     }
 
     [Fact]
@@ -236,10 +362,10 @@ public sealed class RecepcionTramiteConfirmarTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioEnTransportacionAsync(3);
         await RecogerAsync(db, Tramite(db), envio);
-        await EntregarAsync(db, Tramite(db), envio);
+        var lote = await EntregarAsync(db, Tramite(db), envio);
         var lineas = await EquiposAsync(db, envio);
 
-        var r = await Servicio(db).RecibirAsync(Pedido(ViaRecepcionTramiteEnum.SinQr, motivo: "Desde la PC.", envios: new RecogerEnvioRequest
+        var r = await Servicio(db).RecibirAsync(Pedido(ViaRecepcionTramiteEnum.Qr, token: lote.Token, envios: new RecogerEnvioRequest
         {
             EnvioId = envio.EnvioId,
             Equipos =
@@ -593,7 +719,9 @@ public sealed class RecepcionTramiteConfirmarTests
 
         Assert.Equal(ErrorType.Forbidden, qr.ErrorType);
         Assert.Equal("No puedes confirmar una entrega tuya.", qr.Error);
-        Assert.Equal(ErrorType.Forbidden, sinQr.ErrorType);
+        // Sin código, ni ella ni nadie: lo tiene Trámite.
+        Assert.Equal(ErrorType.Validation, sinQr.ErrorType);
+        Assert.Equal(RecepcionTramiteService.LoTieneTramite(envio.NumeroEnvio), sinQr.Error);
         Assert.Empty(await db.Recepciones.ToListAsync());
     }
 
@@ -719,13 +847,21 @@ public sealed class RecepcionTramiteConfirmarTests
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
-        var envio = await e.EnvioEnTransportacionAsync(1);
-        await RecogerAsync(db, Tramite(db), envio);
-        var lote = await EntregarAsync(db, Tramite(db), envio);
+        // Sin código solo se recibe un huérfano (sin traslado activo); con QR o código, una entrega.
+        Envio envio;
+        EntregaTramiteResponse? lote = null;
+        if (via == ViaRecepcionTramiteEnum.SinQr)
+            envio = await e.EnvioAsync(EstadoEnvioCodigos.EntregadoATecnologia);
+        else
+        {
+            envio = await e.EnvioEnTransportacionAsync(1);
+            await RecogerAsync(db, Tramite(db), envio);
+            lote = await EntregarAsync(db, Tramite(db), envio);
+        }
 
         var r = await Servicio(db).RecibirAsync(await TodoRecibidoAsync(db, via, [envio],
-            token: via == ViaRecepcionTramiteEnum.Qr ? lote.Token : null,
-            codigo: via == ViaRecepcionTramiteEnum.Codigo ? lote.Codigo : null,
+            token: via == ViaRecepcionTramiteEnum.Qr ? lote!.Token : null,
+            codigo: via == ViaRecepcionTramiteEnum.Codigo ? lote!.Codigo : null,
             motivo: via == ViaRecepcionTramiteEnum.SinQr ? " Se le apagó el teléfono. " : null), Celular);
 
         Assert.True(r.IsSuccess, r.Error);

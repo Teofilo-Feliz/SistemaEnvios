@@ -229,7 +229,7 @@ public sealed class TransporteService(
                     await db.SaveChangesAsync(ct);
                 }
                 var origen = anterior?.EstadoOrigenId ?? await EstadoOrigenSegunDireccionAsync(t.Envio, ct);
-                var asignacion = new EntregasAChofer(db).Crear(t.Envio, t, nuevo, origen, usuarioId, fecha, enRuta);
+                var asignacion = await new EntregasAChofer(db).CrearAsync(t.Envio, t, nuevo, origen, usuarioId, fecha, ct, enRuta);
                 asignacion.IncidenciaId = anterior?.IncidenciaId;
                 new RegistroCustodia(db).Registrar(t.EnvioId,
                         enRuta is null ? TiposEventoCustodia.EntregaAChofer : TiposEventoCustodia.Transbordo, usuarioId, fecha,

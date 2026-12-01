@@ -4,7 +4,7 @@ import api from "./api";
 export const custodiaService = {
   entregarAChofer: (envioId, payload = {}) =>
     api.post(`/envios/${envioId}/entrega-chofer`, payload),
-  /** Varios envíos (hasta 15) con el mismo chofer y un solo QR. Todo o nada. */
+  /** Varios envíos (hasta el tope configurado, 15 de entrada) con el mismo chofer y un solo QR. Todo o nada. */
   entregarEnSalida: (payload) => api.post("/envios/salida-chofer", payload),
   /** Estado en vivo de cada envío de la salida, para la pantalla que muestra su QR. */
   estadoSalida: (token) => api.get(`/envios/salida-chofer/${token}`),

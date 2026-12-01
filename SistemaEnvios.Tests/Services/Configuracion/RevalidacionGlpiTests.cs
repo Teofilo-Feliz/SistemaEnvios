@@ -80,6 +80,28 @@ public sealed class RevalidacionGlpiTests
     }
 
     [Fact]
+    public async Task Proceso_Rechazo_EsperaLosDiasConfigurados()
+    {
+        await using var db = await ContextoAsync();
+        await EquipoSinValidarAsync(db, "555");
+        // Configuración → GLPI: volver a probar a los 3 días.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.DiasRevalidacionRechazoGlpi, 3);
+        var reloj = new RelojDePrueba(new DateTime(2026, 11, 6, 12, 0, 0));
+        await Procesador(db, new GlpiFijo(DosEquipos), reloj).RevisarAsync(default);
+
+        // Al día siguiente todavía no se pregunta.
+        reloj.Avanzar(TimeSpan.FromDays(1));
+        var glpi = new GlpiFijo(Valido);
+        Assert.Equal(0, (await Procesador(db, glpi, reloj).RevisarAsync(default)).Validados);
+        Assert.Equal(0, glpi.Consultas);
+
+        // A los 3 días sí.
+        reloj.Avanzar(TimeSpan.FromDays(2));
+        Assert.Equal(1, (await Procesador(db, glpi, reloj).RevisarAsync(default)).Validados);
+        Assert.False((await db.EnvioEquipos.AsNoTracking().SingleAsync()).TicketSinValidar);
+    }
+
+    [Fact]
     public async Task Proceso_GlpiNoResponde_NoCambiaNada()
     {
         await using var db = await ContextoAsync();

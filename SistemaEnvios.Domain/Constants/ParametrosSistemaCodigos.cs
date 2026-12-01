@@ -6,8 +6,23 @@ public static class ParametrosSistemaCodigos
     /// <summary>Minutos desde el primer escaneo sin confirmar para alertar.</summary>
     public const string MinAlertaEscaneo = "MIN_ALERTA_ESCANEO";
 
-    /// <summary>Horas para que venza un QR que nadie escaneó.</summary>
-    public const string HorasVencimientoQr = "HORAS_VENCIMIENTO_QR";
+    /// <summary>
+    /// Minutos para que venza el QR de entrega al chofer si nadie lo escanea. Al vencer, el envío
+    /// vuelve a quien lo entregó. Sección Códigos QR de Configuración.
+    /// </summary>
+    public const string MinVencimientoQrChofer = "MIN_VENCIMIENTO_QR_CHOFER";
+
+    /// <summary>
+    /// Minutos que sirven el QR y el código corto que el chofer muestra en la sede para que
+    /// Transportación confirme. Vencidos, el chofer los renueva. Sección Códigos QR.
+    /// </summary>
+    public const string MinVencimientoCodigoSede = "MIN_VENCIMIENTO_CODIGO_SEDE";
+
+    /// <summary>
+    /// Minutos que sirven el QR y el código corto que Trámite y Archivo muestra en Tecnología para
+    /// que soporte confirme. Vencidos, Trámite los renueva. Sección Códigos QR.
+    /// </summary>
+    public const string MinVencimientoCodigoTecnologia = "MIN_VENCIMIENTO_CODIGO_TECNOLOGIA";
 
     /// <summary>Horas desde que el chofer entregó en la filial sin que la filial reciba.</summary>
     public const string HorasAlertaRecepcionFilial = "HORAS_ALERTA_RECEPCION_FILIAL";
@@ -50,9 +65,96 @@ public static class ParametrosSistemaCodigos
     /// <summary>Tras varios fallos seguidos, segundos que se deja de consultar GLPI y se responde al instante.</summary>
     public const string SegPausaGlpi = "SEG_PAUSA_GLPI";
 
-    /// <summary>Los parámetros que pertenecen a la sección GLPI y no a las alertas de custodia.</summary>
-    public static readonly string[] DeGlpi = [GlpiValidacionActiva, MinIntervaloRevalidacionGlpi, SegEsperaGlpi, SegPausaGlpi];
+    /// <summary>
+    /// Días que se espera para volver a consultar en GLPI un ticket que GLPI rechazó, por si lo
+    /// corrigieron en la mesa de ayuda. Sección GLPI de Configuración.
+    /// </summary>
+    public const string DiasRevalidacionRechazoGlpi = "DIAS_REVALIDACION_RECHAZO_GLPI";
 
-    /// <summary>Los tiempos de la sección GLPI que se editan como número (el interruptor no).</summary>
-    public static readonly string[] TiemposGlpi = [SegEsperaGlpi, SegPausaGlpi, MinIntervaloRevalidacionGlpi];
+    /// <summary>
+    /// Horas que el aviso a Trámite y Archivo de "equipos con problema al recibir en Tecnología"
+    /// sigue pendiente en su campana. El envío ya quedó recibido y nada lo cierra: se cierra por
+    /// tiempo. Sección Alertas.
+    /// </summary>
+    public const string HorasAvisoProblemaTecnologia = "HORAS_AVISO_PROBLEMA_TECNOLOGIA";
+
+    /// <summary>Envíos que Transportación puede entregar a un chofer en una misma salida (un solo QR). Sección Límites de operación.</summary>
+    public const string MaxEnviosPorSalida = "MAX_ENVIOS_POR_SALIDA";
+
+    /// <summary>Equipos que Tecnología puede asignar a una filial de una sola vez. Sección Límites de operación.</summary>
+    public const string MaxEquiposPorAsignacion = "MAX_EQUIPOS_POR_ASIGNACION";
+
+    /// <summary>
+    /// Largo mínimo (contado sin los espacios del principio y del final) de los motivos y
+    /// comentarios obligatorios. El máximo (500) no se configura: es el tamaño de la columna.
+    /// Sección Límites de operación.
+    /// </summary>
+    public const string MinCaracteresMotivo = "MIN_CARACTERES_MOTIVO";
+
+    /// <summary>
+    /// Días que muestran los historiales (Monitor de custodia, Trámite y Archivo) al abrirlos sin
+    /// fechas. El rango más grande que se puede pedir (92 días) no se configura: protege la base.
+    /// Sección Límites de operación.
+    /// </summary>
+    public const string DiasHistorialPorDefecto = "DIAS_HISTORIAL_POR_DEFECTO";
+
+    /// <summary>
+    /// Interruptor general (1 encendido, 0 apagado) del sonido de las notificaciones nuevas.
+    /// Apagado, no suena para nadie aunque el usuario lo tenga encendido en sus preferencias.
+    /// Sección Notificaciones.
+    /// </summary>
+    public const string SonidoNotificacionesActivo = "SONIDO_NOTIFICACIONES_ACTIVO";
+
+    /// <summary>Los parámetros que pertenecen a la sección GLPI y no a las alertas de custodia.</summary>
+    public static readonly string[] DeGlpi =
+        [GlpiValidacionActiva, MinIntervaloRevalidacionGlpi, SegEsperaGlpi, SegPausaGlpi, DiasRevalidacionRechazoGlpi];
+
+    /// <summary>
+    /// Los tiempos de la sección Alertas de Configuración. Es una lista cerrada y no "todo lo que no
+    /// es de otra sección": así un parámetro retirado que quede en la base (inerte, a la espera de
+    /// borrarlo) no reaparece en pantalla ni se puede editar.
+    /// </summary>
+    public static readonly string[] DeAlertas =
+    [
+        MinAlertaEscaneo, HorasAlertaRecepcionFilial, MinAlertaConfirmacionSede, MinAlertaConfirmacionTecnologia,
+        HorasAlertaRecogidaTramite, HorasAlertaTrasladoTramite, MinIntervaloRevisionAlertas, HorasAvisoProblemaTecnologia
+    ];
+
+    /// <summary>
+    /// Los vencimientos de los códigos, cada uno con su tiempo: sección Códigos QR de Configuración,
+    /// no las alertas. En este orden se muestran.
+    /// </summary>
+    public static readonly string[] DeCodigosQr = [MinVencimientoQrChofer, MinVencimientoCodigoSede, MinVencimientoCodigoTecnologia];
+
+    /// <summary>Los tiempos de la sección GLPI que se editan como número (el interruptor no). En este orden se muestran.</summary>
+    public static readonly string[] TiemposGlpi =
+        [SegEsperaGlpi, SegPausaGlpi, MinIntervaloRevalidacionGlpi, DiasRevalidacionRechazoGlpi];
+
+    /// <summary>Sección Límites de operación de Configuración. En este orden se muestran.</summary>
+    public static readonly string[] DeLimites =
+        [MaxEnviosPorSalida, MaxEquiposPorAsignacion, MinCaracteresMotivo, DiasHistorialPorDefecto];
+
+    /// <summary>Sección Notificaciones de Configuración.</summary>
+    public static readonly string[] DeNotificaciones = [SonidoNotificacionesActivo];
+}
+
+/// <summary>
+/// Lo que vale cada parámetro de las secciones Límites de operación, Notificaciones (y los tiempos
+/// nuevos de Alertas y GLPI) si falta su fila en la base: el mismo valor que tenía fijo el código
+/// antes de volverse configurable y que trae el script <c>20261202_MasConfigurables.sql</c>. Así un
+/// despliegue a medias (código nuevo sin el script) se comporta igual que antes.
+/// </summary>
+public static class ParametrosSistemaPorOmision
+{
+    public const int HorasAvisoProblemaTecnologia = 72;
+    public const int MaxEnviosPorSalida = 15;
+    public const int MaxEquiposPorAsignacion = 50;
+    public const int MinCaracteresMotivo = 3;
+    public const int DiasHistorialPorDefecto = 7;
+    public const int DiasRevalidacionRechazoGlpi = 1;
+    /// <summary>Encendido.</summary>
+    public const int SonidoNotificacionesActivo = 1;
+
+    /// <summary>Largo máximo de un motivo o comentario. No es configurable: es el tamaño de la columna.</summary>
+    public const int MaxCaracteresMotivo = 500;
 }

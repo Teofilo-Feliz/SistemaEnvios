@@ -13,7 +13,13 @@ import {
   rutaTecnologiaSinConfirmar,
 } from "@/config/vistasTecnologia";
 
-defineProps({ items: { type: Array, default: () => [] } });
+defineProps({
+  items: { type: Array, default: () => [] },
+  // Ids recién llegados (useAvisoDeNuevas): entran deslizándose y quedan resaltados unos segundos.
+  nuevas: { type: Set, default: () => new Set() },
+  // Ids que dejaron de ser nuevos hace un instante: su resaltado se desvanece.
+  apagando: { type: Set, default: () => new Set() },
+});
 const auth = useAuthStore();
 // Las alertas de custodia, de Trámite y Archivo y las de GLPI piden actuar: van con su mensaje
 // completo y en otro color.
@@ -56,6 +62,10 @@ const titulo = (item) => (item.numeroEnvio ? `${item.titulo} · ${item.numeroEnv
       v-for="item in items"
       :key="item.notificacionId"
       class="notification-item"
+      :class="{
+        'es-nueva': nuevas.has(item.notificacionId),
+        'se-apaga': apagando.has(item.notificacionId),
+      }"
       :to="destino(item)"
     >
       <AlertTriangle v-if="esCustodia(item)" class="warning" :size="18" />

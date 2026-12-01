@@ -9,6 +9,7 @@ using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Equipos;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Configuracion;
 
 namespace SistemaEnvios.Tests.Services.Equipos;
 
@@ -215,6 +216,35 @@ public sealed class AsignacionAFilialTests
         Assert.Equal(ErrorType.Validation, resultado.ErrorType);
     }
 
+    [Fact]
+    public async Task Asignar_UsaElMaximoConfigurado()
+    {
+        await using var db = await SembrarAsync();
+        var libre = await db.Equipos.FirstAsync(x => x.NumeroSerie == "SN-TEC");
+        var santiago = await FilialAsync(db, FilialSantiago);
+        // Configuración → Límites de operación: 1 equipo por asignación.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.MaxEquiposPorAsignacion, 1);
+
+        var dos = await Servicio(db).AsignarAsync(new AsignarEquiposRequest(santiago.UbicacionId, null,
+            [new EquipoAAsignar(libre.EquipoId, "555012"), new EquipoAAsignar(libre.EquipoId + 1, "555013")]), default);
+        Assert.Equal((ErrorType.Validation, "Indique entre 1 y 1 equipos."), (dos.ErrorType, dos.Error));
+
+        var uno = await Servicio(db).AsignarAsync(new AsignarEquiposRequest(santiago.UbicacionId, null,
+            [new EquipoAAsignar(libre.EquipoId, "555014")]), default);
+        Assert.True(uno.IsSuccess, uno.Error);
+    }
+
+    [Fact]
+    public async Task Asignar_SinElParametro_ElMaximoDeSiempre()
+    {
+        await using var db = await SembrarAsync();
+        var santiago = await FilialAsync(db, FilialSantiago);
+
+        var r = await Servicio(db).AsignarAsync(new AsignarEquiposRequest(santiago.UbicacionId, null,
+            [.. Enumerable.Range(1, 51).Select(i => new EquipoAAsignar(i, $"5560{i:00}"))]), default);
+
+        Assert.Equal((ErrorType.Validation, "Indique entre 1 y 50 equipos."), (r.ErrorType, r.Error));
+    }
     [Fact]
     public async Task Asignar_PerfilFilial_Forbidden()
     {

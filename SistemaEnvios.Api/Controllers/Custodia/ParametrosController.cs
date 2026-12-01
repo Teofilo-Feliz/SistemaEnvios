@@ -22,6 +22,21 @@ public sealed class ParametrosController(IParametrosSistemaService service) : Co
     public async Task<IActionResult> Listar(CancellationToken ct) =>
         (await service.ListarAsync(ct)).ToActionResult(this);
 
+    /// <summary>Sección Códigos QR: cuánto vale cada código, en minutos. Se cambian con el PUT de abajo.</summary>
+    [HttpGet("codigos-qr")]
+    public async Task<IActionResult> ListarCodigosQr(CancellationToken ct) =>
+        (await service.ListarCodigosQrAsync(ct)).ToActionResult(this);
+
+    /// <summary>Sección Límites de operación. Se cambian con el PUT de abajo.</summary>
+    [HttpGet("limites")]
+    public async Task<IActionResult> ListarLimites(CancellationToken ct) =>
+        (await service.ListarLimitesAsync(ct)).ToActionResult(this);
+
+    /// <summary>Sección Notificaciones: el sonido general (0 apagado, 1 encendido). Se cambia con el PUT de abajo.</summary>
+    [HttpGet("notificaciones")]
+    public async Task<IActionResult> ListarNotificaciones(CancellationToken ct) =>
+        (await service.ListarNotificacionesAsync(ct)).ToActionResult(this);
+
     [HttpPut("{codigo}")]
     public async Task<IActionResult> Actualizar(string codigo, [FromBody] ActualizarParametroRequest request, CancellationToken ct) =>
         (await service.ActualizarAsync(codigo, request, ct)).ToActionResult(this);

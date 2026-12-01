@@ -10,6 +10,7 @@ using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Infrastructure.Services.Notificaciones;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Configuracion;
 using static SistemaEnvios.Tests.Services.Custodia.CambioDeChoferEnRutaTests;
 
 namespace SistemaEnvios.Tests.Services.Custodia;
@@ -57,6 +58,32 @@ public sealed class MonitorCustodiaServiceTests
         var r = await Monitor(db, Transportacion()).ConsultarEventosAsync(new ConsultarEventosCustodiaRequest());
 
         Assert.Single(r.Value!.Items);
+    }
+
+    [Fact]
+    public async Task Eventos_PorDefecto_UsaLosDiasConfigurados()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EntregadoAChofer);
+        await EventoAsync(db, envio, TiposEventoCustodia.Escaneo, AhoraUtc.AddMinutes(-5)); // hoy
+        await EventoAsync(db, envio, TiposEventoCustodia.Escaneo, AhoraUtc.AddDays(-2));    // anteayer
+        await EventoAsync(db, envio, TiposEventoCustodia.Escaneo, AhoraUtc.AddDays(-9));
+
+        // Configuración → Límites de operación: 2 días (ayer y hoy).
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.DiasHistorialPorDefecto, 2);
+        Assert.Single((await Monitor(db, Transportacion()).ConsultarEventosAsync(new ConsultarEventosCustodiaRequest())).Value!.Items);
+
+        // 30 días: entran los tres.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.DiasHistorialPorDefecto, 30);
+        Assert.Equal(3, (await Monitor(db, Transportacion()).ConsultarEventosAsync(new ConsultarEventosCustodiaRequest())).Value!.Items.Count);
+
+        // Con fechas en la consulta, el valor por omisión no cuenta.
+        var conFechas = await Monitor(db, Transportacion()).ConsultarEventosAsync(new ConsultarEventosCustodiaRequest
+        {
+            Desde = HoyRd.AddDays(-2), Hasta = HoyRd
+        });
+        Assert.Equal(2, conFechas.Value!.Items.Count);
     }
 
     [Fact]

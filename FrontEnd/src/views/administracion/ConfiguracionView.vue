@@ -1,15 +1,29 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Boxes, History, Link2, Tags, Timer, Truck } from "lucide-vue-next";
+import {
+  BellRing,
+  Boxes,
+  Gauge,
+  History,
+  Link2,
+  QrCode,
+  Tags,
+  Timer,
+  Truck,
+} from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import SeccionAlertas from "@/components/configuracion/SeccionAlertas.vue";
+import SeccionCodigosQr from "@/components/configuracion/SeccionCodigosQr.vue";
 import SeccionGlpi from "@/components/configuracion/SeccionGlpi.vue";
+import SeccionLimites from "@/components/configuracion/SeccionLimites.vue";
+import SeccionNotificaciones from "@/components/configuracion/SeccionNotificaciones.vue";
 import SeccionTransportePrivado from "@/components/configuracion/SeccionTransportePrivado.vue";
 import SeccionTiposEquipo from "@/components/configuracion/SeccionTiposEquipo.vue";
 import SeccionTiposIncidencia from "@/components/configuracion/SeccionTiposIncidencia.vue";
 import SeccionHistorial from "@/components/configuracion/SeccionHistorial.vue";
 import { configuracionService, EVENTO_GLPI_CAMBIADA } from "@/services/configuracionService";
+import { parametroService } from "@/services/parametroService";
 import "@/components/configuracion/configuracion.css";
 
 /**
@@ -24,11 +38,38 @@ const SECCIONES = [
   {
     clave: "alertas",
     titulo: "Alertas de custodia",
-    resumen: "Cuándo avisar y cuándo vence un QR",
+    resumen: "Cuándo avisar de algo pendiente",
     descripcion:
       "Los tiempos con los que el sistema vigila los equipos que van con un chofer. Los cambios aplican en la próxima revisión, sin reiniciar nada.",
     icono: Timer,
     componente: SeccionAlertas,
+  },
+  {
+    clave: "codigos-qr",
+    titulo: "Códigos QR",
+    resumen: "Cuánto dura cada código antes de vencer",
+    descripcion:
+      "Cada código guarda su vencimiento al generarse: un cambio vale para los códigos que se generen desde ese momento.",
+    icono: QrCode,
+    componente: SeccionCodigosQr,
+  },
+  {
+    clave: "limites",
+    titulo: "Límites de operación",
+    resumen: "Topes y mínimos del trabajo diario",
+    descripcion:
+      "Cuántos envíos lleva un chofer por salida, cuántos equipos se asignan de una vez, el largo mínimo de los motivos y los días que muestran los historiales.",
+    icono: Gauge,
+    componente: SeccionLimites,
+  },
+  {
+    clave: "notificaciones",
+    titulo: "Notificaciones",
+    resumen: "Sonido de los avisos nuevos",
+    descripcion:
+      "El interruptor general del sonido. Apagado, ningún aviso nuevo suena para nadie; encendido, cada usuario lo decide en su dispositivo.",
+    icono: BellRing,
+    componente: SeccionNotificaciones,
   },
   {
     clave: "glpi",
@@ -87,13 +128,17 @@ const abrir = (clave) => router.replace({ query: { ...route.query, seccion: clav
 // Estado de los interruptores para la lista de la izquierda.
 const glpi = ref(null);
 const privado = ref(null);
+const sonido = ref(null);
 async function cargarResumen() {
-  const [g, p] = await Promise.allSettled([
+  const [g, p, n] = await Promise.allSettled([
     configuracionService.glpi(),
     configuracionService.transportePrivado(),
+    parametroService.listarNotificaciones(),
   ]);
   if (g.status === "fulfilled") glpi.value = g.value.data;
   if (p.status === "fulfilled") privado.value = p.value.data;
+  if (n.status === "fulfilled")
+    sonido.value = n.value.data.find((x) => x.codigo === "SONIDO_NOTIFICACIONES_ACTIVO") || null;
 }
 
 function estadoDe(clave) {
@@ -107,6 +152,10 @@ function estadoDe(clave) {
     return privado.value.activo
       ? { texto: "Activo", tono: "on" }
       : { texto: "Desactivado", tono: "off" };
+  if (clave === "notificaciones" && sonido.value)
+    return sonido.value.valor
+      ? { texto: "Con sonido", tono: "on" }
+      : { texto: "Sin sonido", tono: "off" };
   return null;
 }
 

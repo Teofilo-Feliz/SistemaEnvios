@@ -11,6 +11,7 @@ import { catalogoService } from "@/services/catalogoService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
+import { useReglasStore } from "@/stores/reglasStore";
 import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { colorEvento, enlaceMapa, EVENTOS_CUSTODIA } from "@/utils/eventosCustodia";
@@ -19,6 +20,7 @@ import { colorEvento, enlaceMapa, EVENTOS_CUSTODIA } from "@/utils/eventosCustod
 // confirmación y alerta con sus filtros. Cada perfil ve lo de su alcance (lo decide el backend).
 const ui = useUiStore();
 const auth = useAuthStore();
+const reglas = useReglasStore().reglas;
 
 // Día calendario local (el navegador está en hora de RD, igual que el backend cuenta "hoy").
 const dia = (fecha) => fecha.toLocaleDateString("en-CA");
@@ -29,7 +31,8 @@ const hace = (dias) => {
 };
 
 const filtros = reactive({
-  desde: hace(6),
+  // Los últimos N días contando hoy; N lo fija el superadministrador (Límites de operación).
+  desde: hace(reglas.diasHistorialPorDefecto - 1),
   hasta: hace(0),
   ubicacionId: "",
   choferInternoId: "",

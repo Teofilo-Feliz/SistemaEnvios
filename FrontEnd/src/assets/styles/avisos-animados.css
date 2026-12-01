@@ -1,0 +1,109 @@
+/*
+ * Movimiento de los avisos (useAvisoDeNuevas): la campana se mueve un instante y el contador late
+ * cuando llega algo nuevo; la notificación nueva entra deslizándose y queda resaltada unos
+ * segundos; los toasts entran y salen suaves. Solo colores que ya usa el sistema. Con
+ * "reducir movimiento" en el sistema operativo, nada se mueve (el resaltado sí queda: es color).
+ */
+
+/* Campana: un vaivén corto desde el borde de arriba, como una campana de verdad. */
+.campana-nueva > svg {
+  transform-origin: 50% 2px;
+  animation: campana-vaiven 0.9s ease-in-out;
+}
+@keyframes campana-vaiven {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  15% {
+    transform: rotate(14deg);
+  }
+  30% {
+    transform: rotate(-12deg);
+  }
+  45% {
+    transform: rotate(8deg);
+  }
+  60% {
+    transform: rotate(-5deg);
+  }
+  75% {
+    transform: rotate(2deg);
+  }
+}
+
+/* Contador: dos latidos. */
+.campana-nueva > span {
+  animation: contador-latido 0.6s ease-in-out 2;
+}
+@keyframes contador-latido {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.25);
+  }
+}
+
+/* Notificación nueva: entra desde la derecha y queda con el fondo claro del tono primario
+   (#e6eef2, el de .tone-primary) hasta que se quita la clase; al quitarla el fondo se desvanece
+   en 0,8 s mientras dura .se-apaga (useAvisoDeNuevas). La transición lenta va solo en esas dos
+   clases: en una fila normal el fondo del puntero cambia al instante.
+   El panel de Trámite (PanelAvisos) usa la misma animación desde su estilo propio. */
+.notification-item.es-nueva,
+.notification-item.se-apaga {
+  transition: background-color 0.8s ease;
+}
+.notification-item.es-nueva {
+  background-color: #e6eef2;
+  animation: aviso-entra 0.35s ease-out;
+}
+@keyframes aviso-entra {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Toasts (ToastContainer): entran desde abajo y salen hacia la derecha. */
+.toast-enter-active,
+.toast-leave-active {
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+.toast-enter-from {
+  opacity: 0;
+  transform: translateY(12px);
+}
+.toast-leave-to {
+  opacity: 0;
+  transform: translateX(24px);
+}
+.toast-move {
+  transition: transform 0.25s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campana-nueva > svg,
+  .campana-nueva > span,
+  .notification-item.es-nueva {
+    animation: none;
+  }
+  .notification-item.es-nueva,
+  .notification-item.se-apaga,
+  .toast-enter-active,
+  .toast-leave-active,
+  .toast-move {
+    transition: none;
+  }
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: none;
+  }
+}

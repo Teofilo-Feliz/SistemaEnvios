@@ -14,6 +14,7 @@ import { notificacionService } from "@/services/notificacionService";
 import { useUiStore } from "@/stores/uiStore";
 import { avisar, confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { recepcionService } from "@/services/recepcionService";
+import { recepcionTramiteService } from "@/services/recepcionTramiteService";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { volverAPrimeraPagina } from "@/composables/useFiltroAvanzado";
 import {
@@ -51,12 +52,23 @@ const respaldoEnvios = ref([]);
 const respaldoPage = ref(1);
 const respaldoTotal = ref(0);
 
+// Los envíos de Trámite que quedaron sin traslado activo (huérfanos), según el servidor. Un
+// RECIBIDO_TRAMITE_ARCHIVO que no está aquí lo lleva Trámite y todavía no marcó «Entregué en
+// Tecnología»: no hay nada que recibir aún y no se ofrece la acción. null si no se pudo saber (o la
+// pantalla no recibe de Trámite): entonces se ofrece y "Recibir de Trámite" explica qué pasa.
+const huerfanos = ref(null);
+
 function aFilas(lista, { estados, textoAccion, textoAccionTramite }) {
   return lista.map((x) => {
     const codigo = codigoDe(x.estadoEnvioId);
     // Lo que entregó Trámite y Archivo se recibe en "Recibir de Trámite", no en la recepción
     // individual: el servidor ya la rechaza para estos envíos.
     const deTramite = esEntregaDeTramite(codigo, x);
+    const loLlevaTramite =
+      deTramite &&
+      codigo === "RECIBIDO_TRAMITE_ARCHIVO" &&
+      huerfanos.value !== null &&
+      !huerfanos.value.has(x.envioId);
     // El botón depende del estado de ESTA fila, no solo de la pantalla. Antes bastaba con que la
     // vista tuviera acción para pintarlo en todas, así que la tabla ofrecía una acción cada vez
     // que llegaba un envío que no tocaba: un filtro que no se aplicó, una fila que cambió de
@@ -70,7 +82,7 @@ function aFilas(lista, { estados, textoAccion, textoAccionTramite }) {
       transport: x.nombreTipoTransporte || "Sin indicar",
       description: x.observaciones || "Sin descripción",
       status: codigo,
-      canConfirm: accionable,
+      canConfirm: accionable && !loLlevaTramite,
       confirmTitle: deTramite && textoAccionTramite ? textoAccionTramite : textoAccion,
       deTramite,
     };
@@ -86,35 +98,43 @@ async function load() {
   if (!vista.value) return;
   loading.value = true;
   try {
-    const [enviosPagina, estados, notificaciones, respaldoPagina] = await Promise.all([
-      // Solo los estados de esta pantalla: así el total y la paginación son los suyos y no los
-      // de un montón mezclado.
-      envioService.paged({
-        page: page.value,
-        pageSize,
-        estadoCodigos: vista.value.estados,
-        // Solo la pantalla "En camino" la declara: EN_TRANSITO también lo usan los envíos
-        // institucionales, que van camino de Transportación y no son asunto de este módulo.
-        estrategiaTransporte: vista.value.estrategia,
-      }),
-      catalogoService.allStates(),
-      notificacionService.listTechnology({ pageSize: 1 }),
-      // Se pide aunque esté plegada: el encabezado dice cuántos hay sin tener que abrirla.
-      respaldo.value
-        ? envioService.paged({
-            page: respaldoPage.value,
-            pageSize,
-            estadoCodigos: respaldo.value.estados,
-            estrategiaTransporte: respaldo.value.estrategia,
-          })
-        : null,
-    ]);
+    const [enviosPagina, estados, notificaciones, respaldoPagina, pendientesTramite] =
+      await Promise.all([
+        // Solo los estados de esta pantalla: así el total y la paginación son los suyos y no los
+        // de un montón mezclado.
+        envioService.paged({
+          page: page.value,
+          pageSize,
+          estadoCodigos: vista.value.estados,
+          // Solo la pantalla "En camino" la declara: EN_TRANSITO también lo usan los envíos
+          // institucionales, que van camino de Transportación y no son asunto de este módulo.
+          estrategiaTransporte: vista.value.estrategia,
+        }),
+        catalogoService.allStates(),
+        notificacionService.listTechnology({ pageSize: 1 }),
+        // Se pide aunque esté plegada: el encabezado dice cuántos hay sin tener que abrirla.
+        respaldo.value
+          ? envioService.paged({
+              page: respaldoPage.value,
+              pageSize,
+              estadoCodigos: respaldo.value.estados,
+              estrategiaTransporte: respaldo.value.estrategia,
+            })
+          : null,
+        // Para saber qué RECIBIDO_TRAMITE_ARCHIVO quedó huérfano; si falla, la lista se carga igual.
+        vista.value.recibirDeTramite
+          ? recepcionTramiteService.pendientes().catch(() => null)
+          : null,
+      ]);
     shipments.value = filas(enviosPagina);
     totalItems.value = aPagina(enviosPagina).totalItems;
     states.value = estados;
     notificationCount.value = aPagina(notificaciones).totalItems;
     respaldoEnvios.value = respaldoPagina ? filas(respaldoPagina) : [];
     respaldoTotal.value = respaldoPagina ? aPagina(respaldoPagina).totalItems : 0;
+    huerfanos.value = pendientesTramite
+      ? new Set((pendientesTramite.data?.sinDeclarar ?? []).map((x) => x.envioId))
+      : null;
     // Se abre sola si viene del aviso (?respaldo=1).
     if (respaldoTotal.value > 0 && route.query.respaldo) {
       respaldoAbierto.value = true;
@@ -254,6 +274,8 @@ async function recibirLote() {
 function confirmar(row) {
   if (vista.value?.accion === "recibir") return recibirEnvio(row);
   if (vista.value?.accion !== "verificar") return;
+  // La lista no dice si Trámite tiene el envío (traslado activo) o quedó huérfano: "Recibir de
+  // Trámite" lo pregunta al servidor y pide el QR o el código, o el motivo solo si es huérfano.
   if (row.deTramite) return router.push(rutaRecibirDeTramite(row.id));
   return router.push(`/tecnologia/recepciones/${row.id}`);
 }

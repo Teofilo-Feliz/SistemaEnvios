@@ -16,8 +16,8 @@ public sealed record ResultadoRevalidacionGlpi(int Validados, int Rechazados, bo
 /// <summary>
 /// Lo que pasa con los tickets que entraron sin validar cuando GLPI vuelve:
 /// - Con la validación encendida, los valida por lotes. Los rechazados quedan marcados con el motivo
-///   y se avisa a Tecnología una sola vez; se vuelven a probar una vez al día, por si los corrigieron
-///   en GLPI.
+///   y se avisa a Tecnología una sola vez; se vuelven a probar cada DIAS_REVALIDACION_RECHAZO_GLPI
+///   días (uno si falta el parámetro), por si los corrigieron en GLPI.
 /// - Con la validación apagada, pregunta si GLPI ya responde y se lo avisa al Global una vez por
 ///   cada vez que se apagó. No la enciende: eso lo decide una persona.
 /// Nunca toca el flujo del envío.
@@ -35,9 +35,6 @@ public sealed class ProcesadorRevalidacionGlpi(
     /// <summary>Tickets por vuelta. Acota lo que se le pide a GLPI de una vez.</summary>
     public const int Lote = 50;
 
-    /// <summary>Un rechazo vigente se vuelve a preguntar después de este tiempo.</summary>
-    public static readonly TimeSpan EsperaTrasRechazo = TimeSpan.FromDays(1);
-
     /// <summary>Ticket para preguntar si GLPI responde. Da igual si existe: un 404 también es respuesta.</summary>
     private const int TicketDePrueba = 1;
 
@@ -47,7 +44,11 @@ public sealed class ProcesadorRevalidacionGlpi(
         if (!await ValidacionGlpi.EstaActivaAsync(db, ct))
             return await VigilarRegresoAsync(ahora, ct);
 
-        var limiteRechazo = ahora - EsperaTrasRechazo;
+        // Un rechazo vigente se vuelve a preguntar pasados DIAS_REVALIDACION_RECHAZO_GLPI días
+        // (Configuración → GLPI; uno si falta el parámetro).
+        var diasEspera = await ParametroVigente.ValorAsync(db, ParametrosSistemaCodigos.DiasRevalidacionRechazoGlpi,
+            ParametrosSistemaPorOmision.DiasRevalidacionRechazoGlpi, ct);
+        var limiteRechazo = ahora.AddDays(-diasEspera);
         var pendientes = await db.EnvioEquipos.AsNoTracking()
             .Where(x => x.TicketSinValidar
                 && (x.MotivoRechazoTicket == null || x.FechaRevisionTicket == null || x.FechaRevisionTicket <= limiteRechazo))

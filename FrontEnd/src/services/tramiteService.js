@@ -9,8 +9,10 @@ export const tramiteService = {
   /**
    * { porRecoger, llevoEncima, deCompaneros, porConfirmar }: las tres primeras, envíos con sus
    * equipos; porConfirmar, lotes entregados que Tecnología aún no confirma: [{ token, codigo,
-   * venceEn, vencido, envios }]. Lo entregado antes del QR llega sin token (token, codigo y venceEn
-   * nulos, vencido false): para mostrarle un código se renueva por envío.
+   * venceEn, vencido, entregadoPor, envios, tieneCodigo }]. Lo entregado antes del QR llega sin token
+   * (token, codigo y venceEn nulos, vencido y tieneCodigo false): para mostrarle un código se renueva
+   * por envío. El superadministrador (Global) recibe los lotes de todos, para poder renovarlos, pero
+   * los ajenos sin token ni código (tieneCodigo dice si hay): los obtiene al renovar, y queda registrado.
    */
   obtenerPendientes: () => api.get("/tramite/pendientes"),
   /**
@@ -37,13 +39,17 @@ export const tramiteService = {
   entregarEnNombre: (envioId, motivo) =>
     api.post("/tramite/entregar-en-nombre", { envioId, motivo }),
   /**
-   * Vuelve a mostrar el código de un lote por confirmar; si venció, el servidor genera otro.
+   * Vuelve a mostrar el código de un lote por confirmar; si venció, el servidor genera otro. Lo
+   * puede hacer quien entregó, el dueño del traslado o el superadministrador.
    * Responde como `entregar`.
    */
   renovarEntrega: (token) => api.post(`/tramite/entrega/${encodeURIComponent(token)}/renovar`),
   /** Lo mismo para lo entregado antes del QR (lote sin token): genera el código de ese envío. */
   renovarEntregaPorEnvio: (envioId) => api.post(`/tramite/entrega/envio/${envioId}/renovar`),
-  /** Por día (aaaa-mm-dd, hora local). Sin fechas, el servidor da los últimos siete días. */
+  /**
+   * Por día (aaaa-mm-dd, hora local). Sin fechas, el servidor da los últimos
+   * DIAS_HISTORIAL_POR_DEFECTO días (Configuración › Límites de operación).
+   */
   obtenerHistorial: (desde, hasta) => {
     const params = {};
     if (desde) params.desde = desde;

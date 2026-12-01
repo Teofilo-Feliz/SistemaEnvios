@@ -7,6 +7,7 @@ import logoTexto from "@/assets/img/rehabilitacion-texto-blanco.png";
 import { useAuthStore } from "@/stores/authStore";
 import { notificacionService } from "@/services/notificacionService";
 import { aPagina, filas } from "@/services/paginacion";
+import { useAvisoDeNuevas } from "@/composables/useAvisoDeNuevas";
 import PanelAvisos from "@/components/tramite/PanelAvisos.vue";
 import ToastContainer from "@/components/common/ToastContainer.vue";
 import "@/assets/styles/pantalla-movil.css";
@@ -25,11 +26,16 @@ const total = ref(0);
 const cargandoAvisos = ref(false);
 const errorAvisos = ref("");
 const panelAbierto = ref(false);
+// Lo nuevo entre una consulta y otra, igual que en la campana del sistema.
+const { registrar, nuevas, campanaAnimada, marcarVistas } = useAvisoDeNuevas({
+  visible: () => panelAbierto.value,
+});
 async function contarAvisos() {
   cargandoAvisos.value = true;
   try {
     const respuesta = await notificacionService.mias({ pageSize: 20 });
     lista.value = filas(respuesta);
+    registrar(lista.value);
     total.value = aPagina(respuesta).totalItems || lista.value.length;
     errorAvisos.value = "";
   } catch (e) {
@@ -44,6 +50,9 @@ const etiquetaCampana = computed(() =>
 );
 function abrirPanel() {
   panelAbierto.value = true;
+  // Lo que llegó con el panel cerrado se resalta desde ahora; lo que llegue con él abierto,
+  // desde que llega (registrar lo sabe por `visible`).
+  marcarVistas();
   contarAvisos();
 }
 watch(
@@ -87,6 +96,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="chofer-salir notification-button"
+        :class="{ 'campana-nueva': campanaAnimada }"
         :aria-label="etiquetaCampana"
         aria-haspopup="dialog"
         :aria-expanded="panelAbierto"
@@ -104,6 +114,7 @@ onBeforeUnmount(() => {
     <PanelAvisos
       :abierto="panelAbierto"
       :avisos="lista"
+      :nuevas="nuevas"
       :cargando="cargandoAvisos"
       :error="errorAvisos"
       @cerrar="panelAbierto = false"

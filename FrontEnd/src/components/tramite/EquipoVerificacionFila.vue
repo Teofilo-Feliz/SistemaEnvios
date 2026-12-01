@@ -1,12 +1,14 @@
 <script setup>
 import { computed } from "vue";
 import { RESULTADOS_EQUIPO } from "@/services/tramiteService";
+import { MAX_CARACTERES_MOTIVO, useReglasStore } from "@/stores/reglasStore";
 
 /**
  * Un equipo al recoger: Recibido, Incompleto, Dañado o Falta. Nada viene marcado: hay que mirar
  * cada equipo y tocar su resultado. Todo lo que no es Recibido pide escribir qué pasó (el servidor
- * exige 3 a 500 caracteres, contados sin los espacios de los extremos). Incompleto es "está, pero
- * le falta algo" (la fuente, el cargador): se lleva igual. Falta es que el equipo no está.
+ * exige del mínimo configurado a 500 caracteres, contados sin los espacios de los extremos).
+ * Incompleto es "está, pero le falta algo" (la fuente, el cargador): se lleva igual. Falta es que
+ * el equipo no está.
  */
 const props = defineProps({
   equipo: { type: Object, required: true },
@@ -15,11 +17,12 @@ const props = defineProps({
 });
 const emit = defineEmits(["update:resultado", "update:comentario"]);
 
-// La misma regla que usa TramiteRecoger para habilitar "Confirmar".
-const MINIMO_COMENTARIO = 3;
+// La misma regla que usan las pantallas para habilitar "Confirmar": el mínimo lo fija el
+// superadministrador (Configuración › Límites de operación).
+const reglas = useReglasStore().reglas;
 const pideComentario = computed(() => Boolean(props.resultado) && props.resultado !== "Recibido");
 const comentarioCorto = computed(
-  () => pideComentario.value && (props.comentario ?? "").trim().length < MINIMO_COMENTARIO,
+  () => pideComentario.value && (props.comentario ?? "").trim().length < reglas.minCaracteresMotivo,
 );
 const idComentario = computed(() => `comentario-${props.equipo.envioEquipoId}`);
 // Lo que se pregunta depende de lo marcado: a un incompleto se le pregunta qué le falta.
@@ -60,14 +63,14 @@ const pregunta = computed(() => PREGUNTAS[props.resultado] ?? PREGUNTAS.Falta);
         :id="idComentario"
         :value="comentario"
         rows="2"
-        maxlength="500"
+        :maxlength="MAX_CARACTERES_MOTIVO"
         :placeholder="pregunta.ejemplo"
         :aria-invalid="comentarioCorto"
         :aria-describedby="`${idComentario}-ayuda`"
         @input="emit('update:comentario', $event.target.value)"
       />
       <small :id="`${idComentario}-ayuda`" :class="{ falta: comentarioCorto }"
-        >Escribe qué pasó (mínimo 3 caracteres)</small
+        >Escribe qué pasó (mínimo {{ reglas.minCaracteresMotivo }} caracteres)</small
       >
     </div>
   </div>

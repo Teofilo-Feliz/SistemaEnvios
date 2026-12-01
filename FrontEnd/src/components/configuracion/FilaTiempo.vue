@@ -183,7 +183,8 @@ async function guardar() {
   box-shadow: 0 0 0 3px #3d5f7014;
 }
 .unidad {
-  width: 60px;
+  /* min-width y no width: "caracteres" o "equipos" (Límites de operación) no caben en 60 px. */
+  min-width: 60px;
   color: var(--muted);
   font-size: 13px;
 }

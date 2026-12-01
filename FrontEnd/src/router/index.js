@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import AppLayout from "@/layouts/AppLayout.vue";
 import { useAuthStore } from "@/stores/authStore";
+import { useReglasStore } from "@/stores/reglasStore";
 import { rutaPermitida } from "@/config/modulos";
 import { userManager } from "@/services/authService";
 const PlaceholderView = () => import("@/views/PlaceholderView.vue");
@@ -317,8 +318,11 @@ const routes = [
       {
         path: "preferencias",
         name: "preferences",
-        component: PlaceholderView,
-        meta: { permission: "envios.consultar", title: "Preferencias" },
+        // Preferencias de este dispositivo (hoy, el sonido de las notificaciones). Cualquier
+        // usuario con la campana la necesita: también Trámite y Archivo (tramite.traslado), que
+        // además tiene el mismo interruptor al pie de su panel de avisos.
+        component: () => import("@/views/perfil/PreferenciasView.vue"),
+        meta: { permission: ["envios.consultar", "tramite.traslado"], title: "Preferencias" },
       },
     ],
   },
@@ -373,7 +377,8 @@ const routes = [
         name: "tramite-inicio",
         component: () => import("@/views/tramite/TramiteInicio.vue"),
         // El superadministrador (Global) la abre en solo consulta para supervisar: el backend le
-        // deja leer (política tramite.consulta) pero no operar.
+        // deja leer (política tramite.consulta) pero no operar; sí volver a mostrar o generar el
+        // código de una entrega por confirmar (política tramite.renovar), para destrabar la ajena.
         meta: { permission: ["tramite.traslado", "envios.consultar"] },
       },
       {
@@ -420,7 +425,12 @@ router.beforeEach(async (to) => {
   if (!auth.isAuthenticated) await auth.checkSession();
   // Los permisos efectivos los resuelve el backend a partir de la posicion: sin el perfil
   // cargado, auth.can() responderia con los permisos de otra aplicacion que trae el token.
-  if (auth.isAuthenticated && !auth.perfil) await auth.cargarPerfil();
+  // Las reglas configurables (mínimo de un motivo, topes, días del historial) llegan antes de abrir
+  // la primera pantalla, para que la que calcula un rango inicial o avisa un mínimo ya use el valor
+  // vigente; van a la par con el perfil, que no las necesita. Después se actualizan en segundo
+  // plano al navegar, sin esperar (reglasStore). Si fallan, quedan los valores de siempre.
+  if (auth.isAuthenticated)
+    await Promise.all([auth.perfil ? null : auth.cargarPerfil(), useReglasStore().cargar()]);
   // Con AuthManager configurado, /login no es una pantalla: se inicia sesión en AuthManager.
   // Un enlace o marcador viejo a /login mostraba el botón "Continuar con AuthManager" en vez de
   // llevar directo. Excepción: si se llegó aquí porque falló el retorno de AuthManager

@@ -94,7 +94,7 @@ public sealed record EntregaLoteResponse(int Entregados, IReadOnlyList<string> N
 /// </summary>
 /// <param name="Token">El mismo para todo el lote; va en el QR.</param>
 /// <param name="Codigo">6 caracteres sin 0/O/1/I/L, para escribirlo si la cámara no lee el QR.</param>
-/// <param name="VenceEn">Hasta cuándo sirve el QR (HORAS_VENCIMIENTO_QR); después el chofer puede renovarlo.</param>
+/// <param name="VenceEn">Hasta cuándo sirve el QR (el que guardó al generarse, con MIN_VENCIMIENTO_CODIGO_SEDE); después el chofer puede renovarlo.</param>
 public sealed record EntregaSedeResponse(
     int Entregados, IReadOnlyList<string> NumerosEnvio, Guid Token, string Codigo, DateTime VenceEn);
 

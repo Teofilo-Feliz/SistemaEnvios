@@ -41,7 +41,10 @@ public sealed class NotificacionesCustodiaTests
         var e = await EscenarioCustodia.CrearAsync(db);
         await ParametrosSistemaServiceTests.SembrarAsync(db);
         var envio = await EntregarAsync(e);
-        (await db.AsignacionesChofer.SingleAsync()).FechaEntrega = DateTime.UtcNow.AddHours(-25);
+        // Entregado hace 25 h con un QR de 24 h: el vencimiento guardado también se corre.
+        var asignacion = await db.AsignacionesChofer.SingleAsync();
+        asignacion.FechaEntrega = DateTime.UtcNow.AddHours(-25);
+        asignacion.VenceQr = asignacion.FechaEntrega.AddHours(24);
         await db.SaveChangesAsync();
 
         await Procesar(db);
@@ -113,7 +116,10 @@ public sealed class NotificacionesCustodiaTests
         var e = await EscenarioCustodia.CrearAsync(db);
         await ParametrosSistemaServiceTests.SembrarAsync(db);
         var envio = await EntregarAsync(e);
-        (await db.AsignacionesChofer.SingleAsync()).FechaEntrega = DateTime.UtcNow.AddHours(-25);
+        // Entregado hace 25 h con un QR de 24 h: el vencimiento guardado también se corre.
+        var asignacion = await db.AsignacionesChofer.SingleAsync();
+        asignacion.FechaEntrega = DateTime.UtcNow.AddHours(-25);
+        asignacion.VenceQr = asignacion.FechaEntrega.AddHours(24);
         await db.SaveChangesAsync();
         await Procesar(db);
         Assert.Single((await Campana(db, Filial())).Items);

@@ -27,6 +27,6 @@ public sealed record EntregaChoferEstadoResponse(
     int? EntregadoPorChoferInternoId = null,
     // Quién dio fe de que el chofer tiene los equipos: él, Transportación (manual) o quien entregó (declarada).
     TipoConfirmacionChoferEnum? TipoConfirmacion = null,
-    // Cuándo vence el QR si nadie lo escanea (HORAS_VENCIMIENTO_QR). Null si ya se escaneó —un QR
+    // Cuándo vence el QR si nadie lo escanea (VenceQr, MIN_VENCIMIENTO_QR_CHOFER). Null si ya se escaneó —un QR
     // escaneado no vence por tiempo— o si la entrega ya no está pendiente.
     DateTime? FechaVencimiento = null);

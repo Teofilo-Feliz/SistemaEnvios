@@ -32,13 +32,23 @@ public static class ConsultaHistorialConfiguracion
     public static IQueryable<FilaHistorialConfiguracion> Construir(SistemaEnviosDbContext db, string? seccion)
     {
         var codigosGlpi = ParametrosSistemaCodigos.DeGlpi;
+        var codigosQr = ParametrosSistemaCodigos.DeCodigosQr;
+        var codigosLimites = ParametrosSistemaCodigos.DeLimites;
+        var codigosNotificaciones = ParametrosSistemaCodigos.DeNotificaciones;
 
+        // Lo que no es de GLPI, de los códigos QR, de Límites ni de Notificaciones es una alerta,
+        // incluido el historial del parámetro en horas que los tres vencimientos reemplazaron
+        // (20261202_CodigosQrConfigurables.sql): se dejó tal cual.
         var parametros = db.ParametrosSistemaHistorial
             .Select(x => new FilaHistorialConfiguracion
             {
                 Id = x.ParametroSistemaHistorialId,
                 Codigo = x.Codigo,
-                Seccion = codigosGlpi.Contains(x.Codigo) ? SeccionesConfiguracion.Glpi : SeccionesConfiguracion.Alertas,
+                Seccion = codigosGlpi.Contains(x.Codigo) ? SeccionesConfiguracion.Glpi
+                    : codigosQr.Contains(x.Codigo) ? SeccionesConfiguracion.CodigosQr
+                    : codigosLimites.Contains(x.Codigo) ? SeccionesConfiguracion.Limites
+                    : codigosNotificaciones.Contains(x.Codigo) ? SeccionesConfiguracion.Notificaciones
+                    : SeccionesConfiguracion.Alertas,
                 Elemento = null,
                 Anterior = null,
                 Nuevo = null,

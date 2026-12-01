@@ -11,6 +11,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
@@ -26,7 +27,6 @@ public sealed class MonitorCustodiaService(
 {
     public const int RangoMaximoDias = 92;
     public const int MaximoExportacion = 50_000;
-    private const int DiasPorDefecto = 7;
 
     /// <summary>República Dominicana no tiene horario de verano: siempre UTC−4.</summary>
     private static readonly TimeSpan DesfaseRd = TimeSpan.FromHours(-4);
@@ -206,9 +206,12 @@ public sealed class MonitorCustodiaService(
         var alcanzados = await EnviosAsync(ct);
         if (alcanzados.IsFailure) return Result<Filtrado>.Failure(alcanzados.Error!, alcanzados.ErrorType);
 
-        // Por defecto, los últimos 7 días contando hoy.
+        // Por defecto, los últimos DIAS_HISTORIAL_POR_DEFECTO días contando hoy (Configuración → Límites
+        // de operación; 7 si falta).
+        var dias = await ParametroVigente.ValorAsync(db, ParametrosSistemaCodigos.DiasHistorialPorDefecto,
+            ParametrosSistemaPorOmision.DiasHistorialPorDefecto, ct);
         var hasta = (r.Hasta ?? HoyRd()).Date;
-        var desde = (r.Desde ?? hasta.AddDays(-(DiasPorDefecto - 1))).Date;
+        var desde = (r.Desde ?? hasta.AddDays(-(dias - 1))).Date;
         // Fechas absurdas (año 9999) harían fallar AddDays con un 500.
         if (desde.Year < 2000 || hasta > HoyRd().AddYears(1))
             return Result<Filtrado>.Failure("Revise las fechas: están fuera del rango permitido.", ErrorType.Validation);

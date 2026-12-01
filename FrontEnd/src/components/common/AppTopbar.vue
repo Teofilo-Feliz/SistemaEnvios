@@ -6,6 +6,7 @@ import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
 import { notificacionService } from "@/services/notificacionService";
 import { filas } from "@/services/paginacion";
+import { useAvisoDeNuevas } from "@/composables/useAvisoDeNuevas";
 import AppBreadcrumb from "./AppBreadcrumb.vue";
 import NotificationDropdown from "./NotificationDropdown.vue";
 import UserMenu from "./UserMenu.vue";
@@ -21,6 +22,10 @@ const userWrap = ref(null);
 const route = useRoute();
 const desktopIcon = computed(() => (ui.collapsed ? Menu : PanelLeftClose));
 const notificationCount = computed(() => notifications.value.length);
+// Lo nuevo entre una consulta y otra: suena (si está permitido), mueve la campana y se resalta.
+const { registrar, nuevas, apagando, campanaAnimada, marcarVistas } = useAvisoDeNuevas({
+  visible: () => showNotifications.value,
+});
 
 function toggleMenu() {
   if (window.innerWidth < 1024) ui.mobileOpen = !ui.mobileOpen;
@@ -35,6 +40,7 @@ async function loadNotifications() {
     // Cada perfil ve lo suyo: el Global, todo; Tecnología, los envíos por retirar; la filial y
     // Transportación, las alertas de custodia (chofer sin confirmar, QR vencido, recepción pendiente).
     notifications.value = filas(await notificacionService.mias({ pageSize: 10 }));
+    registrar(notifications.value);
   } catch {
     notifications.value = [];
   }
@@ -42,7 +48,11 @@ async function loadNotifications() {
 async function toggleNotifications() {
   showNotifications.value = !showNotifications.value;
   showUser.value = false;
-  if (showNotifications.value) await loadNotifications();
+  if (showNotifications.value) {
+    // Lo que llegó con el desplegable cerrado se resalta desde que se abre.
+    marcarVistas();
+    await loadNotifications();
+  }
 }
 
 // Los menús desplegables se cierran como cualquier ventana emergente: con un clic fuera de
@@ -99,11 +109,17 @@ onBeforeUnmount(() => {
       <div ref="notificationsWrap" class="dropdown-wrap">
         <button
           class="icon-btn notification-button"
+          :class="{ 'campana-nueva': campanaAnimada }"
           aria-label="Notificaciones"
           @click="toggleNotifications"
         >
           <Bell :size="20" /><span v-if="notificationCount">{{ notificationCount }}</span></button
-        ><NotificationDropdown v-if="showNotifications" :items="notifications" />
+        ><NotificationDropdown
+          v-if="showNotifications"
+          :items="notifications"
+          :nuevas="nuevas"
+          :apagando="apagando"
+        />
       </div>
       <div ref="userWrap" class="dropdown-wrap">
         <button

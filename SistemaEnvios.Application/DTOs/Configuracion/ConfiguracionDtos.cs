@@ -75,3 +75,20 @@ public sealed class ActualizarTipoIncidenciaRequest
 {
     public string Nombre { get; init; } = "";
 }
+
+/// <summary>
+/// Las reglas que la interfaz necesita conocer (GET api/configuracion/reglas). Las lee cualquier
+/// usuario autenticado; cambiarlas es del superadministrador, desde Configuración. El servidor
+/// valida siempre con el valor vigente: esto es para avisar antes de enviar.
+/// </summary>
+/// <param name="MinCaracteresMotivo">Largo mínimo de un motivo o comentario obligatorio (el máximo es 500, fijo).</param>
+/// <param name="MaxEnviosPorSalida">Envíos que caben en una salida del chofer.</param>
+/// <param name="MaxEquiposPorAsignacion">Equipos que se asignan a una filial de una vez.</param>
+/// <param name="SonidoNotificacionesActivo">Interruptor general del sonido de las notificaciones nuevas.</param>
+/// <param name="DiasHistorialPorDefecto">
+/// Días con que abren los historiales (Monitor de custodia, Trámite y Archivo): las pantallas mandan
+/// las fechas, así que son ellas las que tienen que conocerlo.
+/// </param>
+public sealed record ReglasOperacionResponse(
+    int MinCaracteresMotivo, int MaxEnviosPorSalida, int MaxEquiposPorAsignacion, bool SonidoNotificacionesActivo,
+    int DiasHistorialPorDefecto);

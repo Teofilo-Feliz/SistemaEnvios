@@ -6,6 +6,7 @@ import { tramiteService } from "@/services/tramiteService";
 import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction } from "@/utils/confirm";
 import { useUiStore } from "@/stores/uiStore";
+import { useReglasStore } from "@/stores/reglasStore";
 import EquipoVerificacionFila from "@/components/tramite/EquipoVerificacionFila.vue";
 import "@/assets/styles/verificacion-columnas.css";
 
@@ -33,7 +34,10 @@ const verificacion = reactive({});
 
 const equipos = computed(() => envios.value.flatMap((x) => x.equipos));
 const verificados = computed(() => equipos.value.filter((x) => estado(x).resultado).length);
-const comentarioValido = (v) => v.resultado === "Recibido" || v.comentario.trim().length >= 3;
+// El mínimo lo fija el superadministrador (Configuración › Límites de operación).
+const reglas = useReglasStore().reglas;
+const comentarioValido = (v) =>
+  v.resultado === "Recibido" || v.comentario.trim().length >= reglas.minCaracteresMotivo;
 // Un envío puede no traer equipos que verificar (Transportación reportó todos como faltantes): se
 // recoge igual, así que basta con que haya algún envío y que lo que sí hay esté verificado.
 const listo = computed(

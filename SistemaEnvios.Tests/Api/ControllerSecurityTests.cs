@@ -81,7 +81,9 @@ public sealed class ControllerSecurityTests
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(["PerfilController.Obtener"], marcadas);
+        // Perfil: "quién soy". Reglas de operación: los límites que toda pantalla necesita para avisar
+        // antes de enviar (el chofer y Trámite no tienen envios.consultar); solo lectura.
+        Assert.Equal(["PerfilController.Obtener", "ReglasOperacionController.Obtener"], marcadas);
     }
 
     [Fact]

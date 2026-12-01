@@ -7,11 +7,12 @@ import api from "./api";
  */
 export const recepcionSedeService = {
   /**
-   * { porConfirmar: [lote], enTransito: [envío] }. Un lote es { token, codigo, chofer,
-   * entregadoEn, vencido, envios: [{ envioId, numeroEnvio, filial, entregadoEn, equipos }] }.
+   * { porConfirmar: [lote], enTransito: [envío] }. Un lote es { chofer, entregadoEn, vencido,
+   * tieneCodigo, envios: [{ envioId, numeroEnvio, filial, entregadoEn, equipos }] }. Aquí token y
+   * codigo llegan siempre nulos: el código lo muestra el chofer, no la bandeja.
    */
   pendientes: () => api.get("/transportacion/recepcion-sede/pendientes"),
-  /** El lote del QR del chofer; si venció llega igual, con vencido = true. */
+  /** El lote del QR del chofer (con su token y código); si venció llega igual, con vencido = true. */
   loteToken: (token) => api.get(`/transportacion/recepcion-sede/lote/${encodeURIComponent(token)}`),
   /** El lote del código corto que muestra el chofer (sin distinguir mayúsculas). */
   loteCodigo: (codigo) =>

@@ -52,6 +52,11 @@ public static class TiposEventoCustodia
     public const string RecepcionTecnologiaTramite = "RECEPCION_TECNOLOGIA_TRAMITE";
     /// <summary>Trámite entregó en Tecnología y Tecnología lleva demasiado tiempo sin confirmarlo.</summary>
     public const string AlertaTecnologiaSinConfirmar = "ALERTA_TECNOLOGIA_SIN_CONFIRMAR";
+    /// <summary>
+    /// Alguien que no recogió ni entregó el lote (el superadministrador) mostró o generó su código.
+    /// Queda a su nombre: quien vio el código no puede confirmar esa entrega como Tecnología.
+    /// </summary>
+    public const string CodigoRegenerado = "CODIGO_REGENERADO";
 
     /// <summary>Cada tipo en palabras, para el monitor, la línea de tiempo y el CSV.</summary>
     public static readonly IReadOnlyDictionary<string, string> Titulos = new Dictionary<string, string>
@@ -81,7 +86,8 @@ public static class TiposEventoCustodia
         [RecepcionTransportacion] = "Recibido por Transportación",
         [AlertaSedeSinConfirmar] = "Alerta: entrega en la sede sin confirmar",
         [RecepcionTecnologiaTramite] = "Recibido por Tecnología de Trámite",
-        [AlertaTecnologiaSinConfirmar] = "Alerta: entrega en Tecnología sin confirmar"
+        [AlertaTecnologiaSinConfirmar] = "Alerta: entrega en Tecnología sin confirmar",
+        [CodigoRegenerado] = "Código de entrega mostrado por el superadministrador"
     };
 
     /// <summary>El título del tipo, o el código tal cual si es uno que no está en la lista.</summary>

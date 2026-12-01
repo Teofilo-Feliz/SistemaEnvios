@@ -11,6 +11,7 @@ using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Repositories;
 using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Configuracion;
 
 namespace SistemaEnvios.Tests.Services.Custodia;
 
@@ -285,6 +286,28 @@ public sealed class EntregaTramiteTests
         Assert.Equal([new DateOnly(2026, 11, 26)], soloEl26.Value!.Dias.Select(x => x.Fecha));
         var porDefecto = await Servicio(db, reloj: reloj).ObtenerHistorialAsync(null, null);
         Assert.Equal(3, porDefecto.Value!.Dias.Sum(x => x.Movimientos.Count));
+    }
+
+    [Fact]
+    public async Task Historial_SinFechas_UsaLosDiasConfigurados()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioEnTransportacionAsync(1);
+        // 14:00 UTC del 25 = 10:00 del 25 en RD.
+        var reloj = new RelojDePrueba(new DateTime(2026, 11, 25, 14, 0, 0));
+        await RecogerAsync(db, Servicio(db, reloj: reloj), envio);
+        reloj.Avanzar(TimeSpan.FromDays(2)); // hoy es el 27
+        db.ChangeTracker.Clear();
+
+        // Sin el parámetro, 7 días: se ve.
+        Assert.Single((await Servicio(db, reloj: reloj).ObtenerHistorialAsync(null, null)).Value!.Dias);
+        // Configuración → Límites de operación: 2 días (26 y 27), ya no.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.DiasHistorialPorDefecto, 2);
+        Assert.Empty((await Servicio(db, reloj: reloj).ObtenerHistorialAsync(null, null)).Value!.Dias);
+        // 3 días (25 a 27): otra vez.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.DiasHistorialPorDefecto, 3);
+        Assert.Single((await Servicio(db, reloj: reloj).ObtenerHistorialAsync(null, null)).Value!.Dias);
     }
 
     [Fact]

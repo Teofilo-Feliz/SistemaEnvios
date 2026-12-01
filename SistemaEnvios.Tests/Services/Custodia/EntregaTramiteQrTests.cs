@@ -23,6 +23,9 @@ public sealed class EntregaTramiteQrTests
     private const string RolTramite = "Tramite y Archivo";
     private const string Ana = "Ana Mercedes Peña";
     private const string Luis = "Luis Almonte";
+    /// <summary>Posición que AlcanceDePrueba resuelve a Global (superadministrador).</summary>
+    private const string RolGlobal = "Programador Senior";
+    private static readonly Guid SuperAdmin = Guid.Parse("5a5a5a5a-0000-4000-8000-0000000000ad");
     private const string Alfabeto = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     private static readonly DateTime Inicio = new(2026, 12, 1, 14, 0, 0, DateTimeKind.Utc);
     private static readonly DatosDispositivo Telefono = new("10.1.2.9", "iPhone", null, null);
@@ -58,13 +61,13 @@ public sealed class EntregaTramiteQrTests
     }
 
     [Fact]
-    public async Task Entregar_VenceEnSegunHorasVencimientoQr()
+    public async Task Entregar_VenceEnSegunMinVencimientoCodigoTecnologia()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioEnTransportacionAsync(1);
         await RecogerAsync(db, Servicio(db), envio);
-        await ParametroHorasAsync(db, 6);
+        await ParametroMinutosAsync(db, 6 * 60);
 
         var r = await Servicio(db, reloj: new RelojDePrueba(Inicio)).EntregarAsync(Entrega(envio), Telefono);
 
@@ -92,7 +95,7 @@ public sealed class EntregaTramiteQrTests
         Assert.Equal(1, r.Value!.Entregados);
         Assert.Equal([deLuis.NumeroEnvio], r.Value.NumerosEnvio);
         Assert.NotEqual(propio.Value!.Token, r.Value.Token);
-        Assert.Equal(Inicio.AddHours(VigenciaCodigoEntregaSede.HorasPorOmision), r.Value.VenceEn);
+        Assert.Equal(Inicio.AddMinutes(VigenciaCodigo.MinutosPorOmision), r.Value.VenceEn);
         db.ChangeTracker.Clear();
         var traslado = await db.TrasladosTramite.SingleAsync(x => x.EnvioId == deLuis.EnvioId);
         Assert.Equal(r.Value.Token, traslado.TokenEntrega);
@@ -107,7 +110,7 @@ public sealed class EntregaTramiteQrTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envios = new[] { await e.EnvioEnTransportacionAsync(1), await e.EnvioEnTransportacionAsync(1) };
         await RecogerAsync(db, Servicio(db), envios);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var reloj = new RelojDePrueba(Inicio);
         var entrega = await Servicio(db, reloj: reloj).EntregarAsync(Entrega(envios), Telefono);
         db.ChangeTracker.Clear();
@@ -132,7 +135,7 @@ public sealed class EntregaTramiteQrTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envios = new[] { await e.EnvioEnTransportacionAsync(1), await e.EnvioEnTransportacionAsync(1) };
         await RecogerAsync(db, Servicio(db), envios);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var reloj = new RelojDePrueba(Inicio);
         var entrega = await Servicio(db, reloj: reloj).EntregarAsync(Entrega(envios), Telefono);
         db.ChangeTracker.Clear();
@@ -204,6 +207,43 @@ public sealed class EntregaTramiteQrTests
         Assert.Equal(entrega.Value.Token, quienEntrego.Value!.Token);
     }
 
+    /// <summary>
+    /// El superadministrador (Global) puede refrescar el código de un lote ajeno: sin código
+    /// Tecnología no lo recibe, y quien entregó puede no estar. Por token y por envío.
+    /// </summary>
+    [Fact]
+    public async Task Renovar_Global_LoteDeOtro_Ok()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var reloj = new RelojDePrueba(Inicio);
+        var envio = await e.EnvioEnTransportacionAsync(1);
+        var otro = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Servicio(db), envio, otro);
+        var entrega = await Servicio(db, reloj: reloj).EntregarAsync(Entrega(envio), Telefono);
+        var entregaOtro = await Servicio(db, reloj: reloj).EntregarAsync(Entrega(otro), Telefono);
+        db.ChangeTracker.Clear();
+        reloj.Avanzar(TimeSpan.FromHours(25));
+        TramiteService Global() => Servicio(db, SuperAdmin, "Super Admin", rol: RolGlobal, reloj: reloj);
+
+        var porToken = await Global().RenovarEntregaAsync(entrega.Value!.Token);
+        db.ChangeTracker.Clear();
+        var porEnvio = await Global().RenovarEntregaPorEnvioAsync(otro.EnvioId);
+
+        Assert.True(porToken.IsSuccess, porToken.Error);
+        Assert.NotEqual(entrega.Value.Token, porToken.Value!.Token);
+        Assert.Equal(Inicio.AddHours(25).AddMinutes(1440), porToken.Value.VenceEn);
+        Assert.True(porEnvio.IsSuccess, porEnvio.Error);
+        Assert.NotEqual(entregaOtro.Value!.Token, porEnvio.Value!.Token);
+        db.ChangeTracker.Clear();
+        // El traslado sigue siendo de Ana: renovar no cambia quién entregó.
+        Assert.All(await db.TrasladosTramite.ToListAsync(), x =>
+        {
+            Assert.Equal(EscenarioCustodia.UsuarioTramite, x.UsuarioId);
+            Assert.Null(x.EntregadoPorUsuarioId);
+        });
+    }
+
     [Fact]
     public async Task Renovar_YaRecibido_NotFound()
     {
@@ -254,7 +294,7 @@ public sealed class EntregaTramiteQrTests
         Assert.True(r.IsSuccess, r.Error);
         Assert.NotEqual(Guid.Empty, r.Value!.Token);
         Assert.Matches("^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$", r.Value.Codigo);
-        Assert.Equal(Inicio.AddHours(VigenciaCodigoEntregaSede.HorasPorOmision), r.Value.VenceEn);
+        Assert.Equal(Inicio.AddMinutes(VigenciaCodigo.MinutosPorOmision), r.Value.VenceEn);
         Assert.Equal([envio.NumeroEnvio], r.Value.NumerosEnvio);
         db.ChangeTracker.Clear();
         var traslado = await db.TrasladosTramite.SingleAsync();
@@ -321,8 +361,44 @@ public sealed class EntregaTramiteQrTests
 
         Assert.Equal(entrega.Value!.Token, Assert.Single(ana.Value!.PorConfirmar).Token);
         Assert.Equal(entrega.Value.Token, Assert.Single(luis.Value!.PorConfirmar).Token);
+        // Quien estuvo frente a soporte fue Ana, aunque el traslado sea de Luis.
+        Assert.Equal(Ana, ana.Value.PorConfirmar[0].EntregadoPor);
         Assert.True(tercero.IsSuccess, tercero.Error);
         Assert.Empty(tercero.Value!.PorConfirmar);
+    }
+
+    /// <summary>Global (superadministrador) ve todos los lotes por confirmar, de cualquiera, y quién los entregó.</summary>
+    [Fact]
+    public async Task Pendientes_PorConfirmar_GlobalVeTodos()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var reloj = new RelojDePrueba(Inicio);
+        var deAna = await e.EnvioEnTransportacionAsync(1);
+        var deLuis = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Servicio(db), deAna);
+        await RecogerAsync(db, Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis), deLuis);
+        var loteAna = await Servicio(db, reloj: reloj).EntregarAsync(Entrega(deAna), Telefono);
+        reloj.Avanzar(TimeSpan.FromMinutes(5));
+        var loteLuis = await Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis, reloj: reloj).EntregarAsync(Entrega(deLuis), Telefono);
+        db.ChangeTracker.Clear();
+
+        var global = await Servicio(db, SuperAdmin, "Super Admin", rol: RolGlobal, reloj: reloj).ObtenerPendientesAsync();
+        var ana = await Servicio(db, reloj: reloj).ObtenerPendientesAsync();
+
+        Assert.True(global.IsSuccess, global.Error);
+        // Ve los lotes y quién los entregó, pero no su código: no es suyo (CodigoTramiteSuperadminTests).
+        Assert.True(loteLuis.IsSuccess, loteLuis.Error);
+        Assert.Equal([(deAna.NumeroEnvio, Ana), (deLuis.NumeroEnvio, Luis)],
+            global.Value!.PorConfirmar.Select(x => (x.Envios[0].NumeroEnvio, x.EntregadoPor)));
+        Assert.All(global.Value.PorConfirmar, x =>
+        {
+            Assert.Null(x.Token);
+            Assert.Null(x.Codigo);
+            Assert.True(x.TieneCodigo);
+        });
+        // Los demás de Trámite siguen viendo solo lo suyo.
+        Assert.Equal(loteAna.Value!.Token, Assert.Single(ana.Value!.PorConfirmar).Token);
     }
 
     [Fact]
@@ -389,7 +465,7 @@ public sealed class EntregaTramiteQrTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioEnTransportacionAsync(1);
         await RecogerAsync(db, Servicio(db), envio);
-        await ParametroHorasAsync(db, 2);
+        await ParametroMinutosAsync(db, 2 * 60);
         var reloj = new RelojDePrueba(Inicio);
         var entrega = await Servicio(db, reloj: reloj).EntregarAsync(Entrega(envio), Telefono);
         db.ChangeTracker.Clear();
@@ -406,6 +482,56 @@ public sealed class EntregaTramiteQrTests
         // Se sigue mostrando cuál era: renovarlo es decisión de quien lo abre.
         Assert.Equal(entrega.Value!.Token, lote.Token);
         Assert.Equal(Inicio.AddHours(2), lote.VenceEn);
+    }
+
+    [Fact]
+    public async Task Pendientes_CambioDelParametro_NoMueveElCodigoYaGenerado_YElRenovadoUsaElDeHoy()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Servicio(db), envio);
+        await ParametroMinutosAsync(db, 2 * 60);
+        var reloj = new RelojDePrueba(Inicio);
+        var entrega = await Servicio(db, reloj: reloj).EntregarAsync(Entrega(envio), Telefono);
+        Assert.Equal(Inicio.AddHours(2), (await db.TrasladosTramite.AsNoTracking().SingleAsync()).VenceCodigoEntrega);
+        (await db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia)).Valor = 30;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        reloj.Avanzar(TimeSpan.FromMinutes(90));
+        var antes = Assert.Single((await Servicio(db, reloj: reloj).ObtenerPendientesAsync()).Value!.PorConfirmar);
+        reloj.Avanzar(TimeSpan.FromMinutes(30));
+        db.ChangeTracker.Clear();
+        var renovado = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value!.Token);
+
+        Assert.Equal((Inicio.AddHours(2), false), (antes.VenceEn, antes.Vencido));
+        Assert.True(renovado.IsSuccess, renovado.Error);
+        Assert.NotEqual(entrega.Value.Token, renovado.Value!.Token);
+        // El nuevo nace con el valor de hoy (30 min) y lo guarda.
+        Assert.Equal(reloj.Ahora.AddMinutes(30), renovado.Value.VenceEn);
+        db.ChangeTracker.Clear();
+        Assert.Equal(reloj.Ahora.AddMinutes(30), (await db.TrasladosTramite.SingleAsync()).VenceCodigoEntrega);
+    }
+
+    [Fact]
+    public async Task Pendientes_FilaSinVencimientoGuardado_UsaElParametroVigente()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Servicio(db), envio);
+        await ParametroMinutosAsync(db, 2 * 60);
+        var reloj = new RelojDePrueba(Inicio);
+        Assert.True((await Servicio(db, reloj: reloj).EntregarAsync(Entrega(envio), Telefono)).IsSuccess);
+        (await db.TrasladosTramite.SingleAsync()).VenceCodigoEntrega = null;
+        (await db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia)).Valor = 45;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var lote = Assert.Single((await Servicio(db, reloj: reloj).ObtenerPendientesAsync()).Value!.PorConfirmar);
+
+        Assert.Equal(Inicio.AddMinutes(45), lote.VenceEn);
     }
 
     [Fact]
@@ -429,12 +555,12 @@ public sealed class EntregaTramiteQrTests
         Assert.Equal(encima.EnvioId, Assert.Single(luis.Value!.DeCompaneros).EnvioId);
     }
 
-    private static async Task ParametroHorasAsync(SistemaEnviosDbContext db, int horas)
+    private static async Task ParametroMinutosAsync(SistemaEnviosDbContext db, int minutos)
     {
         db.ParametrosSistema.Add(new ParametroSistema
         {
-            Codigo = ParametrosSistemaCodigos.HorasVencimientoQr, Valor = horas, Unidad = "horas",
-            Minimo = 1, Maximo = 168, Descripcion = "Horas para que venza el QR."
+            Codigo = ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia, Valor = minutos, Unidad = "minutos",
+            Minimo = 5, Maximo = 10080, Descripcion = "Minutos que sirve el código."
         });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();

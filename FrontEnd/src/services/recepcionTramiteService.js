@@ -7,10 +7,12 @@ import api from "./api";
  */
 export const recepcionTramiteService = {
   /**
-   * { porConfirmar: [lote], sinDeclarar: [envío] }. Un lote es { token, codigo, entregadoPor,
+   * { porConfirmar: [lote], sinDeclarar: [envío] }. Un lote es { token, codigo, tieneCodigo, entregadoPor,
    * entregadoEn, vencido, envios }; un envío es { envioId, numeroEnvio, filial, entregadoPor,
    * entregadoEn, equiposFaltantes, equipos: [{ envioEquipoId, tipoEquipo, serial, etiqueta,
-   * problemaConocido, problemaConocidoTipo: "DANO" | "INCOMPLETO" | null }] }.
+   * problemaConocido, problemaConocidoTipo: "DANO" | "INCOMPLETO" | null }] }. Aquí token y codigo
+   * llegan siempre nulos (tieneCodigo dice si hay): el código lo muestra Trámite, no la bandeja.
+   * loteToken y loteCodigo sí los traen, porque quien pregunta ya los tiene.
    */
   pendientes: () => api.get("/tecnologia/recepcion-tramite/pendientes"),
   /** El lote del QR de Trámite; si venció llega igual, con vencido = true. */

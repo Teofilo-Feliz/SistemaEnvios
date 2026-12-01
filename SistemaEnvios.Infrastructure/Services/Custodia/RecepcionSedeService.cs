@@ -53,7 +53,8 @@ public sealed class RecepcionSedeService(
         var permitido = await VerificarPerfilAsync(ct);
         if (permitido.IsFailure) return Result<PendientesSedeResponse>.Failure(permitido.Error!, permitido.ErrorType);
 
-        var porConfirmar = await LotesAsync(PorConfirmar(), ct);
+        // Sin token ni código: la bandeja no da el código de ningún chofer (lo muestra él).
+        var porConfirmar = await LotesAsync(PorConfirmar(), conCodigo: false, ct);
 
         // El respaldo "en nombre del chofer": lo que todavía viene en camino hacia la sede con un
         // chofer que ya lo tiene a su cargo. Sin asignación confirmada no hay en nombre de quién recibir.
@@ -85,7 +86,7 @@ public sealed class RecepcionSedeService(
 
         // Un QR vencido se muestra igual (Vencido = true): la pantalla le dice que lo reciba desde
         // la bandeja. Uno ya confirmado o que nunca existió no tiene nada que mostrar.
-        var lotes = await LotesAsync(PorConfirmar().Where(x => x.TokenEntregaSede == token), ct);
+        var lotes = await LotesAsync(PorConfirmar().Where(x => x.TokenEntregaSede == token), conCodigo: true, ct);
         return lotes.Count == 0
             ? Result<LoteSedeResponse>.Failure(SinLoteConToken, ErrorType.NotFound)
             : Result<LoteSedeResponse>.Success(lotes[0]);
@@ -102,7 +103,7 @@ public sealed class RecepcionSedeService(
             .ToUpperInvariant();
         if (normalizado.Length == 0) return Result<LoteSedeResponse>.Failure(SinLoteConCodigo, ErrorType.NotFound);
 
-        var lotes = await LotesAsync(PorConfirmar().Where(x => x.CodigoEntregaSede == normalizado), ct);
+        var lotes = await LotesAsync(PorConfirmar().Where(x => x.CodigoEntregaSede == normalizado), conCodigo: true, ct);
         if (lotes.Count == 0) return Result<LoteSedeResponse>.Failure(SinLoteConCodigo, ErrorType.NotFound);
         // El generador no repite códigos entre lotes vivos; si aun así pasara, no se adivina cuál era.
         if (lotes.Select(x => x.Token).Distinct().Count() > 1)
@@ -138,7 +139,7 @@ public sealed class RecepcionSedeService(
         // Con QR, el lote entero de ese token (aunque no se pidan todos sus envíos).
         var loteDelQr = request.Via == ViaRecepcionSedeEnum.Qr
             ? await PorConfirmar().Where(x => x.TokenEntregaSede == request.Token)
-                .Select(x => new LoteQr(x.FechaCodigoEntregaSede, x.ChoferInterno.UsuarioId))
+                .Select(x => new LoteQr(x.FechaCodigoEntregaSede, x.VenceCodigoEntregaSede, x.ChoferInterno.UsuarioId))
                 .ToListAsync(ct)
             : [];
 
@@ -167,8 +168,9 @@ public sealed class RecepcionSedeService(
         }
         if (loteDelQr.Count > 0)
         {
-            var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
-            if (loteDelQr.Min(x => x.Desde) is not DateTime desde || !VigenciaCodigoEntregaSede.Vigente(desde, horas, Ahora()))
+            // El vencimiento que el código guardó al generarse (las filas de antes, con el valor vigente).
+            var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoSede, ct);
+            if (!VigenciaCodigo.Vigente(loteDelQr.Min(x => VigenciaCodigo.Vence(x.Vence, x.Desde, minutos)), Ahora()))
                 return Fallo(QrVencido, ErrorType.Conflict);
         }
 
@@ -255,6 +257,7 @@ public sealed class RecepcionSedeService(
             asignacion.TokenEntregaSede = null;
             asignacion.CodigoEntregaSede = null;
             asignacion.FechaCodigoEntregaSede = null;
+            asignacion.VenceCodigoEntregaSede = null;
             registro.Registrar(envio.EnvioId, TiposEventoCustodia.RecepcionTransportacion, usuarioId, fecha,
                 asignacion.AsignacionChoferId, asignacion.ChoferInternoId, ubicacion, observacion);
 
@@ -347,7 +350,7 @@ public sealed class RecepcionSedeService(
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
 
-    private sealed record LoteQr(DateTime? Desde, Guid? UsuarioChofer);
+    private sealed record LoteQr(DateTime? Desde, DateTime? Vence, Guid? UsuarioChofer);
 
     private sealed record Confirmacion(int EnvioId, Guid? UsuarioId, string? Observaciones, DateTime Fecha);
 
@@ -378,7 +381,11 @@ public sealed class RecepcionSedeService(
             && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion);
 
     /// <summary>Las asignaciones agrupadas en lotes (un token por lote), del más viejo al más nuevo.</summary>
-    private async Task<List<LoteSedeResponse>> LotesAsync(IQueryable<AsignacionChofer> asignaciones, CancellationToken ct)
+    /// <param name="conCodigo">
+    /// Si la respuesta lleva el token y el código: solo cuando quien consulta ya los tiene (por token o
+    /// por código). La bandeja no los da: el código lo muestra el chofer.
+    /// </param>
+    private async Task<List<LoteSedeResponse>> LotesAsync(IQueryable<AsignacionChofer> asignaciones, bool conCodigo, CancellationToken ct)
     {
         var filas = await asignaciones
             .Select(x => new
@@ -386,6 +393,7 @@ public sealed class RecepcionSedeService(
                 x.TokenEntregaSede,
                 x.CodigoEntregaSede,
                 x.FechaCodigoEntregaSede,
+                x.VenceCodigoEntregaSede,
                 x.ChoferInternoId,
                 Chofer = x.ChoferInterno.NombreCompleto,
                 x.EnvioId,
@@ -397,21 +405,24 @@ public sealed class RecepcionSedeService(
         if (filas.Count == 0) return [];
 
         var equipos = await EquiposAsync([.. filas.Select(x => x.EnvioId)], ct);
-        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
+        var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoSede, ct);
         var ahora = reloj.GetUtcNow().UtcDateTime;
 
         return filas
             .GroupBy(x => (x.TokenEntregaSede, x.ChoferInternoId))
             .Select(g =>
             {
-                // Todas las del lote comparten la fecha; la más vieja, por si alguna quedara distinta.
-                var desde = g.Min(x => x.FechaCodigoEntregaSede);
-                var vencido = desde is not DateTime d || !VigenciaCodigoEntregaSede.Vigente(d, horas, ahora);
+                // Todas las del lote comparten el vencimiento; el más próximo, por si alguna quedara distinta.
+                var vence = g.Min(x => VigenciaCodigo.Vence(x.VenceCodigoEntregaSede, x.FechaCodigoEntregaSede, minutos));
+                var vencido = !VigenciaCodigo.Vigente(vence, ahora);
                 var envios = g.OrderBy(x => x.NumeroEnvio)
                     .Select(x => new EnvioSedeResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.EntregadoEn, [.. equipos[x.EnvioId]]))
                     .ToList();
-                return new LoteSedeResponse(g.Key.TokenEntregaSede, g.Select(x => x.CodigoEntregaSede).FirstOrDefault(x => x is not null),
-                    g.First().Chofer, g.Min(x => x.EntregadoEn), vencido, envios);
+                return new LoteSedeResponse(
+                    conCodigo ? g.Key.TokenEntregaSede : null,
+                    conCodigo ? g.Select(x => x.CodigoEntregaSede).FirstOrDefault(x => x is not null) : null,
+                    g.First().Chofer, g.Min(x => x.EntregadoEn), vencido, envios,
+                    g.Key.TokenEntregaSede is not null);
             })
             .OrderBy(x => x.EntregadoEn).ThenBy(x => x.Chofer)
             .ToList();

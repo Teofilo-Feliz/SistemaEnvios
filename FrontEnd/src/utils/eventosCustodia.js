@@ -33,6 +33,8 @@ export const EVENTOS_CUSTODIA = {
   // Tecnología confirma lo que Trámite y Archivo le entregó.
   RECEPCION_TECNOLOGIA_TRAMITE: "Recibido por Tecnología (de Trámite)",
   ALERTA_TECNOLOGIA_SIN_CONFIRMAR: "Entrega en Tecnología sin confirmar",
+  // Quien no recogió ni entregó el lote (el superadministrador) vio su código: no puede confirmarlo.
+  CODIGO_REGENERADO: "Código de entrega mostrado por el superadministrador",
 };
 
 // Trámite: el faltante pesa como un retiro; el recibo sin Trámite y sus alertas, como las demás
@@ -54,6 +56,7 @@ const AMBAR = [
   "ALERTA_TRASLADO_DEMORADO",
   "ALERTA_SEDE_SIN_CONFIRMAR",
   "ALERTA_TECNOLOGIA_SIN_CONFIRMAR",
+  "CODIGO_REGENERADO",
 ];
 const VERDES = [
   "CONFIRMACION",

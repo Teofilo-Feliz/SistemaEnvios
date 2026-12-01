@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
@@ -20,10 +21,15 @@ public sealed class EntregasAChofer(SistemaEnviosDbContext db)
         $"No puede entregarse los equipos a usted mismo: el chofer {chofer} está vinculado a su usuario. " +
         "Otra persona debe hacer la entrega.";
 
-    public AsignacionChofer Crear(
+    /// <remarks>
+    /// El QR nace con su vencimiento (MIN_VENCIMIENTO_QR_CHOFER vigente): si el superadministrador
+    /// cambia el tiempo después, este QR sigue valiendo lo que se le dijo a quien entregó.
+    /// </remarks>
+    public async Task<AsignacionChofer> CrearAsync(
         Envio envio, Transporte transporte, ChoferInterno chofer, int estadoOrigenId,
-        Guid usuarioId, DateTime fecha, int? entregadoPorChoferId = null)
+        Guid usuarioId, DateTime fecha, CancellationToken ct, int? entregadoPorChoferId = null)
     {
+        var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, ct);
         var asignacion = new AsignacionChofer
         {
             EnvioId = envio.EnvioId,
@@ -35,6 +41,7 @@ public sealed class EntregasAChofer(SistemaEnviosDbContext db)
             EntregadoPorChoferInternoId = entregadoPorChoferId,
             TokenQr = Guid.NewGuid(),
             FechaEntrega = fecha,
+            VenceQr = VigenciaCodigo.VenceEn(fecha, minutos),
             Resultado = ResultadoAsignacionChoferEnum.Pendiente,
             Activa = true
         };

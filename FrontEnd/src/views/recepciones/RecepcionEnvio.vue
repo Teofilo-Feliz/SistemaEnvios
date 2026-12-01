@@ -15,6 +15,7 @@ import Swal from "sweetalert2";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
 import { isInternalTransport } from "@/utils/transport";
 import { esEntregaDeTramite, rutaRecibirDeTramite } from "@/config/vistasTecnologia";
+import { MAX_CARACTERES_MOTIVO, useReglasStore } from "@/stores/reglasStore";
 
 // Estados de RecepcionEquipo en el backend (EstadoRecepcionEquipoEnum).
 const VERIFICADO = 2;
@@ -67,12 +68,14 @@ const RECEPCION_CERRADA = ["Completada", "CompletadaConIncidencia"];
 
 // Respaldo sin Trámite y Archivo: un envío institucional hacia Tecnología que sigue en
 // Transportación (RECIBIDO_TRANSPORTACION) le toca recogerlo a Trámite. Tecnología puede recibirlo
-// igual, pero el servidor exige el motivo (MotivoSinTramite, 3–500 caracteres ya recortado) y avisa
+// igual, pero el servidor exige el motivo (MotivoSinTramite, del mínimo configurado a 500 caracteres ya
+// recortado) y avisa
 // a Trámite. Se pregunta al abrir la pantalla, antes de verificar nada; se envía al crear la
 // recepción. Es la misma condición que EsRespaldoSinTramite en RecepcionService: los datos están
 // en el detalle del envío, así que no hace falta esperar al error del servidor para saberlo.
-const MOTIVO_MIN = 3;
-const MOTIVO_MAX = 500;
+// El mínimo lo fija el superadministrador (Configuración › Límites de operación).
+const reglas = useReglasStore().reglas;
+const MOTIVO_MAX = MAX_CARACTERES_MOTIVO;
 const motivoSinTramite = ref("");
 const esHaciaTecnologia = (direccion) => direccion === 1 || direccion === "HaciaTecnologia";
 
@@ -94,7 +97,8 @@ async function pedirMotivoSinTramite(numeroEnvio) {
     cancelButtonColor: "#6b7c87",
     inputValidator: (v) => {
       const largo = v?.trim().length ?? 0;
-      if (largo < MOTIVO_MIN) return `Indica el motivo (mínimo ${MOTIVO_MIN} caracteres).`;
+      const minimo = reglas.minCaracteresMotivo;
+      if (largo < minimo) return `Indica el motivo (mínimo ${minimo} caracteres).`;
       if (largo > MOTIVO_MAX) return `El motivo no puede pasar de ${MOTIVO_MAX} caracteres.`;
       return undefined;
     },

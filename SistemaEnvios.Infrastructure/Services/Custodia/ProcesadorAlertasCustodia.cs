@@ -28,7 +28,8 @@ public sealed record ResultadoRevisionCustodia(
 /// espera demasiado en Transportación sin que lo recojan, o que Trámite recogió y no llega a
 /// Tecnología (alertas a Trámite), o que Trámite entregó y soporte no confirma (alerta a Tecnología
 /// y a Trámite). Los tiempos se leen de ParametrosSistema en cada revisión, así
-/// que un cambio del superadministrador vale desde la siguiente.
+/// que un cambio del superadministrador vale desde la siguiente; salvo el vencimiento del QR del
+/// chofer, que cada QR guarda al crearse (VenceQr) y no cambia con el parámetro.
 /// </summary>
 /// <remarks>
 /// Cada asignación se procesa y se guarda por separado, partiendo de cero (se vuelve a leer y a
@@ -52,13 +53,15 @@ public sealed class ProcesadorAlertasCustodia(
     public async Task<ResultadoRevisionCustodia> RevisarAsync(CancellationToken ct)
     {
         var minEscaneo = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.MinAlertaEscaneo, ct);
-        var horasVencimiento = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasVencimientoQr, ct);
+        // Leído sin lanzar si falta (como los de la sede): solo cuenta para los QR de antes de guardar su
+        // vencimiento; los nuevos traen el suyo en VenceQr.
+        var minVencimiento = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, ct);
         var horasRecepcion = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasAlertaRecepcionFilial, ct);
         var horasRecogida = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasAlertaRecogidaTramite, ct);
         var horasTraslado = await parametros.ObtenerValorAsync(ParametrosSistemaCodigos.HorasAlertaTrasladoTramite, ct);
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var limiteEscaneo = ahora.AddMinutes(-minEscaneo);
-        var limiteVencimiento = ahora.AddHours(-horasVencimiento);
+        var limiteVencimiento = ahora.AddMinutes(-minVencimiento);
         var limiteRecepcion = ahora.AddHours(-horasRecepcion);
         var limiteRecogida = ahora.AddHours(-horasRecogida);
         var limiteTraslado = ahora.AddHours(-horasTraslado);
@@ -79,7 +82,9 @@ public sealed class ProcesadorAlertasCustodia(
         // confirme (para eso está la alerta de escaneo y, si hace falta, el retiro declarado).
         var porVencer = await db.AsignacionesChofer.AsNoTracking()
             .Where(x => x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Pendiente
-                && x.FechaPrimerEscaneo == null && x.FechaEntrega <= limiteVencimiento
+                && x.FechaPrimerEscaneo == null
+                // El vencimiento que se le fijó al crearlo; las de antes de guardarlo, con el valor vigente.
+                && ((x.VenceQr != null && x.VenceQr <= ahora) || (x.VenceQr == null && x.FechaEntrega <= limiteVencimiento))
                 // Las que creó la migración de la Fase 7 (entregadas con el flujo anterior): los
                 // equipos ya salieron de la filial, así que "volver a EN_FILIAL" sería falso. Se
                 // quedan en "Recepción del chofer" hasta que él o Transportación confirmen.
@@ -89,7 +94,7 @@ public sealed class ProcesadorAlertasCustodia(
         foreach (var id in porVencer)
         {
             var r = await ProcesarAsync(DeAsignacion, id, "vencimiento del QR",
-                () => VencerAsync(id, limiteVencimiento, horasVencimiento, ahora, ct), ct);
+                () => VencerAsync(id, minVencimiento, ahora, ct), ct);
             if (r is null) errores++; else if (r == Desenlace.Hecho) vencidos++;
         }
 
@@ -396,7 +401,8 @@ public sealed class ProcesadorAlertasCustodia(
     /// Dos guardados en una transacción, por el índice único de asignación activa: la del chofer
     /// nuevo tiene que quedar inactiva antes de reactivar la del anterior.
     /// </remarks>
-    private async Task<Desenlace> VencerAsync(int asignacionId, DateTime limite, int horas, DateTime ahora, CancellationToken ct)
+    /// <param name="minutos">MIN_VENCIMIENTO_QR_CHOFER vigente: solo para las asignaciones sin VenceQr.</param>
+    private async Task<Desenlace> VencerAsync(int asignacionId, int minutos, DateTime ahora, CancellationToken ct)
     {
         var desenlace = Desenlace.Omitido;
         await EntregasAChofer.EnTransaccionAsync(db, async () =>
@@ -408,11 +414,14 @@ public sealed class ProcesadorAlertasCustodia(
                 .Include(x => x.Envio).ThenInclude(x => x.UbicacionOrigen)
                 .Include(x => x.ChoferInterno)
                 .SingleAsync(x => x.AsignacionChoferId == asignacionId, ct);
+            var vence = a.VenceQr ?? VigenciaCodigo.VenceEn(a.FechaEntrega, minutos);
             if (!a.Activa || a.Resultado != ResultadoAsignacionChoferEnum.Pendiente
-                || a.FechaPrimerEscaneo is not null || a.FechaEntrega > limite)
+                || a.FechaPrimerEscaneo is not null || VigenciaCodigo.Vigente(vence, ahora))
                 return;
 
-            var observacion = $"QR vencido: el chofer no lo escaneó en {horas} horas.";
+            // Lo que duró de verdad ese QR, aunque el parámetro haya cambiado después.
+            var duro = VigenciaCodigo.Texto((int)Math.Round((vence - a.FechaEntrega).TotalMinutes));
+            var observacion = $"QR vencido: el chofer no lo escaneó en {duro}.";
             var origen = await db.EstadosEnvio.AsNoTracking().SingleAsync(x => x.EstadoEnvioId == a.EstadoOrigenId, ct);
             var vuelta = await maquina.AplicarAsync(a.Envio, origen.Codigo, UsuarioSistema.Id, ahora, observacion, ct);
             if (vuelta.IsFailure) throw new InvalidOperationException(vuelta.Error);
@@ -435,7 +444,7 @@ public sealed class ProcesadorAlertasCustodia(
             // para Transportación, que es quien decide cómo sigue.
             db.Notificaciones.AddRange(AvisosDeCustodia.AFilialYTransportacion(a.EnvioId, AvisosDeCustodia.TipoQrVencido,
                     "QR vencido",
-                    $"El QR de {a.Envio.NumeroEnvio} venció: el chofer {a.ChoferInterno.NombreCompleto} no lo escaneó en {horas} horas. {adonde}",
+                    $"El QR de {a.Envio.NumeroEnvio} venció: el chofer {a.ChoferInterno.NombreCompleto} no lo escaneó en {duro}. {adonde}",
                     ahora)
                 .Where(n => a.EntregadoPorChoferInternoId is null || n.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion));
             await db.SaveChangesAsync(ct);

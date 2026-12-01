@@ -17,6 +17,9 @@ export const configuracionService = {
   transportePrivado: () => api.get("/configuracion/transporte-privado"),
   cambiarTransportePrivado: (activo) => api.put("/configuracion/transporte-privado", { activo }),
 
+  /** Las reglas de la operación que necesitan las pantallas. Las lee cualquier usuario con sesión. */
+  reglas: () => api.get("/configuracion/reglas"),
+
   historial: (params) => api.get("/configuracion/historial", { params }),
 
   tiposEquipo: (params) => api.get("/tipos-equipos", { params: { soloActivos: false, ...params } }),

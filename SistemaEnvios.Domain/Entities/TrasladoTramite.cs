@@ -42,11 +42,17 @@ public sealed class TrasladoTramite
     public string? CodigoEntrega { get; set; }
 
     /// <summary>
-    /// Desde cuándo valen ese token y ese código: vencen a las HORAS_VENCIMIENTO_QR de esta fecha.
-    /// Al renovarlos cambia solo esta fecha; <see cref="FechaEntrega"/> sigue diciendo cuándo
-    /// Trámite lo dejó de verdad.
+    /// Desde cuándo valen ese token y ese código. Al renovarlos cambia solo esta fecha;
+    /// <see cref="FechaEntrega"/> sigue diciendo cuándo Trámite lo dejó de verdad.
     /// </summary>
     public DateTime? FechaCodigoEntrega { get; set; }
+
+    /// <summary>
+    /// Hasta cuándo valen ese token y ese código: se fija al generarlos o renovarlos con
+    /// MIN_VENCIMIENTO_CODIGO_TECNOLOGIA, y un cambio posterior del parámetro no lo mueve. Null en
+    /// las filas de antes de esta columna: se cuenta desde <see cref="FechaCodigoEntrega"/>.
+    /// </summary>
+    public DateTime? VenceCodigoEntrega { get; set; }
 
     public bool Activo { get; set; }
 

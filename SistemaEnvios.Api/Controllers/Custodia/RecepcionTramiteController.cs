@@ -37,7 +37,7 @@ public sealed class RecepcionTramiteController(IRecepcionTramiteService service)
 
     /// <summary>
     /// Confirma la recepción equipo por equipo, todo o nada: con el QR de Trámite, con su código
-    /// corto o desde la PC sin el código (con motivo).
+    /// corto o, solo para los envíos de Trámite sin traslado activo, desde la PC sin el código (con motivo).
     /// </summary>
     [HttpPost]
     [Authorize(Policy = PermissionNames.RecepcionesGestionar)]

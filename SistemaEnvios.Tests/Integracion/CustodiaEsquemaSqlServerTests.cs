@@ -25,12 +25,22 @@ public sealed class CustodiaEsquemaSqlServerTests
 
         // Se comprueban los rangos y no los valores: el superadministrador puede haberlos ajustado.
         Assert.Equal((5, 120), rangos[ParametrosSistemaCodigos.MinAlertaEscaneo]);
-        Assert.Equal((1, 168), rangos[ParametrosSistemaCodigos.HorasVencimientoQr]);
+        // Sección Códigos QR (20261202_CodigosQrConfigurables.sql): de 5 min a 7 días, cada uno.
+        foreach (var codigo in ParametrosSistemaCodigos.DeCodigosQr)
+            Assert.Equal((5, 10080), rangos[codigo]);
         Assert.Equal((1, 72), rangos[ParametrosSistemaCodigos.HorasAlertaRecepcionFilial]);
         Assert.Equal((1, 30), rangos[ParametrosSistemaCodigos.MinIntervaloRevisionAlertas]);
         // Trámite y Archivo (20261127_TramiteArchivo.sql): mismo rango que la recepción en filial.
         Assert.Equal((1, 72), rangos[ParametrosSistemaCodigos.HorasAlertaRecogidaTramite]);
         Assert.Equal((1, 72), rangos[ParametrosSistemaCodigos.HorasAlertaTrasladoTramite]);
+        // Más configurables (20261202_MasConfigurables.sql).
+        Assert.Equal((1, 168), rangos[ParametrosSistemaCodigos.HorasAvisoProblemaTecnologia]);
+        Assert.Equal((1, 30), rangos[ParametrosSistemaCodigos.DiasRevalidacionRechazoGlpi]);
+        Assert.Equal((1, 30), rangos[ParametrosSistemaCodigos.MaxEnviosPorSalida]);
+        Assert.Equal((1, 200), rangos[ParametrosSistemaCodigos.MaxEquiposPorAsignacion]);
+        Assert.Equal((3, 100), rangos[ParametrosSistemaCodigos.MinCaracteresMotivo]);
+        Assert.Equal((1, 92), rangos[ParametrosSistemaCodigos.DiasHistorialPorDefecto]);
+        Assert.Equal((0, 1), rangos[ParametrosSistemaCodigos.SonidoNotificacionesActivo]);
     }
 
     [SkippableTheory]

@@ -80,7 +80,7 @@ public sealed class ProcesadorAlertasCustodiaTests
         Assert.Equal((ResultadoAsignacionChoferEnum.Vencida, false, (DateTime?)Inicio), (a.Resultado, a.Activa, a.FechaFin));
         var historial = await e.Db.HistorialEstadosEnvio.OrderBy(x => x.HistorialEstadoEnvioId).LastAsync();
         Assert.Equal(UsuarioSistema.Id, historial.UsuarioId);
-        Assert.Equal("QR vencido: el chofer no lo escaneó en 24 horas.", historial.Observaciones);
+        Assert.Equal("QR vencido: el chofer no lo escaneó en 1 día.", historial.Observaciones);
         Assert.Single(e.Db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.QrVencido));
         // La entrega no ocurrió: el transporte vuelve a no tener fecha de entrega.
         Assert.Null((await e.Db.TransportesInternos.SingleAsync()).FechaEntregaTransportacion);
@@ -116,6 +116,38 @@ public sealed class ProcesadorAlertasCustodiaTests
     }
 
     [Fact]
+    public async Task Vencimiento_ConVenceQrGuardado_ElParametroNoLoMueve()
+    {
+        var (e, reloj) = await EscenarioAsync();
+        await PendienteAsync(e, escaneadoHace: null, reloj, entregadoHace: TimeSpan.FromHours(2));
+        // Generado con 3 h: vale hasta entonces aunque el superadministrador baje el tiempo a 1 h.
+        var a = await e.Db.AsignacionesChofer.SingleAsync();
+        a.VenceQr = a.FechaEntrega.AddHours(3);
+        (await e.Db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoQrChofer)).Valor = 60;
+        await e.Db.SaveChangesAsync();
+
+        Assert.Equal(0, (await Procesador(e.Db, reloj).RevisarAsync(default)).QrVencidos);
+
+        reloj.Avanzar(TimeSpan.FromHours(1));
+        Assert.Equal(1, (await Procesador(e.Db, reloj).RevisarAsync(default)).QrVencidos);
+        e.Db.ChangeTracker.Clear();
+        // El aviso dice lo que ese QR duró de verdad, no el parámetro de hoy.
+        Assert.Equal("QR vencido: el chofer no lo escaneó en 3 h.", (await e.Db.AsignacionesChofer.SingleAsync()).Motivo);
+    }
+
+    [Fact]
+    public async Task Vencimiento_VenceQrGuardadoMasCorto_VenceAunqueElParametroSeaMayor()
+    {
+        var (e, reloj) = await EscenarioAsync();
+        await PendienteAsync(e, escaneadoHace: null, reloj, entregadoHace: TimeSpan.FromMinutes(30));
+        var a = await e.Db.AsignacionesChofer.SingleAsync();
+        a.VenceQr = a.FechaEntrega.AddMinutes(30);
+        await e.Db.SaveChangesAsync();
+
+        Assert.Equal(1, (await Procesador(e.Db, reloj).RevisarAsync(default)).QrVencidos);
+    }
+
+    [Fact]
     public async Task Vencimiento_UsaElValorActualDelParametro()
     {
         var (e, reloj) = await EscenarioAsync();
@@ -123,7 +155,7 @@ public sealed class ProcesadorAlertasCustodiaTests
         Assert.Equal(0, (await Procesador(e.Db, reloj).RevisarAsync(default)).QrVencidos);
 
         e.Db.ChangeTracker.Clear();
-        (await e.Db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.HorasVencimientoQr)).Valor = 1;
+        (await e.Db.ParametrosSistema.SingleAsync(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoQrChofer)).Valor = 60;
         await e.Db.SaveChangesAsync();
 
         Assert.Equal(1, (await Procesador(e.Db, reloj).RevisarAsync(default)).QrVencidos);

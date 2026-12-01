@@ -78,7 +78,7 @@ public sealed class EntregaChoferService(
             Normalizar(request.Observaciones) ?? $"Entregado al chofer {chofer.NombreCompleto}.", ct);
         if (cambio.IsFailure) return Fallo(cambio.Error!, cambio.ErrorType);
 
-        var asignacion = new EntregasAChofer(db).Crear(envio, transporte, chofer, origen, usuarioId, fecha);
+        var asignacion = await new EntregasAChofer(db).CrearAsync(envio, transporte, chofer, origen, usuarioId, fecha, ct);
         asignacion.TokenSalida = tokenSalida;
         registro.Registrar(envioId, TiposEventoCustodia.EntregaAChofer, usuarioId, fecha,
                 choferId: chofer.ChoferInternoId, observaciones: Normalizar(request.Observaciones))
@@ -100,9 +100,6 @@ public sealed class EntregaChoferService(
             Mapear(asignacion, envio.NumeroEnvio, chofer, equipos, await VenceAsync(asignacion, ct)));
     }
 
-    /// <summary>Envíos por salida: cubre una ruta larga de un día y la lista sigue manejable en el teléfono.</summary>
-    public const int MaximoEnviosPorSalida = 15;
-
     public async Task<Result<SalidaChoferResponse>> EntregarEnSalidaAsync(
         EntregarSalidaRequest request, CancellationToken ct = default)
     {
@@ -111,8 +108,12 @@ public sealed class EntregaChoferService(
 
         var ids = (request.EnvioIds ?? []).Distinct().ToList();
         if (ids.Count == 0) return Falla("Seleccione los envíos que llevará el chofer.", ErrorType.Validation);
-        if (ids.Count > MaximoEnviosPorSalida)
-            return Falla($"Una salida admite hasta {MaximoEnviosPorSalida} envíos.", ErrorType.Validation);
+        // Envíos por salida (MAX_ENVIOS_POR_SALIDA, Configuración → Límites de operación): una ruta
+        // larga de un día cabe y la lista sigue manejable en el teléfono del chofer.
+        var maximo = await ParametroVigente.ValorAsync(db, ParametrosSistemaCodigos.MaxEnviosPorSalida,
+            ParametrosSistemaPorOmision.MaxEnviosPorSalida, ct);
+        if (ids.Count > maximo)
+            return Falla($"Una salida admite hasta {maximo} envíos.", ErrorType.Validation);
         if (usuario.UserId is null)
             return Falla("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
 
@@ -255,17 +256,17 @@ public sealed class EntregaChoferService(
     }
 
     /// <summary>
-    /// Cuándo vencerá el QR si nadie lo escanea. Se calcula con el valor vigente del parámetro, el
-    /// mismo que usa la revisión automática; si el parámetro no existe todavía, no se informa.
+    /// Cuándo vencerá el QR si nadie lo escanea: el vencimiento que se le fijó al crearlo, el mismo
+    /// que mira la revisión automática. Una asignación de antes de guardarlo cuenta desde su
+    /// entrega con el valor vigente de MIN_VENCIMIENTO_QR_CHOFER.
     /// </summary>
     private async Task<DateTime?> VenceAsync(AsignacionChofer a, CancellationToken ct)
     {
         if (!a.Activa || a.Resultado != ResultadoAsignacionChoferEnum.Pendiente || a.FechaPrimerEscaneo is not null)
             return null;
-        var horas = await db.ParametrosSistema.AsNoTracking()
-            .Where(x => x.Codigo == ParametrosSistemaCodigos.HorasVencimientoQr)
-            .Select(x => (int?)x.Valor).FirstOrDefaultAsync(ct);
-        return horas is int h ? a.FechaEntrega.AddHours(h) : null;
+        if (a.VenceQr is DateTime guardado) return guardado;
+        var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, ct);
+        return VigenciaCodigo.VenceEn(a.FechaEntrega, minutos);
     }
 
     public async Task<Result<EntregaChoferEstadoResponse?>> ObtenerEstadoAsync(int envioId, CancellationToken ct = default)
@@ -424,7 +425,7 @@ public sealed class EntregaChoferService(
             $"Transportación pasó el envío del chofer {deChofer} al chofer {nuevo.NombreCompleto}. Falta que {nuevo.NombreCompleto} confirme los equipos.", ct);
         // Ya hubo un guardado: un fallo aquí tiene que deshacerlo, no confirmarlo a medias.
         if (cambio.IsFailure) throw new OperacionRevertida(Result.Failure(cambio.Error!, cambio.ErrorType));
-        var asignacion = new EntregasAChofer(db).Crear(envio, transporte, nuevo, origen, usuarioId, fecha, anterior.ChoferInternoId);
+        var asignacion = await new EntregasAChofer(db).CrearAsync(envio, transporte, nuevo, origen, usuarioId, fecha, ct, anterior.ChoferInternoId);
         asignacion.Incidencia = incidencia;
         registro.Registrar(envioId, TiposEventoCustodia.Transbordo, usuarioId, fecha,
                 choferId: nuevo.ChoferInternoId, observaciones: $"De {deChofer} a {nuevo.NombreCompleto}: {motivo}")

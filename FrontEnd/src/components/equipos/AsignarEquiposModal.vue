@@ -6,6 +6,7 @@ import ModalCard from "@/components/common/ModalCard.vue";
 import { equipoService } from "@/services/equipoService";
 import { catalogoService } from "@/services/catalogoService";
 import { useUiStore } from "@/stores/uiStore";
+import { useReglasStore } from "@/stores/reglasStore";
 
 /**
  * Asignar uno o varios equipos (que están en Tecnología) a una filial. El backend crea el envío
@@ -21,6 +22,9 @@ const props = defineProps({
 const emit = defineEmits(["close", "asignado", "quitar"]);
 
 const ui = useUiStore();
+// Cuántos equipos admite una asignación: lo fija el superadministrador (Configuración › Límites de
+// operación) y el servidor lo valida igual. Se avisa aquí para no llenar tickets en vano.
+const reglas = useReglasStore().reglas;
 
 // Igual que el backend: el ticket de GLPI es numérico, de 3 a 50 dígitos, y no puede ser todo
 // ceros ("000" no es un ticket).
@@ -108,12 +112,17 @@ function errorTicket(equipoId) {
 }
 
 const errores = computed(() => ({
+  cantidad:
+    props.equipos.length > reglas.maxEquiposPorAsignacion
+      ? `Una asignación admite hasta ${reglas.maxEquiposPorAsignacion} equipos; quite ${props.equipos.length - reglas.maxEquiposPorAsignacion} de la lista.`
+      : "",
   filial: filialId.value ? "" : "Escoja la filial.",
   motivo: pideMotivo.value && !motivo.value.trim() ? "Indique el motivo de la reasignación." : "",
   tickets: Object.fromEntries(props.equipos.map((x) => [x.equipoId, errorTicket(x.equipoId)])),
 }));
 const valido = computed(
   () =>
+    !errores.value.cantidad &&
     !errores.value.filial &&
     !errores.value.motivo &&
     Object.values(errores.value.tickets).every((x) => !x),
@@ -195,6 +204,7 @@ const titulo = computed(() => {
         </label>
       </div>
 
+      <small v-if="errores.cantidad" class="field-error" role="alert">{{ errores.cantidad }}</small>
       <div class="asignar-equipos">
         <div v-for="x in equipos" :key="x.equipoId" class="asignar-fila">
           <div class="asignar-equipo">

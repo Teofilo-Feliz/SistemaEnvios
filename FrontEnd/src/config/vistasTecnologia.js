@@ -46,8 +46,13 @@ export const TIPOS_A_PANTALLA_TRAMITE = [
 ];
 
 export const RUTA_RECIBIR_TRAMITE = "/tecnologia/recibir-tramite";
-/** "Recibir de Trámite" con estos envíos ya marcados (vía SinQr: pide motivo). */
-export const rutaRecibirDeTramite = (envioId) => `${RUTA_RECIBIR_TRAMITE}?envios=${envioId}`;
+/**
+ * "Recibir de Trámite" abierta para un envío (bandeja, avisos, recepción individual). La pantalla
+ * pide el QR o el código que muestra Trámite y Archivo: lo que Trámite entregó solo se recibe así.
+ * Únicamente si el servidor lo lista como huérfano (pendientes.sinDeclarar: sin traslado de
+ * Trámite activo) pasa sola a recibirlo sin código, con motivo (?envios=).
+ */
+export const rutaRecibirDeTramite = (envioId) => `${RUTA_RECIBIR_TRAMITE}?envio=${envioId}`;
 
 /**
  * Aviso a Tecnología de que Trámite y Archivo dejó el envío (AvisosDeCustodia.
@@ -135,8 +140,11 @@ export const VISTAS_TECNOLOGIA = {
     titulo: "En revisión",
     subtitulo: "Listos para verificar equipo por equipo",
     // Lo normal del institucional: Trámite y Archivo lo recoge en Transportación y lo entrega aquí
-    // (ENTREGADO_TECNOLOGIA), o viene de camino con ellos (RECIBIDO_TRAMITE_ARCHIVO). Lo que sigue
-    // en Transportación no es trabajo normal de Tecnología: va en `respaldo`, aparte.
+    // (ENTREGADO_TECNOLOGIA), o viene de camino con ellos (RECIBIDO_TRAMITE_ARCHIVO). Este último
+    // se lista para que se vea venir, pero sin acción mientras Trámite lo lleve (TecnologiaEnvios lo
+    // sabe por los huérfanos de "Recibir de Trámite"): se recibe cuando marque la entrega. Solo el
+    // que quedó sin traslado (huérfano) se recibe ya, con motivo. Lo que sigue en Transportación no
+    // es trabajo normal de Tecnología: va en `respaldo`, aparte.
     estados: ["ENTREGADO_TECNOLOGIA", "RECIBIDO_TRAMITE_ARCHIVO", "EN_REVISION"],
     // Verificar exige la pantalla de recepción: se cierra equipo por equipo. Lo que entregó Trámite
     // y Archivo (esEntregaDeTramite) va en cambio a "Recibir de Trámite" y no entra en el lote.

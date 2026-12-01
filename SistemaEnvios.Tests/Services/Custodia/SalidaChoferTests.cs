@@ -5,6 +5,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Services.Custodia;
+using SistemaEnvios.Tests.Services.Configuracion;
 using static SistemaEnvios.Tests.Services.Custodia.CambioDeChoferEnRutaTests;
 
 namespace SistemaEnvios.Tests.Services.Custodia;
@@ -73,11 +74,44 @@ public sealed class SalidaChoferTests
         var demasiados = await Entregas(db, Transportacion()).EntregarEnSalidaAsync(new EntregarSalidaRequest
         {
             ChoferInternoId = e.Chofer.ChoferInternoId,
-            EnvioIds = Enumerable.Range(1, EntregaChoferService.MaximoEnviosPorSalida + 1).ToList()
+            EnvioIds = Enumerable.Range(1, ParametrosSistemaPorOmision.MaxEnviosPorSalida + 1).ToList()
         });
 
         Assert.Equal(ErrorType.Validation, vacia.ErrorType);
         Assert.Equal(ErrorType.Validation, demasiados.ErrorType);
+    }
+
+    [Fact]
+    public async Task Salida_UsaElMaximoConfigurado()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var uno = await EsperandoChoferAsync(e);
+        var dos = await EsperandoChoferAsync(e);
+        var tres = await EsperandoChoferAsync(e);
+        // Configuración → Límites de operación: 2 envíos por salida.
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.MaxEnviosPorSalida, 2);
+
+        var demasiados = await Entregas(db, Transportacion()).EntregarEnSalidaAsync(Salida(e.Chofer, uno, dos, tres));
+        Assert.Equal((ErrorType.Validation, "Una salida admite hasta 2 envíos."), (demasiados.ErrorType, demasiados.Error));
+        Assert.Empty(await db.AsignacionesChofer.ToListAsync());
+
+        var caben = await Entregas(db, Transportacion()).EntregarEnSalidaAsync(Salida(e.Chofer, uno, dos));
+        Assert.True(caben.IsSuccess, caben.Error);
+    }
+
+    [Fact]
+    public async Task Salida_SinElParametro_ElMaximoDeSiempre()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+
+        var r = await Entregas(db, Transportacion()).EntregarEnSalidaAsync(new EntregarSalidaRequest
+        {
+            ChoferInternoId = e.Chofer.ChoferInternoId, EnvioIds = Enumerable.Range(1, 16).ToList()
+        });
+
+        Assert.Equal("Una salida admite hasta 15 envíos.", r.Error);
     }
 
     [Fact]

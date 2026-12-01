@@ -45,13 +45,13 @@ public sealed class TramiteController(ITramiteService service) : ControllerBase
 
     /// <summary>Vuelve a mostrar el QR y el código de un lote por confirmar; si vencieron, los renueva.</summary>
     [HttpPost("entrega/{token:guid}/renovar")]
-    [Authorize(Policy = PermissionNames.TramiteTraslado)]
+    [Authorize(Policy = PoliticasCompuestas.TramiteRenovar)]
     public async Task<IActionResult> RenovarEntrega(Guid token, CancellationToken ct) =>
         (await service.RenovarEntregaAsync(token, ct)).ToActionResult(this);
 
     /// <summary>Lo mismo por envío: genera el token de los entregados antes de que existiera el QR.</summary>
     [HttpPost("entrega/envio/{envioId:int}/renovar")]
-    [Authorize(Policy = PermissionNames.TramiteTraslado)]
+    [Authorize(Policy = PoliticasCompuestas.TramiteRenovar)]
     public async Task<IActionResult> RenovarEntregaPorEnvio(int envioId, CancellationToken ct) =>
         (await service.RenovarEntregaPorEnvioAsync(envioId, ct)).ToActionResult(this);
 

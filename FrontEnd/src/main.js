@@ -4,6 +4,7 @@ import App from "./App.vue";
 import router from "./router";
 import { useAuthStore } from "./stores/authStore";
 import "./assets/styles/main.css";
+import "./assets/styles/avisos-animados.css";
 
 const app = createApp(App).use(createPinia());
 useAuthStore().initSsoMonitoring();

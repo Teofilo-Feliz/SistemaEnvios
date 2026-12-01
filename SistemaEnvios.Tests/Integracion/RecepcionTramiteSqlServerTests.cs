@@ -65,8 +65,10 @@ public sealed class RecepcionTramiteSqlServerTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A (entregado, con un equipo dañado) se recibe entero —sus dos guardados— y después falla el
-    /// cierre de B (el atajo, sin el paso configurado). Nada de A puede quedar, ni el atajo de B.
+    /// A y B van en el mismo lote (mismo QR). A, con un equipo dañado, se recibe entero —sus dos
+    /// guardados, incluida la limpieza de su QR— y después falla el cierre de B, todo recibido, por
+    /// no estar configurado el paso ENTREGADO_TECNOLOGIA -> RECIBIDO_TECNOLOGIA (el de A, con
+    /// incidencia, sí lo está). Nada de A puede quedar: ni su recepción ni su QR borrado.
     /// </summary>
     [SkippableFact]
     public async Task Recibir_FallaElCierreDelSegundo_NoQuedaNadaDelPrimero()
@@ -83,12 +85,13 @@ public sealed class RecepcionTramiteSqlServerTests : IAsyncLifetime
             a = await EnvioAsync(e, 2);
             b = await EnvioAsync(e, 1);
             await RecogerAsync(db, Tramite(db), a, b);
-            lote = await EntregarAsync(db, Tramite(db), a);
-            // Sin el paso RECIBIDO_TRAMITE_ARCHIVO -> RECIBIDO_TECNOLOGIA el cierre de B falla.
-            var deTramite = e.Estados[EstadoEnvioCodigos.RecibidoPorTramiteArchivo].EstadoEnvioId;
-            foreach (var t in await db.TransicionesEstadoEnvio.Where(x => x.EstadoOrigenId == deTramite).ToListAsync())
-                if (t.EstadoDestinoId != e.Estados[EstadoEnvioCodigos.EntregadoATecnologia].EstadoEnvioId)
-                    t.Activo = false;
+            lote = await EntregarAsync(db, Tramite(db), a, b);
+            // Sin el paso ENTREGADO_TECNOLOGIA -> RECIBIDO_TECNOLOGIA el cierre de B (sin incidencia)
+            // falla; el de A (con incidencia) va a RECIBIDO_TECNOLOGIA_INCIDENCIA y sí pasa.
+            var entregado = e.Estados[EstadoEnvioCodigos.EntregadoATecnologia].EstadoEnvioId;
+            var recibido = e.Estados[EstadoEnvioCodigos.RecibidoPorTecnologia].EstadoEnvioId;
+            foreach (var t in await db.TransicionesEstadoEnvio.Where(x => x.EstadoOrigenId == entregado && x.EstadoDestinoId == recibido).ToListAsync())
+                t.Activo = false;
             await db.SaveChangesAsync();
             equiposA = await EquiposAsync(db, a);
         }
@@ -99,8 +102,8 @@ public sealed class RecepcionTramiteSqlServerTests : IAsyncLifetime
             var equiposB = await EquiposAsync(db, b);
             r = await RecepcionTramiteConfirmarTests.Servicio(db).RecibirAsync(new RecibirDeTramiteRequest
             {
-                Via = ViaRecepcionTramiteEnum.SinQr,
-                Motivo = "Desde la PC.",
+                Via = ViaRecepcionTramiteEnum.Qr,
+                Token = lote.Token,
                 Envios =
                 [
                     new RecogerEnvioRequest
@@ -128,7 +131,7 @@ public sealed class RecepcionTramiteSqlServerTests : IAsyncLifetime
         await using var c = Contexto();
         Assert.Equal(EstadoEnvioCodigos.EntregadoATecnologia,
             await c.Envios.Where(x => x.EnvioId == a.EnvioId).Select(x => x.EstadoEnvio.Codigo).SingleAsync());
-        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo,
+        Assert.Equal(EstadoEnvioCodigos.EntregadoATecnologia,
             await c.Envios.Where(x => x.EnvioId == b.EnvioId).Select(x => x.EstadoEnvio.Codigo).SingleAsync());
         Assert.Equal(0, await c.Recepciones.CountAsync());
         Assert.Equal(0, await c.RecepcionEquipos.CountAsync());
@@ -142,11 +145,11 @@ public sealed class RecepcionTramiteSqlServerTests : IAsyncLifetime
         Assert.Equal(lote.Token, trasladoA.TokenEntrega);
         Assert.Equal(lote.Codigo, trasladoA.CodigoEntrega);
         Assert.NotNull(trasladoA.FechaCodigoEntrega);
+        Assert.NotNull(trasladoA.VenceCodigoEntrega);
         var trasladoB = await c.TrasladosTramite.AsNoTracking().SingleAsync(x => x.EnvioId == b.EnvioId);
         Assert.True(trasladoB.Activo);
-        Assert.Null(trasladoB.FechaEntrega);
+        Assert.Equal(lote.Token, trasladoB.TokenEntrega);
         Assert.Null(trasladoB.EntregadoPorUsuarioId);
-        Assert.Equal(0, await c.EventosCustodia.CountAsync(x => x.EnvioId == b.EnvioId && x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite));
         Assert.All(await c.EnvioEquipos.Where(x => x.EnvioId == a.EnvioId).Select(x => x.Equipo.UbicacionActualId).ToListAsync(),
             x => Assert.Equal(filialId, x));
     }

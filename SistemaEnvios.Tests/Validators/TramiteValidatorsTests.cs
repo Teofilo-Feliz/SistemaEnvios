@@ -12,61 +12,61 @@ public sealed class TramiteValidatorsTests
     };
 
     [Fact]
-    public void Recoger_SinEnvios_Invalido()
+    public async Task Recoger_SinEnvios_Invalido()
     {
-        var resultado = new RecogerRequestValidator().Validate(new RecogerRequest());
+        var resultado = await new RecogerRequestValidator().ValidateAsync(new RecogerRequest());
 
         Assert.False(resultado.IsValid);
         Assert.Contains(resultado.Errors, e => e.ErrorMessage == "Selecciona al menos un envío.");
     }
 
     [Fact]
-    public void Recoger_Completo_Valido()
+    public async Task Recoger_Completo_Valido()
     {
         var request = Recoger(
             new EquipoRecogidoRequest { EnvioEquipoId = 1, Resultado = ResultadoRecogidaEquipoEnum.Recibido },
             new EquipoRecogidoRequest { EnvioEquipoId = 2, Resultado = ResultadoRecogidaEquipoEnum.Danado, Comentario = "Pantalla rota" });
 
-        Assert.True(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.True((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     [Fact]
-    public void Recoger_FaltaSinComentario_Invalido()
+    public async Task Recoger_FaltaSinComentario_Invalido()
     {
         var request = Recoger(new EquipoRecogidoRequest { EnvioEquipoId = 1, Resultado = ResultadoRecogidaEquipoEnum.Falta });
 
-        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.False((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     [Fact]
-    public void Recoger_IncompletoSinComentario_Invalido()
+    public async Task Recoger_IncompletoSinComentario_Invalido()
     {
         // Hay que decir qué le falta: "la fuente", "el cargador"…
         var request = Recoger(new EquipoRecogidoRequest { EnvioEquipoId = 1, Resultado = ResultadoRecogidaEquipoEnum.Incompleto });
 
-        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.False((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     [Fact]
-    public void Recoger_DanadoComentarioCorto_Invalido()
+    public async Task Recoger_DanadoComentarioCorto_Invalido()
     {
         var request = Recoger(new EquipoRecogidoRequest
         {
             EnvioEquipoId = 1, Resultado = ResultadoRecogidaEquipoEnum.Danado, Comentario = "  ab  "
         });
 
-        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.False((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     [Fact]
-    public void Recoger_ComentarioLargo_Invalido()
+    public async Task Recoger_ComentarioLargo_Invalido()
     {
         var request = Recoger(new EquipoRecogidoRequest
         {
             EnvioEquipoId = 1, Resultado = ResultadoRecogidaEquipoEnum.Falta, Comentario = new string('x', 501)
         });
 
-        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.False((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     /// <summary>
@@ -74,29 +74,29 @@ public sealed class TramiteValidatorsTests
     /// que verificar y el envío se recoge igual. Que no se omita ninguno lo comprueba el servicio.
     /// </summary>
     [Fact]
-    public void Recoger_EnvioSinEquipos_Valido()
+    public async Task Recoger_EnvioSinEquipos_Valido()
     {
-        Assert.True(new RecogerRequestValidator().Validate(Recoger()).IsValid);
+        Assert.True((await new RecogerRequestValidator().ValidateAsync(Recoger())).IsValid);
     }
 
     [Fact]
-    public void Recoger_EquiposNulos_Invalido()
+    public async Task Recoger_EquiposNulos_Invalido()
     {
         var request = new RecogerRequest { Envios = [new RecogerEnvioRequest { EnvioId = 1, Equipos = null! }] };
 
-        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.False((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     [Fact]
-    public void Recoger_ResultadoFueraDelEnum_Invalido()
+    public async Task Recoger_ResultadoFueraDelEnum_Invalido()
     {
         var request = Recoger(new EquipoRecogidoRequest { EnvioEquipoId = 1, Resultado = (ResultadoRecogidaEquipoEnum)9 });
 
-        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.False((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     [Fact]
-    public void Recoger_LatitudFueraDeRango_Invalido()
+    public async Task Recoger_LatitudFueraDeRango_Invalido()
     {
         var request = new RecogerRequest
         {
@@ -108,7 +108,7 @@ public sealed class TramiteValidatorsTests
             Latitud = 91m
         };
 
-        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
+        Assert.False((await new RecogerRequestValidator().ValidateAsync(request)).IsValid);
     }
 
     [Fact]

@@ -71,6 +71,7 @@ export const MODULOS_POR_PERFIL = {
       // La campana y "Ver todas" llevan aquí; sin esto el guardián lo devolvía al inicio.
       "/notificaciones",
       "/perfil",
+      "/preferencias",
       "/unauthorized",
     ],
     grupos: ["tecnologia", "envios", "equipos", "custodia"],
@@ -81,7 +82,7 @@ export const MODULOS_POR_PERFIL = {
     // Crear y consultar envíos vive en /envios, pero es parte del trabajo de la filial: son
     // las entradas "Crear envío" y "Mis envíos" de su propio menú.
     // Sin el monitor de custodia: la filial ve la custodia de cada envío en su Resumen.
-    rutas: ["/filial", "/envios", "/notificaciones", "/perfil", "/unauthorized"],
+    rutas: ["/filial", "/envios", "/notificaciones", "/perfil", "/preferencias", "/unauthorized"],
     grupos: ["filial"],
   },
 
@@ -102,6 +103,7 @@ export const MODULOS_POR_PERFIL = {
       "/custodia",
       "/notificaciones",
       "/perfil",
+      "/preferencias",
       "/unauthorized",
     ],
     grupos: ["transportacion", "custodia"],
@@ -111,7 +113,7 @@ export const MODULOS_POR_PERFIL = {
   // propia sin menú. No ve envíos ni equipos: solo su tramo, y eso lo decide el backend.
   TramiteArchivo: {
     inicio: "/tramite",
-    rutas: ["/tramite", "/notificaciones", "/perfil", "/unauthorized"],
+    rutas: ["/tramite", "/notificaciones", "/perfil", "/preferencias", "/unauthorized"],
     grupos: ["tramite"],
   },
 };

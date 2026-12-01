@@ -13,7 +13,6 @@ const emit = defineEmits(["cambio"]);
 // Nombre corto para cada tiempo; la descripción larga viene de la base.
 const NOMBRES = {
   MIN_ALERTA_ESCANEO: "QR escaneado sin confirmar",
-  HORAS_VENCIMIENTO_QR: "Vencimiento del QR",
   HORAS_ALERTA_RECEPCION_FILIAL: "Recepción pendiente en la filial",
   MIN_INTERVALO_REVISION_ALERTAS: "Frecuencia de revisión",
   HORAS_ALERTA_RECOGIDA_TRAMITE: "Horas para alertar envío sin recoger por Trámite",
@@ -21,6 +20,14 @@ const NOMBRES = {
   MIN_ALERTA_CONFIRMACION_SEDE: "Minutos para alertar entrega en la sede sin confirmar",
   MIN_ALERTA_CONFIRMACION_TECNOLOGIA:
     "Minutos para alertar entrega de Trámite en Tecnología sin confirmar",
+  HORAS_AVISO_PROBLEMA_TECNOLOGIA:
+    "Horas que dura el aviso a Trámite de equipos con problema en Tecnología",
+};
+
+// Cuándo aplica cada tiempo, si no es en la próxima revisión de alertas.
+const APLICA = {
+  HORAS_AVISO_PROBLEMA_TECNOLOGIA:
+    "Aplica de inmediato: la campana de Trámite muestra los avisos de las últimas horas indicadas, también los ya creados.",
 };
 
 const ui = useUiStore();
@@ -58,7 +65,7 @@ onMounted(load);
       :key="p.codigo"
       :parametro="p"
       :titulo="NOMBRES[p.codigo] || p.codigo"
-      aplica="Aplica desde la próxima revisión de alertas."
+      :aplica="APLICA[p.codigo] || 'Aplica desde la próxima revisión de alertas.'"
       @guardado="alGuardar"
     />
   </div>
