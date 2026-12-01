@@ -58,19 +58,7 @@ public sealed class NotificacionService(
         ConsultarMisNotificacionesRequest request, CancellationToken ct = default)
     {
         var perfil = await alcance.ResolverPerfilAsync(ct);
-        var filial = users.AffiliateId;
-        var q = db.Notificaciones.AsNoTracking();
-        q = perfil switch
-        {
-            PerfilAlcance.Global => q.Where(x => x.DestinatarioRol != AvisosDeCustodia.DestinoFilial),
-            PerfilAlcance.Tecnologia => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia),
-            PerfilAlcance.Transportacion => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion),
-            PerfilAlcance.TramiteArchivo => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTramite),
-            PerfilAlcance.Filial when filial.HasValue => q.Where(x =>
-                x.DestinatarioRol == AvisosDeCustodia.DestinoFilial
-                && (x.Envio!.UbicacionOrigen.FilialExternaId == filial || x.Envio!.UbicacionDestino.FilialExternaId == filial)),
-            _ => q.Where(_ => false)
-        };
+        var q = DelPerfil(perfil);
 
         var todas = perfil == PerfilAlcance.Global && request.IncluirResueltas;
         var desdeProblema = await DesdeProblemaEnTecnologiaAsync(ct);
@@ -98,6 +86,33 @@ public sealed class NotificacionService(
         {
             Items = pagina.Items.Select(x => x with { Pendiente = pendientes.Contains(x.NotificacionId) }).ToList()
         });
+    }
+
+    public async Task<int> ContarMiasPendientesAsync(IReadOnlyCollection<string> tipos, CancellationToken ct = default)
+    {
+        var lista = tipos.ToArray();
+        var q = DelPerfil(await alcance.ResolverPerfilAsync(ct));
+        return await Pendientes(q, await DesdeProblemaEnTecnologiaAsync(ct))
+            .Where(x => lista.Contains(x.Tipo))
+            .CountAsync(ct);
+    }
+
+    /// <summary>Los avisos que le tocan a cada perfil (ver <see cref="ListarMiasAsync"/>).</summary>
+    private IQueryable<Notificacion> DelPerfil(PerfilAlcance perfil)
+    {
+        var filial = users.AffiliateId;
+        var q = db.Notificaciones.AsNoTracking();
+        return perfil switch
+        {
+            PerfilAlcance.Global => q.Where(x => x.DestinatarioRol != AvisosDeCustodia.DestinoFilial),
+            PerfilAlcance.Tecnologia => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia),
+            PerfilAlcance.Transportacion => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion),
+            PerfilAlcance.TramiteArchivo => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTramite),
+            PerfilAlcance.Filial when filial.HasValue => q.Where(x =>
+                x.DestinatarioRol == AvisosDeCustodia.DestinoFilial
+                && (x.Envio!.UbicacionOrigen.FilialExternaId == filial || x.Envio!.UbicacionDestino.FilialExternaId == filial)),
+            _ => q.Where(_ => false)
+        };
     }
 
     /// <summary>

@@ -66,13 +66,8 @@ public sealed class MonitorCustodiaService(
 
         // Las de custodia que muestra la campana: un solo criterio de "abierta" en todo el sistema.
         // Solo las de custodia: el "envío por retirar" de Tecnología no es una alerta.
-        var alertas = 0;
-        foreach (var tipo in AlertasDeCustodia)
-        {
-            var campana = await notificaciones.ListarMiasAsync(new ConsultarMisNotificacionesRequest { Tipo = tipo, PageSize = 1 }, ct);
-            if (campana.IsFailure) return Result<IndicadoresCustodiaResponse>.Failure(campana.Error!, campana.ErrorType);
-            alertas += campana.Value!.TotalItems;
-        }
+        // Una consulta para todos los tipos (antes, una por tipo).
+        var alertas = await notificaciones.ContarMiasPendientesAsync(AlertasDeCustodia, ct);
 
         var aCargo = await db.AsignacionesChofer.AsNoTracking()
             // A cargo: la confirmada activa, y la del anterior en un cambio en ruta pendiente.

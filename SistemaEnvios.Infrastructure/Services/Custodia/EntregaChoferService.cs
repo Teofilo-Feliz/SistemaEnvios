@@ -235,21 +235,31 @@ public sealed class EntregaChoferService(
             .ToListAsync(ct);
         if (asignaciones.Count == 0)
             return Result<SalidaChoferResponse>.Failure("La salida no existe.", ErrorType.NotFound);
-        foreach (var a in asignaciones)
+        var envioIds = asignaciones.Select(x => x.EnvioId).ToList();
+
+        // El alcance de toda la salida en una consulta, no una por envío. Si alguno queda fuera,
+        // VerificarAsync sobre ese da el mismo mensaje que antes.
+        var visibles = await (await alcance.FiltrarAsync(db.Envios.AsNoTracking(), ct))
+            .Where(x => envioIds.Contains(x.EnvioId))
+            .Select(x => x.EnvioId)
+            .ToListAsync(ct);
+        foreach (var id in envioIds.Where(id => !visibles.Contains(id)).Take(1))
         {
-            var enAlcance = await alcance.VerificarAsync(a.EnvioId, ct);
+            var enAlcance = await alcance.VerificarAsync(id, ct);
             if (enAlcance.IsFailure) return Result<SalidaChoferResponse>.Failure(enAlcance.Error!, enAlcance.ErrorType);
         }
 
-        var envioIds = asignaciones.Select(x => x.EnvioId).ToList();
         var equipos = await db.EnvioEquipos.AsNoTracking().Where(x => envioIds.Contains(x.EnvioId))
             .GroupBy(x => x.EnvioId).Select(g => new { g.Key, Total = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Total, ct);
-        var items = new List<EntregaSalidaItem>();
-        foreach (var a in asignaciones)
-            items.Add(new EntregaSalidaItem(
-                Mapear(a, a.Envio.NumeroEnvio, a.ChoferInterno, equipos.GetValueOrDefault(a.EnvioId), await VenceAsync(a, ct)),
-                a.Envio.UbicacionDestino.Nombre));
+        // El parámetro de vigencia se lee una vez para toda la salida, y solo si alguna fila lo necesita.
+        int? minutos = asignaciones.Any(NecesitaMinutos)
+            ? await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, ct)
+            : null;
+        var items = asignaciones.Select(a => new EntregaSalidaItem(
+                Mapear(a, a.Envio.NumeroEnvio, a.ChoferInterno, equipos.GetValueOrDefault(a.EnvioId), Vence(a, minutos)),
+                a.Envio.UbicacionDestino.Nombre))
+            .ToList();
         var chofer = asignaciones[0].ChoferInterno;
         return Result<SalidaChoferResponse>.Success(new SalidaChoferResponse(
             tokenSalida, chofer.ChoferInternoId, chofer.NombreCompleto, chofer.UsuarioId is not null, items));
@@ -260,13 +270,21 @@ public sealed class EntregaChoferService(
     /// que mira la revisión automática. Una asignación de antes de guardarlo cuenta desde su
     /// entrega con el valor vigente de MIN_VENCIMIENTO_QR_CHOFER.
     /// </summary>
-    private async Task<DateTime?> VenceAsync(AsignacionChofer a, CancellationToken ct)
+    private async Task<DateTime?> VenceAsync(AsignacionChofer a, CancellationToken ct) =>
+        Vence(a, NecesitaMinutos(a)
+            ? await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, ct)
+            : null);
+
+    /// <summary>Solo la entrega pendiente sin escanear y sin vencimiento guardado lo calcula con el parámetro.</summary>
+    private static bool NecesitaMinutos(AsignacionChofer a) =>
+        a.Activa && a.Resultado == ResultadoAsignacionChoferEnum.Pendiente && a.FechaPrimerEscaneo is null && a.VenceQr is null;
+
+    private static DateTime? Vence(AsignacionChofer a, int? minutos)
     {
         if (!a.Activa || a.Resultado != ResultadoAsignacionChoferEnum.Pendiente || a.FechaPrimerEscaneo is not null)
             return null;
         if (a.VenceQr is DateTime guardado) return guardado;
-        var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, ct);
-        return VigenciaCodigo.VenceEn(a.FechaEntrega, minutos);
+        return VigenciaCodigo.VenceEn(a.FechaEntrega, minutos ?? VigenciaCodigo.MinutosPorOmision);
     }
 
     public async Task<Result<EntregaChoferEstadoResponse?>> ObtenerEstadoAsync(int envioId, CancellationToken ct = default)

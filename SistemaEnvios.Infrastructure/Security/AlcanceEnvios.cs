@@ -41,7 +41,19 @@ public sealed class AlcanceEnvios(
     /// obligaba a crear otro rol y sembrar su fila. Con el permiso se concede sin tocar la base.
     /// Suma al alcance del rol en vez de sustituirlo: gana el mayor de los dos.
     /// </remarks>
-    public async Task<PerfilAlcance> ResolverPerfilAsync(CancellationToken cancellationToken = default)
+    public async Task<PerfilAlcance> ResolverPerfilAsync(CancellationToken cancellationToken = default) =>
+        perfilResuelto ??= await CalcularPerfilAsync(cancellationToken);
+
+    /// <summary>
+    /// El perfil de esta petición. El servicio es Scoped y el token no cambia a mitad de una
+    /// petición, así que se consulta PerfilesPorPosicion una sola vez: antes cada
+    /// VerificarAsync / FiltrarAsync / VerificarFilialMapeadaAsync volvía a la base. No se
+    /// comparte entre peticiones: quitar un rol en AuthManager vale desde la siguiente.
+    /// </summary>
+    private PerfilAlcance? perfilResuelto;
+    private bool? filialMapeada;
+
+    private async Task<PerfilAlcance> CalcularPerfilAsync(CancellationToken cancellationToken)
     {
         var roles = usuario.Roles.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToArray();
         List<PerfilAlcance> candidatos = [];
@@ -165,7 +177,8 @@ public sealed class AlcanceEnvios(
             return Result.Success();
 
         var filialId = usuario.AffiliateId!.Value;
-        var mapeada = await db.Ubicaciones.AnyAsync(x => x.FilialExternaId == filialId, cancellationToken);
+        // Una vez por petición, como el perfil: la mayoría de las operaciones lo pregunta varias veces.
+        var mapeada = filialMapeada ??= await db.Ubicaciones.AnyAsync(x => x.FilialExternaId == filialId, cancellationToken);
         return mapeada
             ? Result.Success()
             : Result.Failure(

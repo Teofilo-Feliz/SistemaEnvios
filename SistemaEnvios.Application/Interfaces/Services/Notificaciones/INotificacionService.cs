@@ -8,4 +8,10 @@ public interface INotificacionService
 
     /// <summary>La campana del usuario: qué avisos le tocan lo decide su perfil, no el navegador.</summary>
     Task<Result<PaginaResponse<NotificacionResponse>>> ListarMiasAsync(ConsultarMisNotificacionesRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Cuántas de la campana del usuario siguen pendientes entre los tipos indicados. El mismo
+    /// criterio que <see cref="ListarMiasAsync"/>, en una sola consulta en vez de una por tipo.
+    /// </summary>
+    Task<int> ContarMiasPendientesAsync(IReadOnlyCollection<string> tipos, CancellationToken ct = default);
 }

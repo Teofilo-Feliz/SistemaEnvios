@@ -104,20 +104,66 @@ public sealed class DashboardService(
         var desde = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1).AddMonths(-(meses - 1));
         var envios = await alcance.FiltrarAsync(db.Envios.AsNoTracking(), cancellationToken);
         var enAlcance = envios.Select(x => x.EnvioId);
-        var estados = await db.EstadosEnvio.AsNoTracking().ToDictionaryAsync(x => x.EstadoEnvioId, x => x.Codigo, cancellationToken);
-        var resumen = new DashboardSummary(
-            await envios.CountAsync(cancellationToken),
-            await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransito, cancellationToken),
-            await db.Incidencias.CountAsync(x => enAlcance.Contains(x.EnvioId), cancellationToken),
-            await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnEsperaDeTecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo, cancellationToken),
-            await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTecnologia || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoEnFilial || x.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecepcionValidadaEnFilial, cancellationToken),
-            await envios.CountAsync(x => x.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnProcesoDeRevision, cancellationToken),
-            await envios.CountAsync(x => x.EstadoEnvio.EsFinal, cancellationToken));
 
-        var recientes = await envios.Where(x => x.FechaCreacion >= desde).Select(x => new { x.FechaCreacion, x.EstadoEnvioId }).ToListAsync(cancellationToken);
-        var finalStates = await db.EstadosEnvio.AsNoTracking().Where(x => x.EsFinal).Select(x => x.EstadoEnvioId).ToListAsync(cancellationToken);
-        var evolution = Enumerable.Range(0, meses).Select(offset => desde.AddMonths(offset)).Select(month => new DashboardPeriodPoint(month.ToString("yyyy-MM"), recientes.Count(x => x.FechaCreacion.Year == month.Year && x.FechaCreacion.Month == month.Month), recientes.Count(x => x.FechaCreacion.Year == month.Year && x.FechaCreacion.Month == month.Month && estados[x.EstadoEnvioId] == EstadoEnvioCodigos.EnTransito), recientes.Count(x => x.FechaCreacion.Year == month.Year && x.FechaCreacion.Month == month.Month && (estados[x.EstadoEnvioId] == EstadoEnvioCodigos.RecibidoPorTecnologia || estados[x.EstadoEnvioId] == EstadoEnvioCodigos.RecibidoEnFilial)), recientes.Count(x => x.FechaCreacion.Year == month.Year && x.FechaCreacion.Month == month.Month && finalStates.Contains(x.EstadoEnvioId)))).ToArray();
-        var statusByMonth = recientes.GroupBy(x => new { Month = x.FechaCreacion.ToString("yyyy-MM"), x.EstadoEnvioId }).Select(group => new DashboardStatusPoint(group.Key.Month, estados[group.Key.EstadoEnvioId], group.Count())).ToArray();
+        // El catálogo de estados es pequeño: se lee una vez y las etapas se traducen a sus ids. Así
+        // los conteos filtran por EstadoEnvioId (columna indexada de Envios) sin unir EstadosEnvio.
+        var catalogo = await db.EstadosEnvio.AsNoTracking()
+            .Select(x => new { x.EstadoEnvioId, x.Codigo, x.EsFinal })
+            .ToListAsync(cancellationToken);
+        var estados = catalogo.ToDictionary(x => x.EstadoEnvioId, x => x.Codigo);
+        int[] Ids(params string[] codigos) => [.. catalogo.Where(x => codigos.Contains(x.Codigo)).Select(x => x.EstadoEnvioId)];
+        var enTransito = Ids(EstadoEnvioCodigos.EnTransito);
+        var pendientes = Ids(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.EnEsperaDeTecnologia,
+            EstadoEnvioCodigos.PendienteRecepcionTransportacion, EstadoEnvioCodigos.RecibidoPorTransportacion,
+            EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTramiteArchivo);
+        var recibidos = Ids(EstadoEnvioCodigos.RecibidoPorTecnologia, EstadoEnvioCodigos.RecibidoEnFilial,
+            EstadoEnvioCodigos.RecepcionValidadaEnFilial);
+        var recibidosPorMes = Ids(EstadoEnvioCodigos.RecibidoPorTecnologia, EstadoEnvioCodigos.RecibidoEnFilial);
+        var enRevision = Ids(EstadoEnvioCodigos.EnProcesoDeRevision);
+        var finales = catalogo.Where(x => x.EsFinal).Select(x => x.EstadoEnvioId).ToArray();
+
+        // Antes eran siete COUNT, un viaje a la base cada uno: ahora es un solo recorrido con
+        // conteos condicionales (COUNT(CASE ...)). Sin envíos en alcance no vuelve ninguna fila.
+        var conteos = await envios
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Total = g.Count(),
+                EnTransito = g.Count(x => enTransito.Contains(x.EstadoEnvioId)),
+                Pendientes = g.Count(x => pendientes.Contains(x.EstadoEnvioId)),
+                Recibidos = g.Count(x => recibidos.Contains(x.EstadoEnvioId)),
+                EnRevision = g.Count(x => enRevision.Contains(x.EstadoEnvioId)),
+                Cerrados = g.Count(x => finales.Contains(x.EstadoEnvioId)),
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        var resumen = new DashboardSummary(
+            conteos?.Total ?? 0,
+            conteos?.EnTransito ?? 0,
+            await db.Incidencias.CountAsync(x => enAlcance.Contains(x.EnvioId), cancellationToken),
+            conteos?.Pendientes ?? 0,
+            conteos?.Recibidos ?? 0,
+            conteos?.EnRevision ?? 0,
+            conteos?.Cerrados ?? 0);
+
+        // Se agrupa en la base por mes y estado: viajan unas decenas de filas, no un envío por fila.
+        var recientes = await envios.Where(x => x.FechaCreacion >= desde)
+            .GroupBy(x => new { x.FechaCreacion.Year, x.FechaCreacion.Month, x.EstadoEnvioId })
+            .Select(g => new { g.Key.Year, g.Key.Month, g.Key.EstadoEnvioId, Total = g.Count() })
+            .ToListAsync(cancellationToken);
+        int Contar(DateTime mes, Func<int, bool> estado) =>
+            recientes.Where(x => x.Year == mes.Year && x.Month == mes.Month && estado(x.EstadoEnvioId)).Sum(x => x.Total);
+        var evolution = Enumerable.Range(0, meses).Select(offset => desde.AddMonths(offset))
+            .Select(mes => new DashboardPeriodPoint(
+                mes.ToString("yyyy-MM"),
+                Contar(mes, _ => true),
+                Contar(mes, enTransito.Contains),
+                Contar(mes, recibidosPorMes.Contains),
+                Contar(mes, finales.Contains)))
+            .ToArray();
+        var statusByMonth = recientes
+            .GroupBy(x => new { Month = new DateTime(x.Year, x.Month, 1).ToString("yyyy-MM"), x.EstadoEnvioId })
+            .Select(group => new DashboardStatusPoint(group.Key.Month, estados[group.Key.EstadoEnvioId], group.Sum(x => x.Total)))
+            .ToArray();
         var byOriginRows = await envios
             .GroupBy(x => x.UbicacionOrigen.Nombre)
             .Select(group => new { Label = group.Key, Total = group.Count() })
@@ -127,9 +173,8 @@ public sealed class DashboardService(
         var byOrigin = byOriginRows.Select(x => new DashboardLabelValue(x.Label, x.Total)).ToArray();
 
         var byTypeRows = await db.EnvioEquipos
+            .AsNoTracking()
             .Where(x => enAlcance.Contains(x.EnvioId))
-            .Include(x => x.Equipo)
-            .ThenInclude(x => x.TipoEquipo)
             .GroupBy(x => x.Equipo.TipoEquipo.Nombre)
             .Select(group => new { Label = group.Key, Total = group.Count() })
             .OrderByDescending(x => x.Total)
