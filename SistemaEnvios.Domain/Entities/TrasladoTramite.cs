@@ -29,6 +29,25 @@ public sealed class TrasladoTramite
 
     public string? MotivoEntregaEnNombre { get; set; }
 
+    /// <summary>
+    /// Solo mientras Trámite espera que Tecnología confirme lo que entregó: el token del QR que
+    /// muestra su teléfono. Uno por lote, compartido por todos los traslados que entregó juntos.
+    /// </summary>
+    public Guid? TokenEntrega { get; set; }
+
+    /// <summary>
+    /// El código corto de ese mismo lote (6 caracteres sin 0/O/1/I/L), para escribirlo si la
+    /// cámara no lee el QR.
+    /// </summary>
+    public string? CodigoEntrega { get; set; }
+
+    /// <summary>
+    /// Desde cuándo valen ese token y ese código: vencen a las HORAS_VENCIMIENTO_QR de esta fecha.
+    /// Al renovarlos cambia solo esta fecha; <see cref="FechaEntrega"/> sigue diciendo cuándo
+    /// Trámite lo dejó de verdad.
+    /// </summary>
+    public DateTime? FechaCodigoEntrega { get; set; }
+
     public bool Activo { get; set; }
 
     public Envio Envio { get; set; } = null!;

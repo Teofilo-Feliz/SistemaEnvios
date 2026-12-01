@@ -3,10 +3,18 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import QrScanner from "qr-scanner";
 import { rutaDeQr } from "@/services/choferService";
+// Sus botones y avisos usan las clases de las pantallas del teléfono. El layout del chofer ya las
+// carga; soporte técnico lo abre desde el layout general, que no.
+import "@/assets/styles/pantalla-movil.css";
 
-// Lee el QR con la cámara de la flota dentro de la propia aplicación. También funciona abrir la
-// cámara del teléfono: el QR es un enlace normal. Este escáner existe para que el chofer no
-// tenga que salir de LogiTrack ni volver a iniciar sesión en otro navegador.
+// Lee el QR con la cámara del teléfono dentro de la propia aplicación. También funciona abrir la
+// cámara del teléfono: el QR es un enlace normal. Este escáner existe para que el chofer (o
+// soporte técnico, al recibir de Trámite) no tenga que salir de LogiTrack ni volver a iniciar
+// sesión en otro navegador.
+const props = defineProps({
+  /** Qué QR acepta (ver rutaDeQr): "chofer" (entregas y salidas) o "tecnologia" (Trámite). */
+  destino: { type: String, default: "chofer" },
+});
 const emit = defineEmits(["cerrar"]);
 const router = useRouter();
 const video = ref(null);
@@ -14,9 +22,12 @@ const error = ref("");
 let escaner = null;
 
 function alLeer(resultado) {
-  const ruta = rutaDeQr(resultado.data);
+  const ruta = rutaDeQr(resultado.data, props.destino);
   if (!ruta) {
-    error.value = "Este código no es una entrega de LogiTrack.";
+    error.value =
+      props.destino === "tecnologia"
+        ? "Este código no es una entrega de Trámite y Archivo."
+        : "Este código no es una entrega de LogiTrack.";
     return;
   }
   escaner?.stop();

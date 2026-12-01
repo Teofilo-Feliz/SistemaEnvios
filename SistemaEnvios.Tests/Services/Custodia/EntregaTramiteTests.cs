@@ -95,6 +95,9 @@ public sealed class EntregaTramiteTests
         Assert.Equal(AvisosDeCustodia.TipoDisponibleParaTecnologia, aviso.Tipo);
         Assert.Equal(AvisosDeCustodia.DestinoTecnologia, aviso.DestinatarioRol);
         Assert.Equal(envio.EnvioId, aviso.EnvioId);
+        // El frontend lo distingue del aviso de los privados (mismo tipo) por este título, para
+        // abrir "Recibir de Trámite" (esEntregadoPorTramite en config/vistasTecnologia.js).
+        Assert.Equal("Envío entregado por Trámite y Archivo", aviso.Titulo);
         Assert.Equal($"El envío {envio.NumeroEnvio} fue entregado en Tecnología por Trámite y Archivo y espera su verificación.", aviso.Mensaje);
     }
 

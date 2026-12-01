@@ -19,43 +19,47 @@ using SistemaEnvios.Tests.Security;
 namespace SistemaEnvios.Tests.Services.Custodia;
 
 /// <summary>
-/// La recepción por lote de Tecnología con Trámite y Archivo de por medio: recibe lo que Trámite
-/// entregó y lo que trae sin haber marcado la entrega, con los mismos efectos que la recepción de
-/// uno en uno. Lo que sigue en Transportación se queda fuera: recibirlo sin Trámite exige un motivo,
-/// y eso se dice envío por envío.
+/// La recepción por lote de Tecnología con Trámite y Archivo de por medio: lo que Trámite entregó o
+/// trae sin haber marcado la entrega se queda fuera, porque se recibe en «Recibir de Trámite». Lo
+/// que sigue en Transportación también: recibirlo sin Trámite exige un motivo, y eso se dice envío
+/// por envío. El respaldo ya abierto con su motivo sí lo termina el lote.
 /// </summary>
 public sealed class RecepcionLoteConTramiteTests
 {
     private const string RolTramite = "Tramite y Archivo";
     private const string RolTecnologia = "Soporte Técnico";
+    private const string DeTramite = "Este envío lo entregó Trámite y Archivo: recíbelo en «Recibir de Trámite».";
     private static readonly Guid UsuarioTecnologia = Guid.Parse("7ec07ec0-0000-4000-8000-000000000011");
     private static readonly DatosDispositivo Telefono = new("10.1.2.9", "iPhone", null, null);
 
     [Fact]
-    public async Task Lote_EntregadoTecnologia_SeRecibe()
+    public async Task Lote_EntregadoTecnologia_SeOmite()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioEnTransportacionAsync(2);
         await RecogerAsync(db, envio);
         await EntregarAsync(db, envio);
+        var eventosAntes = await db.EventosCustodia.CountAsync();
 
         var r = await Recepciones(db).RecibirLoteAsync(new RecibirLoteRequest { EnvioIds = [envio.EnvioId] });
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal([envio.EnvioId], r.Value!.Recibidos);
-        Assert.Empty(r.Value.Omitidos);
+        Assert.Empty(r.Value!.Recibidos);
+        var omitido = Assert.Single(r.Value.Omitidos);
+        Assert.Equal((envio.EnvioId, envio.NumeroEnvio, DeTramite), (omitido.EnvioId, omitido.NumeroEnvio, omitido.Motivo));
         db.ChangeTracker.Clear();
-        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        // Sigue por confirmar, sin recepción y con la entrega de Trámite intacta.
+        Assert.Equal(EstadoEnvioCodigos.EntregadoATecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        Assert.Empty(await db.Recepciones.ToListAsync());
         var traslado = await db.TrasladosTramite.SingleAsync();
-        Assert.False(traslado.Activo);
-        // La entrega fue de Trámite: el lote no la reescribe.
+        Assert.True(traslado.Activo);
         Assert.Null(traslado.EntregadoPorUsuarioId);
-        Assert.Single(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite).ToListAsync());
+        Assert.Equal(eventosAntes, await db.EventosCustodia.CountAsync());
     }
 
     [Fact]
-    public async Task Lote_RecibidoTramite_SeRecibe()
+    public async Task Lote_RecibidoTramite_SeOmite()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -65,18 +69,15 @@ public sealed class RecepcionLoteConTramiteTests
         var r = await Recepciones(db).RecibirLoteAsync(new RecibirLoteRequest { EnvioIds = [envio.EnvioId] });
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal([envio.EnvioId], r.Value!.Recibidos);
-        Assert.Empty(r.Value.Omitidos);
+        Assert.Empty(r.Value!.Recibidos);
+        Assert.Equal(DeTramite, Assert.Single(r.Value.Omitidos).Motivo);
         db.ChangeTracker.Clear();
-        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
-        // El atajo: la entrega queda anotada a nombre de Tecnología, y el traslado se cierra.
+        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        // Sin el atajo: la entrega no queda anotada a nombre de Tecnología.
         var traslado = await db.TrasladosTramite.SingleAsync();
-        Assert.False(traslado.Activo);
-        Assert.NotNull(traslado.FechaEntrega);
-        Assert.Equal(UsuarioTecnologia, traslado.EntregadoPorUsuarioId);
-        Assert.Equal("Registrada por Tecnología al recibir.", traslado.MotivoEntregaEnNombre);
-        var evento = await db.EventosCustodia.SingleAsync(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite);
-        Assert.Equal(UsuarioTecnologia, evento.UsuarioId);
+        Assert.True(traslado.Activo);
+        Assert.Null(traslado.FechaEntrega);
+        Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite).ToListAsync());
     }
 
     [Fact]
@@ -92,16 +93,19 @@ public sealed class RecepcionLoteConTramiteTests
 
         var r = await Recepciones(db).RecibirLoteAsync(new RecibirLoteRequest { EnvioIds = [entregado.EnvioId, enTransportacion.EnvioId] });
 
+        // Cada uno se omite con su motivo: el de Trámite va a «Recibir de Trámite», el que sigue en
+        // Transportación a la recepción individual con motivo.
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal([entregado.EnvioId], r.Value!.Recibidos);
-        var omitido = Assert.Single(r.Value.Omitidos);
-        Assert.Equal(enTransportacion.EnvioId, omitido.EnvioId);
-        Assert.Equal(enTransportacion.NumeroEnvio, omitido.NumeroEnvio);
+        Assert.Empty(r.Value!.Recibidos);
         Assert.Equal(
-            $"El envío {enTransportacion.NumeroEnvio} no lo ha recogido Trámite y Archivo: recíbelo de forma individual indicando el motivo.",
-            omitido.Motivo);
+            [
+                (entregado.EnvioId, entregado.NumeroEnvio, DeTramite),
+                (enTransportacion.EnvioId, enTransportacion.NumeroEnvio,
+                    $"El envío {enTransportacion.NumeroEnvio} no lo ha recogido Trámite y Archivo: recíbelo de forma individual indicando el motivo.")
+            ],
+            r.Value.Omitidos.Select(x => (x.EnvioId, x.NumeroEnvio, x.Motivo)));
         db.ChangeTracker.Clear();
-        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologia, (await e.RecargarAsync(entregado)).EstadoEnvio.Codigo);
+        Assert.Equal(EstadoEnvioCodigos.EntregadoATecnologia, (await e.RecargarAsync(entregado)).EstadoEnvio.Codigo);
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTransportacion, (await e.RecargarAsync(enTransportacion)).EstadoEnvio.Codigo);
         Assert.False(await db.Recepciones.AnyAsync(x => x.EnvioId == enTransportacion.EnvioId));
         Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.RecepcionSinTramite).ToListAsync());

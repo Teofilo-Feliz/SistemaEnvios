@@ -97,6 +97,9 @@ public sealed class RecepcionService(
             .Select(x => (EstrategiaTransporteEnum?)x.TipoTransporte.Estrategia)
             .FirstOrDefaultAsync(cancellationToken);
 
+        if (Custodia.RecepcionTramiteService.EsDeTramite(envio.Direccion, envio.EstadoEnvio.Codigo, estrategiaEnvio))
+            return Result<int>.Failure(Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite, ErrorType.Conflict);
+
         if (!PermiteCrearRecepcion(envio.Direccion, envio.EstadoEnvio.Codigo, estrategiaEnvio))
             return Result<int>.Failure("El estado actual del envío no permite iniciar la recepción.", ErrorType.Conflict);
 
@@ -143,24 +146,6 @@ public sealed class RecepcionService(
             db.Notificaciones.Add(Custodia.AvisosDeCustodia.RecepcionSinTramite(envio, motivo, fechaActual));
             TocarEnvio(envio, usuarioId, fechaActual);
         }
-        else if (envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
-                 && envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo)
-        {
-            // Atajo: Trámite dejó los equipos y no marcó la entrega. Queda anotada a nombre de quien
-            // recibe, para que el historial de quien recogió no muestre una entrega que no hizo.
-            // Sin traslado abierto no hay entrega de Trámite que anotar: no se inventa el evento.
-            var traslado = await db.TrasladosTramite
-                .FirstOrDefaultAsync(x => x.EnvioId == envio.EnvioId && x.Activo && x.FechaEntrega == null, cancellationToken);
-            if (traslado is not null)
-            {
-                traslado.FechaEntrega = fechaActual;
-                traslado.EntregadoPorUsuarioId = usuarioId;
-                traslado.MotivoEntregaEnNombre = EntregaRegistradaPorTecnologia;
-                new Custodia.RegistroCustodia(db).Registrar(envio.EnvioId, TiposEventoCustodia.EntregaTecnologiaTramite, usuarioId,
-                    fechaActual, observaciones: EntregaRegistradaPorTecnologia);
-            }
-            TocarEnvio(envio, usuarioId, fechaActual);
-        }
 
         try
         {
@@ -168,7 +153,7 @@ public sealed class RecepcionService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Trámite lo recogió o lo entregó mientras tanto.
+            // Trámite lo recogió mientras tanto (el respaldo toca el envío para chocar).
             db.ChangeTracker.Clear();
             return Result<int>.Failure(
                 "El envío fue modificado por otra operación. Actualice los datos e intente nuevamente.",
@@ -179,8 +164,6 @@ public sealed class RecepcionService(
 
     private const string MotivoSinTramiteObligatorio =
         "Este envío no lo ha recogido Trámite y Archivo. Indica el motivo para recibirlo directamente desde Transportación.";
-
-    private const string EntregaRegistradaPorTecnologia = "Registrada por Tecnología al recibir.";
 
     /// <summary>
     /// Institucional hacia Tecnología que sigue en Transportación: le toca a Trámite y Archivo, y
@@ -233,6 +216,10 @@ public sealed class RecepcionService(
             .Where(x => x.EnvioId == recepcion.EnvioId)
             .Select(x => (EstrategiaTransporteEnum?)x.TipoTransporte.Estrategia)
             .FirstOrDefaultAsync(cancellationToken);
+
+        // También una recepción abierta antes del despliegue: se continúa solo por la vía nueva.
+        if (Custodia.RecepcionTramiteService.EsDeTramite(recepcion.Envio.Direccion, recepcion.Envio.EstadoEnvio.Codigo, estrategia))
+            return Result.Failure(Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite, ErrorType.Conflict);
 
         if (!PermiteVerificar(recepcion.Envio.Direccion, recepcion.Envio.EstadoEnvio.Codigo, estrategia))
             return Result.Failure("El estado actual del envío no permite verificar equipos.", ErrorType.Conflict);
@@ -289,6 +276,8 @@ public sealed class RecepcionService(
 
         var enAlcance = await alcance.VerificarAsync(recepcion.EnvioId, cancellationToken);
         if (enAlcance.IsFailure) return enAlcance;
+        if (await EsDeTramiteAsync(recepcion.EnvioId, cancellationToken))
+            return Result.Failure(Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite, ErrorType.Conflict);
         if (recepcion.EstadoRecepcion is EstadoRecepcionEnum.EnProceso or
             EstadoRecepcionEnum.Completada or
             EstadoRecepcionEnum.CompletadaConIncidencia)
@@ -331,6 +320,9 @@ public sealed class RecepcionService(
         if (recepcion.EstadoRecepcion is EstadoRecepcionEnum.Completada or EstadoRecepcionEnum.CompletadaConIncidencia)
             return Result.Failure("La recepción ya fue completada.", ErrorType.Conflict);
 
+        if (await EsDeTramiteAsync(recepcion.EnvioId, cancellationToken))
+            return Result.Failure(Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite, ErrorType.Conflict);
+
         var totalEquipos = await db.EnvioEquipos.CountAsync(
             x => x.EnvioId == recepcion.EnvioId,
             cancellationToken);
@@ -343,114 +335,11 @@ public sealed class RecepcionService(
         if (equiposVerificados != totalEquipos)
             return Result.Failure("Aún existen equipos pendientes de verificación.", ErrorType.Conflict);
 
-        var conIncidencia = await db.RecepcionEquipos.AnyAsync(
-            x => x.RecepcionId == recepcionId &&
-                 x.EstadoRecepcionEquipo == EstadoRecepcionEquipoEnum.VerificadoConIncidencia,
-            cancellationToken);
-        // El estado dice cómo llegó. Marcarlo solo en la recepción obligaba a abrirla para
-        // enterarse de que algo vino mal, y quien mira la lista necesita verlo ahí.
-        var codigoFinal = recepcion.Envio.Direccion == DireccionEnvioEnum.HaciaTecnologia
-            ? (conIncidencia ? EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia : EstadoEnvioCodigos.RecibidoPorTecnologia)
-            : (conIncidencia ? EstadoEnvioCodigos.RecibidoEnFilialConIncidencia : EstadoEnvioCodigos.RecibidoEnFilial);
-        var estadoFinal = await db.EstadosEnvio.FirstOrDefaultAsync(
-            x => x.Codigo == codigoFinal && x.Activo && x.EsFinal,
-            cancellationToken);
-
-        if (estadoFinal is null)
-            return Result.Failure("El estado final del flujo no se encuentra configurado.", ErrorType.Conflict);
-
-        var transicionPermitida = await db.TransicionesEstadoEnvio.AnyAsync(
-            x => x.EstadoOrigenId == recepcion.Envio.EstadoEnvioId &&
-                 x.EstadoDestinoId == estadoFinal.EstadoEnvioId && x.Activo,
-            cancellationToken);
-        // Si llegó hasta aquí, el estado ya admitió verificar los equipos: lo que falta es el paso
-        // en la configuración del flujo (TransicionesEstadoEnvio), no algo del envío. Se nombra,
-        // porque "el estado no lo permite" mandaba a buscar el problema en el sitio equivocado.
-        if (!transicionPermitida)
-            return Result.Failure(
-                $"El flujo no tiene configurado el paso de \"{recepcion.Envio.EstadoEnvio.Nombre}\" a " +
-                $"\"{estadoFinal.Nombre}\", así que la recepción no se puede completar. " +
-                "Avise al administrador del sistema.",
-                ErrorType.Conflict);
-
-        var fechaActual = DateTime.UtcNow;
-        recepcion.EstadoRecepcion = conIncidencia
-            ? EstadoRecepcionEnum.CompletadaConIncidencia
-            : EstadoRecepcionEnum.Completada;
-        recepcion.UsuarioQueRecibioId = usuarioId;
-        recepcion.FechaRecepcion = fechaActual;
-        recepcion.FechaModificacion = fechaActual;
-        recepcion.UsuarioModificacionId = usuarioId;
-
-        // Si un chofer traía el envío, su tramo termina con la recepción. Si él no marcó la entrega
-        // (la olvidó, o su flota no tenía datos), queda dicho que la anotó quien recibió.
-        var (tramo, choferMarco) = await Custodia.EntregasAChofer.FinalizarActivaAsync(db, recepcion.EnvioId, fechaActual, cancellationToken);
-        if (tramo is not null && !choferMarco)
-            new Custodia.RegistroCustodia(db).Registrar(recepcion.EnvioId, TiposEventoCustodia.EntregaEnDestino, usuarioId,
-                fechaActual, tramo.AsignacionChoferId, tramo.ChoferInternoId,
-                observaciones: "Registrada por la filial al recibir.");
-        // Lo mismo con Trámite y Archivo: Tecnología ya verificó, así que nadie de Trámite responde
-        // más por el envío.
-        var traslado = await db.TrasladosTramite
-            .FirstOrDefaultAsync(x => x.EnvioId == recepcion.EnvioId && x.Activo, cancellationToken);
-        if (traslado is not null) traslado.Activo = false;
-        recepcion.Envio.EstadoEnvioId = estadoFinal.EstadoEnvioId;
-        recepcion.Envio.FechaFinalizacion = fechaActual;
-        recepcion.Envio.FechaModificacion = fechaActual;
-        recepcion.Envio.UsuarioModificacionId = usuarioId;
-
-        // El caso se cierra cuando el equipo vuelve a su filial y llega bien. Con incidencia
-        // sigue abierto: el asunto no se resolvió y la vuelta siguiente hereda su ticket.
-        if (!conIncidencia && recepcion.Envio.Direccion == DireccionEnvioEnum.HaciaFilial)
-        {
-            var equiposDelEnvio = await db.EnvioEquipos.AsNoTracking()
-                .Where(x => x.EnvioId == recepcion.EnvioId)
-                .Select(x => x.EquipoId)
-                .ToListAsync(cancellationToken);
-
-            foreach (var equipoId in equiposDelEnvio)
-            {
-                var caso = await casos.BuscarAbiertoAsync(equipoId, cancellationToken);
-                if (caso is not null)
-                    await casos.CerrarAsync(
-                        caso.EnvioEquipoAperturaId, "Recibido conforme en la filial.", usuarioId, cancellationToken);
-            }
-        }
-
-        db.HistorialEstadosEnvio.Add(new HistorialEstadoEnvio
-        {
-            EnvioId = recepcion.EnvioId,
-            EstadoEnvioId = estadoFinal.EstadoEnvioId,
-            UbicacionId = recepcion.Envio.UbicacionDestinoId,
-            UsuarioId = usuarioId,
-            Fecha = fechaActual,
-            Observaciones = conIncidencia
-                ? "Recepción completada con incidencia."
-                : "Recepción completada.",
-            FechaCreacion = fechaActual,
-            UsuarioCreacionId = usuarioId
-        });
-
-        // Un equipo reportado como faltante que tampoco llegó (con incidencia) no está en el destino:
-        // se queda donde se le vio por última vez.
-        var equiposRecibidos = await db.EnvioEquipos
-            .Where(x => x.EnvioId == recepcion.EnvioId
-                && !(db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante)
-                     && db.RecepcionEquipos.Any(r => r.RecepcionId == recepcionId && r.EnvioEquipoId == x.EnvioEquipoId
-                         && r.EstadoRecepcionEquipo == EstadoRecepcionEquipoEnum.VerificadoConIncidencia)))
-            .Select(x => x.Equipo)
-            .ToListAsync(cancellationToken);
-        foreach (var equipo in equiposRecibidos)
-        {
-            equipo.UbicacionActualId = recepcion.Envio.UbicacionDestinoId;
-            equipo.FechaModificacion = fechaActual;
-            equipo.UsuarioModificacionId = usuarioId;
-        }
-
-        var reservas = await db.ReservasEquipoEnvio
-            .Where(x => x.EnvioId == recepcion.EnvioId)
-            .ToListAsync(cancellationToken);
-        db.ReservasEquipoEnvio.RemoveRange(reservas);
+        // El cierre (estado final, historial, traslado, ubicación, casos, reservas) es el mismo que usa
+        // la confirmación de lo que entrega Trámite; vive en CierreRecepcion para no duplicarlo.
+        var cierre = await CierreRecepcion.AplicarAsync(
+            db, recepcion, usuarioId, DateTime.UtcNow, observacionHistorial: null, casos, cancellationToken);
+        if (cierre.IsFailure) return cierre;
 
         try
         {
@@ -508,11 +397,16 @@ public sealed class RecepcionService(
     /// equipo ya marcado con incidencia en una recepción empezada— exige mirarlo en su pantalla.
     /// Tampoco entra lo que Trámite y Archivo no ha recogido: recibirlo sin ellos pide un motivo
     /// que el lote no pregunta. Si la recepción de respaldo ya se abrió (con su motivo), sí entra.
+    /// Y nada de lo que Trámite entregó o trajo: eso va por «Recibir de Trámite».
     /// </summary>
     private async Task<string?> MotivoParaNoRecibirEnLoteAsync(int envioId, string numeroEnvio, DireccionEnvioEnum direccion, CancellationToken ct)
     {
         if (direccion != DireccionEnvioEnum.HaciaTecnologia)
             return "En lote solo se reciben envíos que llegan a Tecnología.";
+
+        // Lo de Trámite pide verificar equipo por equipo con su QR, su código o un motivo.
+        if (await EsDeTramiteAsync(envioId, ct))
+            return Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite;
 
         if (await db.Incidencias.AnyAsync(x => x.EnvioId == envioId, ct))
             return "Tiene incidencias reportadas: recíbalo en su pantalla, equipo por equipo.";
@@ -598,6 +492,24 @@ public sealed class RecepcionService(
         }
     }
 
+    /// <summary>
+    /// Si el envío es de Trámite pendiente de confirmar (<see cref="Custodia.RecepcionTramiteService.EsDeTramite"/>),
+    /// que solo se recibe por «Recibir de Trámite».
+    /// </summary>
+    private async Task<bool> EsDeTramiteAsync(int envioId, CancellationToken ct)
+    {
+        var envio = await db.Envios.AsNoTracking()
+            .Where(x => x.EnvioId == envioId)
+            .Select(x => new
+            {
+                x.Direccion,
+                x.EstadoEnvio.Codigo,
+                Estrategia = x.Transporte == null ? (EstrategiaTransporteEnum?)null : x.Transporte.TipoTransporte.Estrategia
+            })
+            .FirstOrDefaultAsync(ct);
+        return envio is not null && Custodia.RecepcionTramiteService.EsDeTramite(envio.Direccion, envio.Codigo, envio.Estrategia);
+    }
+
     private Task<bool> EsFaltanteReportadoAsync(int envioEquipoId, CancellationToken ct) =>
         db.Incidencias.AnyAsync(x => x.EnvioEquipoId == envioEquipoId && x.Tipo == TiposIncidencia.Faltante, ct);
 
@@ -612,16 +524,15 @@ public sealed class RecepcionService(
             // separado del "lo recibí" —los hace Tecnología en el mismo momento, igual que la
             // filial en el sentido contrario—, y arranca ya en EN_TRANSITO.
             //
-            // Con Trámite y Archivo: lo normal es ENTREGADO_TECNOLOGIA; RECIBIDO_TRAMITE_ARCHIVO es
-            // el atajo si Trámite dejó los equipos sin marcar la entrega, y RECIBIDO_TRANSPORTACION
-            // (institucional) el respaldo, que CrearAsync solo admite con motivo.
+            // Con Trámite y Archivo: lo que Trámite entregó o trajo (ENTREGADO_TECNOLOGIA,
+            // RECIBIDO_TRAMITE_ARCHIVO) no entra aquí, se recibe en «Recibir de Trámite»
+            // (RecepcionTramiteService). RECIBIDO_TRANSPORTACION institucional es el respaldo si
+            // Trámite no lo recogió, que CrearAsync solo admite con motivo.
             //
             // ESPERA_TECNOLOGIA y EN_REVISION se conservan por los envíos que quedaron ahí con el
             // flujo anterior; ninguno nuevo vuelve a pasar por ellos.
             DireccionEnvioEnum.HaciaTecnologia =>
                 codigoEstado is EstadoEnvioCodigos.RecibidoPorTransportacion
-                    or EstadoEnvioCodigos.EntregadoATecnologia
-                    or EstadoEnvioCodigos.RecibidoPorTramiteArchivo
                     or EstadoEnvioCodigos.EnEsperaDeTecnologia
                     or EstadoEnvioCodigos.EnProcesoDeRevision
                 || (codigoEstado == EstadoEnvioCodigos.EnTransito
@@ -653,8 +564,6 @@ public sealed class RecepcionService(
         {
             DireccionEnvioEnum.HaciaTecnologia =>
                 codigoEstado is EstadoEnvioCodigos.RecibidoPorTransportacion
-                    or EstadoEnvioCodigos.EntregadoATecnologia
-                    or EstadoEnvioCodigos.RecibidoPorTramiteArchivo
                     or EstadoEnvioCodigos.EnProcesoDeRevision
                 || (codigoEstado == EstadoEnvioCodigos.EnTransito
                     && estrategia == EstrategiaTransporteEnum.EntregaDirectaTecnologia),

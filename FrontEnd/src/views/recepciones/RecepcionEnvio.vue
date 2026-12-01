@@ -14,6 +14,7 @@ import { useUiStore } from "@/stores/uiStore";
 import Swal from "sweetalert2";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
 import { isInternalTransport } from "@/utils/transport";
+import { esEntregaDeTramite, rutaRecibirDeTramite } from "@/config/vistasTecnologia";
 
 // Estados de RecepcionEquipo en el backend (EstadoRecepcionEquipoEnum).
 const VERIFICADO = 2;
@@ -122,10 +123,17 @@ async function load() {
         envioService.reception(envioId).catch(() => null),
         catalogoService.allStates(),
       ]);
+    const codigoEstado = estados.find((x) => x.estadoEnvioId === envio.estadoEnvioId)?.codigo;
+    // Lo que entregó Trámite y Archivo se confirma en "Recibir de Trámite", con el envío ya marcado:
+    // el servidor rechaza aquí crear, verificar o completar su recepción. Se redirige antes de pedir
+    // nada (ni el motivo del respaldo) y sin pintar la pantalla; se espera a la navegación para que
+    // el `finally` no la deje ver un instante. Aunque tuviera una recepción a medias, la vista nueva
+    // la continúa. A este enlace se llega desde marcadores, el historial o una URL vieja.
+    if (esEntregaDeTramite(codigoEstado, envio))
+      return await router.replace(rutaRecibirDeTramite(envioId));
     shipment.value = envio;
     locations.value = ubicaciones;
     recepcionCerrada.value = RECEPCION_CERRADA.includes(recepcion?.data?.estadoRecepcion);
-    const codigoEstado = estados.find((x) => x.estadoEnvioId === envio.estadoEnvioId)?.codigo;
     // Si la recepción ya existe, el motivo se dio al crearla: no se vuelve a pedir.
     pedirMotivo =
       !recepcion &&

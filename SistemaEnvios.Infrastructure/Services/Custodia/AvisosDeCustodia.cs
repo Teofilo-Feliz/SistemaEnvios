@@ -59,6 +59,18 @@ public static class AvisosDeCustodia
     /// <summary>El chofer entregó en la sede y Transportación no lo ha confirmado a tiempo.</summary>
     public const string TipoSedeSinConfirmar = "SEDE_SIN_CONFIRMAR";
 
+    /// <summary>
+    /// Tecnología encontró equipos faltantes o con problema al recibir de Trámite y Archivo: la
+    /// cadena se rompió en su tramo.
+    /// </summary>
+    public const string TipoProblemaEnTecnologia = "TRAMITE_PROBLEMA_EN_TECNOLOGIA";
+
+    /// <summary>
+    /// Trámite y Archivo pulsó "Entregué en Tecnología" y soporte técnico no lo ha confirmado a
+    /// tiempo. Va a Tecnología (que es quien confirma) y a Trámite (que sigue respondiendo).
+    /// </summary>
+    public const string TipoTecnologiaSinConfirmar = "TECNOLOGIA_SIN_CONFIRMAR";
+
     public const string DestinoTecnologia = "TECNOLOGIA";
     public const string DestinoFilial = "FILIAL";
     public const string DestinoTransportacion = "TRANSPORTACION";
@@ -80,7 +92,9 @@ public static class AvisosDeCustodia
 
     /// <summary>
     /// A Tecnología: Trámite y Archivo le entregó el envío interno y falta que verifique los equipos.
-    /// Mismo tipo que el de los privados, para que la campana lo cierre igual al recibir.
+    /// Mismo tipo que el de los privados, para que la campana lo cierre igual al recibir. El
+    /// frontend lo reconoce por el título para abrir "Recibir de Trámite" (esEntregadoPorTramite):
+    /// si se cambia, cambiarlo también allá.
     /// </summary>
     public static Notificacion DisponibleParaTecnologiaPorTramite(Envio envio, DateTime fecha) => new()
     {
@@ -161,6 +175,47 @@ public static class AvisosDeCustodia
     public static Notificacion SedeSinConfirmar(Envio envio, string chofer, int minutos, DateTime fecha) =>
         ATransportacion(envio.EnvioId, TipoSedeSinConfirmar, "Entrega del chofer sin confirmar",
             $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede hace más de {minutos} min y Transportación no lo ha confirmado.", fecha);
+
+    /// <summary>
+    /// Trámite y Archivo entregó el envío en Tecnología hace más de <paramref name="minutos"/> min y
+    /// nadie lo ha confirmado. Se crea una vez para <see cref="DestinoTecnologia"/> y otra para
+    /// <see cref="DestinoTramite"/>; sigue pendiente mientras el envío esté en ENTREGADO_TECNOLOGIA.
+    /// </summary>
+    /// <param name="entregadoPor">Quien estuvo frente a soporte (el que entregó en nombre de otro, si fue así).</param>
+    /// <param name="destino"><see cref="DestinoTecnologia"/> o <see cref="DestinoTramite"/>.</param>
+    public static Notificacion TecnologiaSinConfirmar(Envio envio, string entregadoPor, int minutos, string destino, DateTime fecha)
+    {
+        var mensaje = $"{entregadoPor} entregó el envío {envio.NumeroEnvio} en Tecnología hace más de {minutos} min y nadie lo ha confirmado.";
+        return new Notificacion
+        {
+            EnvioId = envio.EnvioId,
+            Tipo = TipoTecnologiaSinConfirmar,
+            Titulo = "Entrega en Tecnología sin confirmar",
+            Mensaje = mensaje.Length <= 1000 ? mensaje : mensaje[..997] + "...",
+            DestinatarioRol = destino,
+            FechaCreacion = fecha
+        };
+    }
+
+    /// <summary>
+    /// A Trámite y Archivo: Tecnología confirmó lo que entregó con equipos faltantes, incompletos o
+    /// dañados. Queda atribuido a su tramo, como el aviso de la sede lo atribuye al del chofer.
+    /// </summary>
+    /// <param name="entregadoPor">Quien estuvo frente a soporte (el que entregó en nombre de otro, si fue así).</param>
+    /// <param name="resumen">Qué se encontró, ya contado: "1 faltante y 1 dañado".</param>
+    public static Notificacion ProblemaEnTecnologia(Envio envio, string entregadoPor, string resumen, DateTime fecha)
+    {
+        var mensaje = $"Tecnología recibió el envío {envio.NumeroEnvio} de {entregadoPor}. Equipos con problema: {resumen}.";
+        return new Notificacion
+        {
+            EnvioId = envio.EnvioId,
+            Tipo = TipoProblemaEnTecnologia,
+            Titulo = "Equipos con problema al recibir en Tecnología",
+            Mensaje = mensaje.Length <= 1000 ? mensaje : mensaje[..997] + "...",
+            DestinatarioRol = DestinoTramite,
+            FechaCreacion = fecha
+        };
+    }
 
     /// <summary>
     /// A Trámite y Archivo: Tecnología recibe directo desde Transportación (respaldo, con motivo),

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch, nextTick } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { Bell, CheckCheck, ChevronDown, ChevronRight, RefreshCw } from "lucide-vue-next";
+import { Bell, CheckCheck, ChevronDown, ChevronRight, QrCode, RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
@@ -16,7 +16,12 @@ import { avisar, confirmAction, escapeHtml, notifyNotificationsChanged } from "@
 import { recepcionService } from "@/services/recepcionService";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { volverAPrimeraPagina } from "@/composables/useFiltroAvanzado";
-import { vistaTecnologia } from "@/config/vistasTecnologia";
+import {
+  RUTA_RECIBIR_TRAMITE,
+  esEntregaDeTramite,
+  rutaRecibirDeTramite,
+  vistaTecnologia,
+} from "@/config/vistasTecnologia";
 
 // Las tres pantallas de envíos comparten componente: cambian los estados que consultan y qué
 // hace el botón de confirmar, no el trabajo de cargar, paginar y dibujar. La vista la define
@@ -46,9 +51,12 @@ const respaldoEnvios = ref([]);
 const respaldoPage = ref(1);
 const respaldoTotal = ref(0);
 
-function aFilas(lista, { estados, textoAccion }) {
+function aFilas(lista, { estados, textoAccion, textoAccionTramite }) {
   return lista.map((x) => {
     const codigo = codigoDe(x.estadoEnvioId);
+    // Lo que entregó Trámite y Archivo se recibe en "Recibir de Trámite", no en la recepción
+    // individual: el servidor ya la rechaza para estos envíos.
+    const deTramite = esEntregaDeTramite(codigo, x);
     // El botón depende del estado de ESTA fila, no solo de la pantalla. Antes bastaba con que la
     // vista tuviera acción para pintarlo en todas, así que la tabla ofrecía una acción cada vez
     // que llegaba un envío que no tocaba: un filtro que no se aplicó, una fila que cambió de
@@ -63,7 +71,8 @@ function aFilas(lista, { estados, textoAccion }) {
       description: x.observaciones || "Sin descripción",
       status: codigo,
       canConfirm: accionable,
-      confirmTitle: textoAccion,
+      confirmTitle: deTramite && textoAccionTramite ? textoAccionTramite : textoAccion,
+      deTramite,
     };
   });
 }
@@ -173,7 +182,7 @@ async function recibirLote() {
   recibiendoLote.value = true;
   try {
     // Todos los que esperan, no solo la página que se ve.
-    const pendientes = filas(
+    const todos = filas(
       await envioService.paged({
         page: 1,
         pageSize: 100,
@@ -181,8 +190,18 @@ async function recibirLote() {
         estrategiaTransporte: vista.value.estrategia,
       }),
     );
+    // Los que entregó Trámite y Archivo no entran: se confirman en "Recibir de Trámite", con el
+    // código de la entrega. Mandarlos aquí solo haría que el servidor los devolviera omitidos.
+    const pendientes = todos.filter((x) => !esEntregaDeTramite(codigoDe(x.estadoEnvioId), x));
+    const deTramite = todos.length - pendientes.length;
     if (!pendientes.length) {
-      ui.notify("No hay envíos en espera de recepción.", "info");
+      if (deTramite)
+        await avisar({
+          title: "Recíbelos en «Recibir de Trámite»",
+          html: `<p>Los ${deTramite} envíos en espera los entregó Trámite y Archivo: se confirman en «Recibir de Trámite», con el código de la entrega.</p>`,
+          icon: "info",
+        });
+      else ui.notify("No hay envíos en espera de recepción.", "info");
       return;
     }
     const lista = pendientes
@@ -194,6 +213,9 @@ async function recibirLote() {
         `<p>Se recibirán <strong>${pendientes.length}</strong> envíos con todos sus equipos <strong>conformes</strong>. ` +
         `Quedarán como <strong>Recibido por Tecnología</strong>, un estado final.</p>` +
         `<p>Los que tengan incidencias reportadas no se recibirán: quedarán en la lista para hacerlo equipo por equipo.</p>` +
+        (deTramite
+          ? `<p>Quedan fuera <strong>${deTramite}</strong> que entregó Trámite y Archivo: recíbelos en «Recibir de Trámite».</p>`
+          : "") +
         `<ul style="text-align:left;max-height:220px;overflow:auto;margin:8px 0;padding-left:20px">${lista}</ul>`,
       confirmText: `Recibir ${pendientes.length}`,
     });
@@ -231,7 +253,9 @@ async function recibirLote() {
 
 function confirmar(row) {
   if (vista.value?.accion === "recibir") return recibirEnvio(row);
-  if (vista.value?.accion === "verificar") return router.push(`/tecnologia/recepciones/${row.id}`);
+  if (vista.value?.accion !== "verificar") return;
+  if (row.deTramite) return router.push(rutaRecibirDeTramite(row.id));
+  return router.push(`/tecnologia/recepciones/${row.id}`);
 }
 
 onMounted(load);
@@ -261,11 +285,14 @@ watch(
       <button class="btn btn-ghost" :disabled="loading" @click="load">
         <RefreshCw :size="15" /> Actualizar
       </button>
+      <RouterLink v-if="vista.recibirDeTramite" class="btn btn-ghost" :to="RUTA_RECIBIR_TRAMITE">
+        <QrCode :size="15" /> Recibir de Trámite
+      </RouterLink>
       <button
         v-if="vista.lote"
         class="btn btn-primary"
         :disabled="loading || recibiendoLote || !totalItems"
-        title="Recibe conformes todos los envíos en espera; los que tienen incidencias se dejan para recibirlos uno a uno"
+        title="Recibe conformes todos los envíos en espera; los que tienen incidencias se dejan para recibirlos uno a uno y los que entregó Trámite y Archivo, para «Recibir de Trámite»"
         @click="recibirLote"
       >
         <CheckCheck :size="15" /> {{ recibiendoLote ? "Recibiendo…" : "Recibir todos conformes" }}

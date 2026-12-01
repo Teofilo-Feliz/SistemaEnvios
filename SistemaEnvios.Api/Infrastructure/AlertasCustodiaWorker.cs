@@ -32,9 +32,9 @@ public sealed class AlertasCustodiaWorker(
                 var r = await procesador.RevisarAsync(ct);
                 if (r.HuboActividad)
                     log.LogInformation(
-                        "Custodia: {Escaneo} alertas de escaneo, {Vencidos} QR vencidos, {Recepcion} alertas de recepción, {SinRecoger} envíos sin recoger, {TrasladoDemorado} traslados demorados, {SedeSinConfirmar} entregas en la sede sin confirmar, {Errores} errores.",
+                        "Custodia: {Escaneo} alertas de escaneo, {Vencidos} QR vencidos, {Recepcion} alertas de recepción, {SinRecoger} envíos sin recoger, {TrasladoDemorado} traslados demorados, {SedeSinConfirmar} entregas en la sede sin confirmar, {TecnologiaSinConfirmar} entregas en Tecnología sin confirmar, {Errores} errores.",
                         r.AlertasEscaneo, r.QrVencidos, r.AlertasRecepcion, r.AlertasSinRecoger, r.AlertasTrasladoDemorado,
-                        r.AlertasSedeSinConfirmar, r.Errores);
+                        r.AlertasSedeSinConfirmar, r.AlertasTecnologiaSinConfirmar, r.Errores);
                 var minutos = await ambito.ServiceProvider.GetRequiredService<IParametrosSistemaService>()
                     .ObtenerValorAsync(ParametrosSistemaCodigos.MinIntervaloRevisionAlertas, ct);
                 intervalo = TimeSpan.FromMinutes(minutos);

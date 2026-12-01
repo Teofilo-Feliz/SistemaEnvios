@@ -1,4 +1,8 @@
-import { ESTRATEGIA_INSTITUCIONAL, ESTRATEGIA_PRIVADA } from "@/utils/transport";
+import {
+  ESTRATEGIA_INSTITUCIONAL,
+  ESTRATEGIA_PRIVADA,
+  isInternalTransport,
+} from "@/utils/transport";
 
 /**
  * Las pantallas de envíos del módulo de Tecnología, en un solo lugar.
@@ -27,6 +31,59 @@ export const TIPO_SIN_EQUIPOS_PARA_RECOGER = "TRAMITE_SIN_EQUIPOS_PARA_RECOGER";
  */
 export const RUTA_RECEPCION_CHOFER = "/transportacion/recepcion-chofer";
 export const TIPOS_A_RECEPCION_CHOFER = ["SEDE_SIN_CONFIRMAR"];
+
+/**
+ * Avisos de Trámite y Archivo que su perfil atiende desde su pantalla (/tramite). Global abre el
+ * detalle del envío; Trámite y Archivo no puede (no tiene envios.consultar), así que los
+ * informativos —faltante al recoger, equipos con problema al recibir en Tecnología
+ * (TRAMITE_PROBLEMA_EN_TECNOLOGIA, que nace ya confirmado)— también lo llevan a /tramite.
+ */
+export const TIPOS_A_PANTALLA_TRAMITE = [
+  "TRAMITE_SIN_RECOGER",
+  "TRAMITE_TRASLADO_DEMORADO",
+  "TRAMITE_FALTANTE_EN_RECOGIDA",
+  "TRAMITE_PROBLEMA_EN_TECNOLOGIA",
+];
+
+export const RUTA_RECIBIR_TRAMITE = "/tecnologia/recibir-tramite";
+/** "Recibir de Trámite" con estos envíos ya marcados (vía SinQr: pide motivo). */
+export const rutaRecibirDeTramite = (envioId) => `${RUTA_RECIBIR_TRAMITE}?envios=${envioId}`;
+
+/**
+ * Aviso a Tecnología de que Trámite y Archivo dejó el envío (AvisosDeCustodia.
+ * DisponibleParaTecnologiaPorTramite): se confirma en "Recibir de Trámite", con el envío marcado.
+ * Comparte el tipo ENVIO_DISPONIBLE_TECNOLOGIA con el de los envíos privados, que siguen abriendo
+ * el detalle; por eso se distingue por el título, que fija ese método (y su prueba en
+ * EntregaTramiteTests). Si el envío ya se confirmó, la pantalla lo dice y lleva a la bandeja.
+ */
+export const TIPO_DISPONIBLE_TECNOLOGIA = "ENVIO_DISPONIBLE_TECNOLOGIA";
+const TITULO_ENTREGADO_POR_TRAMITE = "Envío entregado por Trámite y Archivo";
+export const esEntregadoPorTramite = (tipo, titulo) =>
+  tipo === TIPO_DISPONIBLE_TECNOLOGIA && titulo === TITULO_ENTREGADO_POR_TRAMITE;
+
+/**
+ * Envío que Trámite y Archivo lleva a Tecnología o ya dejó allí sin confirmar. Es la misma regla
+ * que RecepcionTramiteService.EsDeTramite en el servidor: institucional, hacia Tecnología y en uno
+ * de esos dos estados. Esos envíos ya no se reciben por la recepción individual ni por "Recibir
+ * todos conformes" (el servidor los rechaza); solo por "Recibir de Trámite". El institucional que
+ * sigue en Transportación (respaldo) no entra: ese sí va por la recepción individual con motivo.
+ */
+export const ESTADOS_ENTREGA_TRAMITE = ["ENTREGADO_TECNOLOGIA", "RECIBIDO_TRAMITE_ARCHIVO"];
+export const esEntregaDeTramite = (codigoEstado, { direccion, estrategiaTransporte } = {}) =>
+  ESTADOS_ENTREGA_TRAMITE.includes(codigoEstado) &&
+  (direccion === 1 || direccion === "HaciaTecnologia") &&
+  isInternalTransport(estrategiaTransporte);
+
+/**
+ * Entrega de Trámite y Archivo en Tecnología que nadie confirma (TECNOLOGIA_SIN_CONFIRMAR). El aviso
+ * va a los dos lados: Tecnología la confirma en "Recibir de Trámite", con el envío ya marcado;
+ * Trámite y Archivo solo puede esperar o volver a mostrar el QR, y eso se hace desde su pantalla.
+ */
+export const TIPO_TECNOLOGIA_SIN_CONFIRMAR = "TECNOLOGIA_SIN_CONFIRMAR";
+export const rutaTecnologiaSinConfirmar = (envioId, perfilNombre) => {
+  if (perfilNombre === "TramiteArchivo") return "/tramite";
+  return envioId ? rutaRecibirDeTramite(envioId) : RUTA_RECIBIR_TRAMITE;
+};
 
 export const VISTAS_TECNOLOGIA = {
   // El transporte privado va de la filial a Tecnología sin pasar por Transportación, así que en
@@ -81,9 +138,13 @@ export const VISTAS_TECNOLOGIA = {
     // (ENTREGADO_TECNOLOGIA), o viene de camino con ellos (RECIBIDO_TRAMITE_ARCHIVO). Lo que sigue
     // en Transportación no es trabajo normal de Tecnología: va en `respaldo`, aparte.
     estados: ["ENTREGADO_TECNOLOGIA", "RECIBIDO_TRAMITE_ARCHIVO", "EN_REVISION"],
-    // Verificar exige la pantalla de recepción: se cierra equipo por equipo.
+    // Verificar exige la pantalla de recepción: se cierra equipo por equipo. Lo que entregó Trámite
+    // y Archivo (esEntregaDeTramite) va en cambio a "Recibir de Trámite" y no entra en el lote.
     accion: "verificar",
     textoAccion: "Verificar equipos y completar recepción",
+    textoAccionTramite: "Recibir de Trámite (verificar equipos)",
+    // Botón arriba que abre "Recibir de Trámite" sin nada marcado: pide el código de la entrega.
+    recibirDeTramite: true,
     lote: true,
     columnas: [
       { key: "number", label: "Envío" },

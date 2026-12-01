@@ -43,6 +43,18 @@ public sealed class TramiteController(ITramiteService service) : ControllerBase
     public async Task<IActionResult> EntregarEnNombre([FromBody] EntregarEnNombreRequest request, CancellationToken ct) =>
         (await service.EntregarEnNombreAsync(request, Dispositivo(), ct)).ToActionResult(this);
 
+    /// <summary>Vuelve a mostrar el QR y el código de un lote por confirmar; si vencieron, los renueva.</summary>
+    [HttpPost("entrega/{token:guid}/renovar")]
+    [Authorize(Policy = PermissionNames.TramiteTraslado)]
+    public async Task<IActionResult> RenovarEntrega(Guid token, CancellationToken ct) =>
+        (await service.RenovarEntregaAsync(token, ct)).ToActionResult(this);
+
+    /// <summary>Lo mismo por envío: genera el token de los entregados antes de que existiera el QR.</summary>
+    [HttpPost("entrega/envio/{envioId:int}/renovar")]
+    [Authorize(Policy = PermissionNames.TramiteTraslado)]
+    public async Task<IActionResult> RenovarEntregaPorEnvio(int envioId, CancellationToken ct) =>
+        (await service.RenovarEntregaPorEnvioAsync(envioId, ct)).ToActionResult(this);
+
     /// <param name="desde">Primer día (aaaa-mm-dd, hora de República Dominicana). Seis días antes de <paramref name="hasta"/> si se omite.</param>
     /// <param name="hasta">Último día, incluido. Hoy si se omite.</param>
     [HttpGet("historial")]

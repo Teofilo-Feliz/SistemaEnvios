@@ -45,26 +45,29 @@ export function urlDeSalida(token) {
   return `${window.location.origin}/chofer/salida/${token}`;
 }
 
-/**
- * La URL del QR que el chofer muestra al dejar envíos en la sede. La escanea Transportación con
- * su propio teléfono y confirma con su sesión.
- */
-export function urlDeRecepcionSede(token) {
-  return `${window.location.origin}/transportacion/recibir?token=${encodeURIComponent(token)}`;
-}
-
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RUTA_QR =
   /^\/chofer\/(entrega|salida)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const RUTA_RECIBIR_TRAMITE = "/tecnologia/recibir-tramite";
 
 /**
- * La ruta de un QR leído (entrega de un envío o salida de varios), solo si es de este mismo
- * LogiTrack. Cualquier otro contenido (otra web, texto suelto) devuelve null: el escáner no
- * navega a lugares ajenos.
+ * La ruta de un QR leído, solo si es de este mismo LogiTrack y de lo que lee quien escanea:
+ *  - "chofer": la entrega de un envío o la salida de varios (/chofer/entrega|salida/<token>).
+ *  - "tecnologia": la entrega de Trámite y Archivo en Tecnología
+ *    (/tecnologia/recibir-tramite?token=<token>), que soporte confirma con su sesión.
+ * Cualquier otro contenido (otra web, texto suelto, el QR del otro lado) devuelve null: el
+ * escáner no navega a lugares ajenos.
  */
-export function rutaDeQr(texto) {
+export function rutaDeQr(texto, destino = "chofer") {
   try {
     const url = new URL(String(texto).trim());
     if (url.origin !== window.location.origin) return null;
+    if (destino === "tecnologia") {
+      const token = url.searchParams.get("token") ?? "";
+      return url.pathname === RUTA_RECIBIR_TRAMITE && GUID.test(token)
+        ? `${RUTA_RECIBIR_TRAMITE}?token=${token.toLowerCase()}`
+        : null;
+    }
     const partes = url.pathname.match(RUTA_QR);
     return partes ? `/chofer/${partes[1].toLowerCase()}/${partes[2]}` : null;
   } catch {

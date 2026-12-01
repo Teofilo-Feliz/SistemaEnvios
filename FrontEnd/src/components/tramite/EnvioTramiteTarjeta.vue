@@ -10,7 +10,7 @@ const props = defineProps({
   envio: { type: Object, required: true },
   seleccionable: { type: Boolean, default: false },
   marcado: { type: Boolean, default: false },
-  /** porRecoger | llevoEncima | deCompaneros: cambia la frase del tiempo. */
+  /** porRecoger | llevoEncima | deCompaneros | porConfirmar: cambia la frase del tiempo. */
   seccion: { type: String, default: "porRecoger" },
 });
 const emit = defineEmits(["alternar"]);
@@ -35,6 +35,9 @@ function hace(fecha) {
 const tiempo = computed(() => {
   const cuando = hace(props.envio.desde);
   if (props.seccion === "llevoEncima") return `Lo recogiste ${cuando}`;
+  // En porConfirmar, desde es cuándo Trámite lo entregó (no cuándo se generó el último código).
+  if (props.seccion === "porConfirmar")
+    return `Entregado ${cuando}, esperando que Tecnología confirme`;
   if (props.seccion === "deCompaneros")
     return `Lo lleva ${props.envio.llevaNombre || "un compañero"} · recogido ${cuando}`;
   return `Llegó ${cuando}`;

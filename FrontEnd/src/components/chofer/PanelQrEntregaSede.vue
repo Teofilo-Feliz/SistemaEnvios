@@ -1,13 +1,15 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import QRCode from "qrcode";
-import { urlDeRecepcionSede } from "@/services/choferService";
 import { cuandoRD } from "@/utils/fechas";
 
 /**
  * Lo que el chofer le muestra a Transportación al dejar los envíos en la sede: el QR (lo escanean
  * con su propio teléfono y confirman con su sesión) y el código corto, por si la cámara no lee.
  * La entrega solo cuenta cuando Transportación confirma; hasta entonces el chofer responde.
+ *
+ * Trámite y Archivo lo usa igual al entregar en Tecnología: cambian la pantalla a la que lleva el
+ * QR y los textos. Los valores por defecto son los del chofer, que no pasa nada de eso.
  */
 const props = defineProps({
   token: { type: String, default: "" },
@@ -17,7 +19,24 @@ const props = defineProps({
   abierto: { type: Boolean, default: false },
   /** Los números de envío del lote, para que el chofer sepa de qué entrega es el código. */
   numerosEnvio: { type: Array, default: () => [] },
+  /** Ruta de la pantalla que confirma: el QR lleva `${origin}${urlBase}?token=…`. */
+  urlBase: { type: String, default: "/transportacion/recibir" },
+  titulo: { type: String, default: "Entrega en la sede" },
+  instruccion: {
+    type: String,
+    default: "Muéstrale este código a Transportación para que confirme la entrega.",
+  },
+  /** Texto alternativo del QR: dice quién lo escanea. */
+  textoQr: { type: String, default: "QR para que Transportación confirme la entrega" },
+  nota: {
+    type: String,
+    default: "Sigues respondiendo por los equipos hasta que Transportación confirme.",
+  },
 });
+
+function urlDelQr(token) {
+  return `${window.location.origin}${props.urlBase}?token=${encodeURIComponent(token)}`;
+}
 const emit = defineEmits(["cerrar"]);
 
 const qr = ref("");
@@ -51,7 +70,7 @@ watch(
     }
     try {
       // El QR se genera al doble del tamaño en pantalla para que se vea nítido en pantallas densas.
-      const imagen = await QRCode.toDataURL(urlDeRecepcionSede(token), {
+      const imagen = await QRCode.toDataURL(urlDelQr(token), {
         width: 640,
         margin: 2,
         errorCorrectionLevel: "M",
@@ -119,18 +138,10 @@ onBeforeUnmount(() => {
     aria-describedby="qr-sede-instruccion"
   >
     <div class="qr-sede-cuerpo">
-      <h2 id="qr-sede-titulo" class="qr-sede-titulo">Entrega en la sede</h2>
-      <p id="qr-sede-instruccion" class="qr-sede-instruccion">
-        Muéstrale este código a Transportación para que confirme la entrega.
-      </p>
+      <h2 id="qr-sede-titulo" class="qr-sede-titulo">{{ titulo }}</h2>
+      <p id="qr-sede-instruccion" class="qr-sede-instruccion">{{ instruccion }}</p>
 
-      <img
-        v-if="qr"
-        :src="qr"
-        alt="QR para que Transportación confirme la entrega"
-        class="qr-sede-imagen"
-        :class="{ vencido }"
-      />
+      <img v-if="qr" :src="qr" :alt="textoQr" class="qr-sede-imagen" :class="{ vencido }" />
 
       <p v-else-if="qrFallo" class="chofer-aviso qr-sede-vence">
         No se pudo dibujar el QR; dicta el código.
@@ -151,9 +162,7 @@ onBeforeUnmount(() => {
       <p v-if="numerosEnvio.length" class="qr-sede-envios">
         {{ numerosEnvio.length }} envío(s): {{ numerosEnvio.join(", ") }}
       </p>
-      <p class="qr-sede-nota">
-        Sigues respondiendo por los equipos hasta que Transportación confirme.
-      </p>
+      <p class="qr-sede-nota">{{ nota }}</p>
 
       <button ref="botonListo" type="button" class="chofer-boton" @click="emit('cerrar')">
         Listo

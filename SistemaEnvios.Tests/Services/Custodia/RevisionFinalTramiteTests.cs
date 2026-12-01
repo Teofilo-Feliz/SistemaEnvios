@@ -94,18 +94,95 @@ public sealed class RevisionFinalTramiteTests
         Assert.Equal(EstadoEnvioCodigos.IncidenciaEnTransportacion, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
     }
 
-    [Fact]
-    public async Task Atajo_SinTrasladoActivo_NoRegistraEntregaDeTramite()
+    [Theory]
+    [InlineData(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, false)]
+    [InlineData(EstadoEnvioCodigos.EntregadoATecnologia, true)]
+    public async Task Atajo_SinTrasladoActivo_NoRegistraEntregaDeTramite(string estado, bool conDano)
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
-        // Quedó en RECIBIDO_TRAMITE_ARCHIVO sin traslado (dato viejo o movido a mano antes del guardia).
-        var envio = await e.EnvioAsync(EstadoEnvioCodigos.RecibidoPorTramiteArchivo);
+        // Quedó en un paso de Trámite sin traslado (dato viejo o movido a mano antes del guardia).
+        // La recepción individual ya no lo recibe; «Recibir de Trámite» sí, desde la PC con motivo.
+        var envio = await e.EnvioAsync(estado);
+        var antes = await Recepciones(db).CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
+        Assert.Equal(ErrorType.Conflict, antes.ErrorType);
+        var soporte = RecepcionTramiteConsultaTests.Servicio(db);
 
-        var r = await Recepciones(db).CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
+        var pendientes = await soporte.ObtenerPendientesAsync();
+        var r = await soporte.RecibirAsync(await SinTrasladoDesdeLaPcAsync(db, envio, "Quedó sin traslado.", conDano), Pc);
 
+        var listado = Assert.Single(pendientes.Value!.SinDeclarar);
+        Assert.Equal((envio.EnvioId, "Trámite y Archivo", 2), (listado.EnvioId, listado.EntregadoPor, listado.Equipos.Count));
         Assert.True(r.IsSuccess, r.Error);
+        db.ChangeTracker.Clear();
+        Assert.Equal(conDano ? EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia : EstadoEnvioCodigos.RecibidoPorTecnologia,
+            (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        // No se inventa una entrega de Trámite ni un traslado.
         Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite).ToListAsync());
+        Assert.Empty(await db.TrasladosTramite.ToListAsync());
+        var evento = await db.EventosCustodia.SingleAsync(x => x.Tipo == TiposEventoCustodia.RecepcionTecnologiaTramite);
+        Assert.Equal("Recibido en Tecnología por Pedro Soporte (sin el código de Trámite: Quedó sin traslado.).", evento.Observaciones);
+        Assert.Equal(conDano ? EstadoRecepcionEnum.CompletadaConIncidencia : EstadoRecepcionEnum.Completada,
+            (await db.Recepciones.SingleAsync()).EstadoRecepcion);
+        if (conDano)
+        {
+            Assert.Equal("Dañado al recibir en Tecnología de Trámite y Archivo: Pantalla rota.", (await db.Incidencias.SingleAsync()).Descripcion);
+            Assert.Single(await db.Notificaciones.Where(x => x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia).ToListAsync());
+        }
+        Assert.Empty((await RecepcionTramiteConsultaTests.Servicio(db).ObtenerPendientesAsync()).Value!.SinDeclarar);
+    }
+
+    [Theory]
+    [InlineData(EstadoEnvioCodigos.RecibidoPorTramiteArchivo)]
+    [InlineData(EstadoEnvioCodigos.EntregadoATecnologia)]
+    public async Task Atajo_SinTrasladoActivo_SoloDesdeLaPcConMotivo(string estado)
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(estado);
+        // Una entrega real con su QR y su código vigentes, para que el lote exista.
+        var otro = await e.EnvioEnTransportacionAsync(1);
+        await RecepcionTramiteConsultaTests.RecogerAsync(db, RecepcionTramiteConsultaTests.Tramite(db), otro);
+        var lote = await RecepcionTramiteConsultaTests.EntregarAsync(db, RecepcionTramiteConsultaTests.Tramite(db), otro);
+        var soporte = RecepcionTramiteConsultaTests.Servicio(db);
+        var pedido = await SinTrasladoDesdeLaPcAsync(db, envio, null, conDano: false);
+
+        var conQr = await soporte.RecibirAsync(new RecibirDeTramiteRequest { Via = ViaRecepcionTramiteEnum.Qr, Token = lote.Token, Envios = pedido.Envios }, Pc);
+        var conCodigo = await soporte.RecibirAsync(new RecibirDeTramiteRequest { Via = ViaRecepcionTramiteEnum.Codigo, Codigo = lote.Codigo, Envios = pedido.Envios }, Pc);
+        var sinMotivo = await soporte.RecibirAsync(pedido, Pc);
+
+        Assert.Equal(ErrorType.Validation, conQr.ErrorType);
+        Assert.Equal($"El envío {envio.NumeroEnvio} no es de esta entrega.", conQr.Error);
+        Assert.Equal(ErrorType.Validation, conCodigo.ErrorType);
+        Assert.Equal($"El envío {envio.NumeroEnvio} no es de esta entrega.", conCodigo.Error);
+        Assert.Equal(ErrorType.Validation, sinMotivo.ErrorType);
+        db.ChangeTracker.Clear();
+        Assert.Equal(estado, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        Assert.Empty(await db.Recepciones.ToListAsync());
+    }
+
+    private static readonly DatosDispositivo Pc = new("10.0.0.8", "Firefox", null, null);
+
+    /// <summary>Todos los equipos del envío, el primero dañado si se pide, vía SinQr con el motivo dado.</summary>
+    private static async Task<RecibirDeTramiteRequest> SinTrasladoDesdeLaPcAsync(SistemaEnviosDbContext db, Envio envio, string? motivo, bool conDano)
+    {
+        var lineas = await db.EnvioEquipos.Where(x => x.EnvioId == envio.EnvioId).OrderBy(x => x.EnvioEquipoId)
+            .Select(x => x.EnvioEquipoId).ToListAsync();
+        return new RecibirDeTramiteRequest
+        {
+            Via = ViaRecepcionTramiteEnum.SinQr,
+            Motivo = motivo,
+            Envios =
+            [
+                new RecogerEnvioRequest
+                {
+                    EnvioId = envio.EnvioId,
+                    Equipos = [.. lineas.Select((x, i) => conDano && i == 0
+                        ? new EquipoRecogidoRequest { EnvioEquipoId = x, Resultado = ResultadoRecogidaEquipoEnum.Danado, Comentario = "Pantalla rota." }
+                        : new EquipoRecogidoRequest { EnvioEquipoId = x, Resultado = ResultadoRecogidaEquipoEnum.Recibido })]
+                }
+            ]
+        };
     }
 
     // ---- Todos "Falta": el envío sigue igual, con la incidencia --------------------------------------

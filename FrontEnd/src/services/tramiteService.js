@@ -6,7 +6,12 @@ import api from "./api";
  * cada uno: aquí no se filtra nada.
  */
 export const tramiteService = {
-  /** { porRecoger, llevoEncima, deCompaneros }: cada uno, envíos con sus equipos. */
+  /**
+   * { porRecoger, llevoEncima, deCompaneros, porConfirmar }: las tres primeras, envíos con sus
+   * equipos; porConfirmar, lotes entregados que Tecnología aún no confirma: [{ token, codigo,
+   * venceEn, vencido, envios }]. Lo entregado antes del QR llega sin token (token, codigo y venceEn
+   * nulos, vencido false): para mostrarle un código se renueva por envío.
+   */
   obtenerPendientes: () => api.get("/tramite/pendientes"),
   /**
    * Recoge varios envíos juntos. payload: { envios: [{ envioId, equipos: [{ envioEquipoId,
@@ -14,16 +19,30 @@ export const tramiteService = {
    * de un envío puede ir vacía si Transportación los reportó todos como faltantes.
    */
   recoger: (payload) => api.post("/tramite/recoger", payload),
-  /** "Entregué en Tecnología": solo lo que el usuario lleva encima. */
+  /**
+   * "Entregué en Tecnología": solo lo que el usuario lleva encima. Responde { entregados,
+   * numerosEnvio, token, codigo, venceEn }: el QR y el código que soporte técnico usa para
+   * confirmar. Hasta que confirme, quien entregó sigue respondiendo por los equipos.
+   */
   entregar: (envioIds, ubicacion) =>
     api.post("/tramite/entregar", {
       envioIds,
       latitud: ubicacion?.latitud ?? null,
       longitud: ubicacion?.longitud ?? null,
     }),
-  /** Entrega lo que lleva un compañero; el motivo queda en el registro. */
+  /**
+   * Entrega lo que lleva un compañero; el motivo queda en el registro. Responde igual que
+   * `entregar`: { entregados, numerosEnvio, token, codigo, venceEn }.
+   */
   entregarEnNombre: (envioId, motivo) =>
     api.post("/tramite/entregar-en-nombre", { envioId, motivo }),
+  /**
+   * Vuelve a mostrar el código de un lote por confirmar; si venció, el servidor genera otro.
+   * Responde como `entregar`.
+   */
+  renovarEntrega: (token) => api.post(`/tramite/entrega/${encodeURIComponent(token)}/renovar`),
+  /** Lo mismo para lo entregado antes del QR (lote sin token): genera el código de ese envío. */
+  renovarEntregaPorEnvio: (envioId) => api.post(`/tramite/entrega/envio/${envioId}/renovar`),
   /** Por día (aaaa-mm-dd, hora local). Sin fechas, el servidor da los últimos siete días. */
   obtenerHistorial: (desde, hasta) => {
     const params = {};

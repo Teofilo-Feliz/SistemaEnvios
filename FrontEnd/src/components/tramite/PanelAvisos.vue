@@ -25,13 +25,18 @@ const TONOS = {
   TRAMITE_SIN_RECOGER: "demora",
   TRAMITE_TRASLADO_DEMORADO: "demora",
   TRAMITE_FALTANTE_EN_RECOGIDA: "problema",
+  TECNOLOGIA_SIN_CONFIRMAR: "demora",
+  TRAMITE_PROBLEMA_EN_TECNOLOGIA: "problema",
 };
 // Los que se resuelven desde la pantalla de Trámite: tocarlos cierra el panel y lleva al inicio,
-// donde está lo que espera en Transportación y lo que va en traslado. El texto dice a qué parte.
+// donde está lo que espera en Transportación, lo que va en traslado y lo que Tecnología aún no
+// confirma (desde ahí se vuelve a mostrar el QR). El texto dice a qué parte. El problema al recibir
+// en Tecnología es informativo, como el faltante: Trámite no tiene nada que hacer con él.
 const IR_A = {
   ENVIO_DISPONIBLE_TRAMITE: "Ver por recoger",
   TRAMITE_SIN_RECOGER: "Ver por recoger",
   TRAMITE_TRASLADO_DEMORADO: "Ver en traslado",
+  TECNOLOGIA_SIN_CONFIRMAR: "Ver por confirmar",
 };
 const ACCIONABLES = new Set(Object.keys(IR_A));
 

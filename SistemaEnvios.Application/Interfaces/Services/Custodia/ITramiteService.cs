@@ -19,11 +19,29 @@ public interface ITramiteService
     /// </summary>
     Task<Result<RecogerResponse>> RecogerAsync(RecogerRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
 
-    /// <summary>Entrega en Tecnología lo que el usuario lleva encima (ENTREGADO_TECNOLOGIA). Todo o nada.</summary>
-    Task<Result<EntregaLoteResponse>> EntregarAsync(EntregarTramiteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+    /// <summary>
+    /// Entrega en Tecnología lo que el usuario lleva encima (ENTREGADO_TECNOLOGIA, por confirmar).
+    /// Todo o nada. Devuelve un token (QR) y un código corto para todo el lote.
+    /// </summary>
+    Task<Result<EntregaTramiteResponse>> EntregarAsync(EntregarTramiteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
 
-    /// <summary>Entrega en Tecnología un envío que lleva otro usuario de Trámite y Archivo, con motivo.</summary>
-    Task<Result> EntregarEnNombreAsync(EntregarEnNombreRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+    /// <summary>
+    /// Entrega en Tecnología un envío que lleva otro usuario de Trámite y Archivo, con motivo. Su
+    /// propio token y código, como un lote de uno.
+    /// </summary>
+    Task<Result<EntregaTramiteResponse>> EntregarEnNombreAsync(EntregarEnNombreRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+
+    /// <summary>
+    /// Vuelve a mostrar el QR y el código de un lote que espera la confirmación de Tecnología: el
+    /// mismo si sigue vigente, otros (para todo el lote) si venció. Solo quien recogió o entregó.
+    /// </summary>
+    Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default);
+
+    /// <summary>
+    /// Lo mismo, por envío: para los entregados antes de que existiera el QR, que no tienen token,
+    /// lo genera en ese momento.
+    /// </summary>
+    Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, CancellationToken ct = default);
 
     /// <summary>
     /// Recogidas y entregas del usuario entre dos días incluidos (hora de República Dominicana),

@@ -47,6 +47,12 @@ public static class TiposEventoCustodia
     /// <summary>El chofer entregó en la sede y Transportación lleva demasiado tiempo sin confirmarlo.</summary>
     public const string AlertaSedeSinConfirmar = "ALERTA_SEDE_SIN_CONFIRMAR";
 
+    // Confirmación de la entrega de Trámite y Archivo en Tecnología.
+    /// <summary>Tecnología verificó y confirmó lo que Trámite y Archivo le entregó.</summary>
+    public const string RecepcionTecnologiaTramite = "RECEPCION_TECNOLOGIA_TRAMITE";
+    /// <summary>Trámite entregó en Tecnología y Tecnología lleva demasiado tiempo sin confirmarlo.</summary>
+    public const string AlertaTecnologiaSinConfirmar = "ALERTA_TECNOLOGIA_SIN_CONFIRMAR";
+
     /// <summary>Cada tipo en palabras, para el monitor, la línea de tiempo y el CSV.</summary>
     public static readonly IReadOnlyDictionary<string, string> Titulos = new Dictionary<string, string>
     {
@@ -73,7 +79,9 @@ public static class TiposEventoCustodia
         [AlertaSinRecoger] = "Alerta: sin recoger en Transportación",
         [AlertaTrasladoDemorado] = "Alerta: traslado a Tecnología demorado",
         [RecepcionTransportacion] = "Recibido por Transportación",
-        [AlertaSedeSinConfirmar] = "Alerta: entrega en la sede sin confirmar"
+        [AlertaSedeSinConfirmar] = "Alerta: entrega en la sede sin confirmar",
+        [RecepcionTecnologiaTramite] = "Recibido por Tecnología de Trámite",
+        [AlertaTecnologiaSinConfirmar] = "Alerta: entrega en Tecnología sin confirmar"
     };
 
     /// <summary>El título del tipo, o el código tal cual si es uno que no está en la lista.</summary>

@@ -1,7 +1,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
-import { ClipboardCheck, History, PackageCheck, RefreshCw, UserRoundCheck } from "lucide-vue-next";
+import {
+  ClipboardCheck,
+  History,
+  PackageCheck,
+  QrCode,
+  RefreshCw,
+  UserRoundCheck,
+} from "lucide-vue-next";
 import { tramiteService } from "@/services/tramiteService";
 import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
@@ -10,6 +17,7 @@ import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
 import EnvioTramiteTarjeta from "@/components/tramite/EnvioTramiteTarjeta.vue";
 import EntregarEnNombreDialogo from "@/components/tramite/EntregarEnNombreDialogo.vue";
+import PanelQrEntregaSede from "@/components/chofer/PanelQrEntregaSede.vue";
 
 const router = useRouter();
 const ui = useUiStore();
@@ -29,6 +37,7 @@ const desmarcados = reactive(new Set());
 const porRecoger = computed(() => datos.value?.porRecoger ?? []);
 const llevoEncima = computed(() => datos.value?.llevoEncima ?? []);
 const deCompaneros = computed(() => datos.value?.deCompaneros ?? []);
+const porConfirmar = computed(() => datos.value?.porConfirmar ?? []);
 
 const elegidosParaRecoger = computed(() => porRecoger.value.filter((x) => marcados.has(x.envioId)));
 const elegidosParaEntregar = computed(() =>
@@ -71,19 +80,20 @@ async function entregarEnTecnologia() {
       .map((x) => escapeHtml(x.numeroEnvio))
       .join(
         "<br>",
-      )}</strong></p><p>Respondes por los equipos hasta que Tecnología los verifique.</p>`,
+      )}</strong></p><p>Respondes por los equipos hasta que soporte técnico confirme la entrega con tu código.</p>`,
     confirmText: "Sí, los entregué",
   });
   if (!ok) return;
   entregando.value = true;
   try {
     const ubicacion = await obtenerUbicacion();
-    await tramiteService.entregar(
+    const { data } = await tramiteService.entregar(
       envios.map((x) => x.envioId),
       ubicacion,
     );
     ui.notify(`Entregado(s) en Tecnología: ${envios.length}. Tecnología fue avisada.`, "success");
     desmarcados.clear();
+    mostrarPanel(data);
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
   } finally {
@@ -105,14 +115,55 @@ async function entregarEnNombre(motivo) {
   enNombreEnviando.value = true;
   enNombreError.value = "";
   try {
-    await tramiteService.entregarEnNombre(envio.envioId, motivo);
+    const { data } = await tramiteService.entregarEnNombre(envio.envioId, motivo);
     ui.notify(`${envio.numeroEnvio} quedó entregado en Tecnología.`, "success");
     enNombreDe.value = null;
+    mostrarPanel(data);
     await cargar();
   } catch (e) {
     enNombreError.value = e.userMessage || "No fue posible registrar la entrega.";
   } finally {
     enNombreEnviando.value = false;
+  }
+}
+
+// El QR y el código del lote: los escanea (o los escribe) soporte técnico con su propia sesión. La
+// entrega solo cuenta cuando confirma; hasta entonces el lote sigue en "Por confirmar".
+const panel = ref(null);
+function mostrarPanel(entrega) {
+  // Sin token no hay nada que escanear (respuesta inesperada): el aviso de éxito ya salió.
+  if (!entrega?.token) return;
+  panel.value = {
+    token: String(entrega.token),
+    codigo: entrega.codigo ?? "",
+    venceEn: entrega.venceEn ?? "",
+    numerosEnvio: entrega.numerosEnvio ?? [],
+  };
+}
+
+/** Clave estable de un lote: el token, o el envío si se entregó antes de que hubiera QR. */
+function claveLote(lote) {
+  return lote.token ?? `envio-${lote.envios[0]?.envioId}`;
+}
+
+// Volver a mostrar el código. Si sigue vigente el servidor devuelve el mismo; si venció (o el lote
+// es de antes del QR y no tiene), genera otro. Primero se mira el token: un lote sin token llega
+// con vencido = false y se renueva por su envío.
+const renovando = ref(null);
+async function mostrarCodigo(lote) {
+  if (renovando.value) return;
+  renovando.value = claveLote(lote);
+  try {
+    const { data } = lote.token
+      ? await tramiteService.renovarEntrega(lote.token)
+      : await tramiteService.renovarEntregaPorEnvio(lote.envios[0].envioId);
+    mostrarPanel(data);
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible mostrar el código.", "error");
+  } finally {
+    renovando.value = null;
+    // Un código nuevo cambia el estado del lote; si ya lo confirmaron, desaparece de la lista.
+    await cargar();
   }
 }
 
@@ -188,6 +239,27 @@ useRefrescoAlVolver(cargar);
           </button>
         </div>
 
+        <div v-if="porConfirmar.length" class="chofer-card">
+          <h2>Por confirmar en Tecnología ({{ porConfirmar.length }})</h2>
+          <div v-for="lote in porConfirmar" :key="claveLote(lote)" class="lote">
+            <EnvioTramiteTarjeta
+              v-for="envio in lote.envios"
+              :key="envio.envioId"
+              :envio="envio"
+              seccion="porConfirmar"
+            />
+            <button
+              type="button"
+              class="chofer-boton secundario boton-codigo"
+              :disabled="Boolean(renovando)"
+              @click="mostrarCodigo(lote)"
+            >
+              <QrCode :size="18" />
+              {{ lote.token && lote.vencido ? "Generar código nuevo" : "Mostrar código" }}
+            </button>
+          </div>
+        </div>
+
         <div v-if="deCompaneros.length || soloConsulta" class="chofer-card">
           <h2>
             {{ soloConsulta ? "En traslado a Tecnología" : "De mis compañeros" }}
@@ -227,24 +299,42 @@ useRefrescoAlVolver(cargar);
       @cerrar="enNombreDe = null"
       @confirmar="entregarEnNombre"
     />
+
+    <PanelQrEntregaSede
+      :abierto="Boolean(panel)"
+      :token="panel?.token ?? ''"
+      :codigo="panel?.codigo ?? ''"
+      :vence-en="panel?.venceEn ?? ''"
+      :numeros-envio="panel?.numerosEnvio ?? []"
+      url-base="/tecnologia/recibir-tramite"
+      titulo="Entrega en Tecnología"
+      instruccion="Muéstrale este código a soporte técnico para que lo escanee con su celular. Si no puede escanear, díctale el código."
+      texto-qr="QR para que soporte técnico confirme la entrega"
+      nota="Sigues respondiendo por los equipos hasta que soporte técnico confirme."
+      @cerrar="panel = null"
+    />
   </section>
 </template>
 
 <style scoped>
-.companero {
+.companero,
+.lote {
   padding-bottom: 10px;
   border-top: 1px solid var(--border);
 }
-.companero:first-of-type {
+.companero:first-of-type,
+.lote:first-of-type {
   border-top: 0;
 }
-.companero :deep(.chofer-fila) {
+.companero :deep(.chofer-fila),
+.lote :deep(.chofer-fila:first-child) {
   border-top: 0;
 }
 .accion-tarjeta {
   margin-top: 10px;
 }
-.boton-en-nombre {
+.boton-en-nombre,
+.boton-codigo {
   min-height: 44px;
   font-size: 15px;
 }

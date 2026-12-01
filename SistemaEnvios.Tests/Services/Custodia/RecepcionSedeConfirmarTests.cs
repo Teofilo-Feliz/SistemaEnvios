@@ -2,12 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Custodia;
-using SistemaEnvios.Application.DTOs.Recepciones;
 using SistemaEnvios.Application.DTOs.Tramite;
-using SistemaEnvios.Application.Validators.Recepciones;
 using SistemaEnvios.Infrastructure.Repositories;
-using SistemaEnvios.Infrastructure.Services.Casos;
-using SistemaEnvios.Infrastructure.Services.Recepciones;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Validators.Custodia;
 using SistemaEnvios.Application.Validators.Tramite;
@@ -366,37 +362,22 @@ public sealed class RecepcionSedeConfirmarTests
         Assert.True(entrega.IsSuccess, entrega.Error);
         db.ChangeTracker.Clear();
 
-        var recepciones = RecepcionesTecnologia(db);
-        var creada = await recepciones.CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
-        Assert.True(creada.IsSuccess, creada.Error);
-        var verificada = await recepciones.VerificarEquipoAsync(new VerificarEquipoRequest
+        // Soporte lo confirma con el QR de Trámite: no hay equipos que verificar (el único ya
+        // faltaba) y entra a la recepción con incidencia.
+        var confirmada = await RecepcionTramiteConfirmarTests.Servicio(db).RecibirAsync(new RecibirDeTramiteRequest
         {
-            RecepcionId = creada.Value, EnvioEquipoId = linea,
-            Estado = EstadoRecepcionEquipoEnum.VerificadoConIncidencia, Observaciones = "No llegó: se reportó como faltante en el camino."
-        });
-        Assert.True(verificada.IsSuccess, verificada.Error);
-        var completada = await recepciones.CompletarAsync(creada.Value);
-        Assert.True(completada.IsSuccess, completada.Error);
+            Via = ViaRecepcionTramiteEnum.Qr, Token = entrega.Value!.Token,
+            Envios = [new RecogerEnvioRequest { EnvioId = envio.EnvioId, Equipos = [] }]
+        }, Oficina);
+        Assert.True(confirmada.IsSuccess, confirmada.Error);
 
         db.ChangeTracker.Clear();
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
         // El historial conserva que faltó al recibirlo en la sede.
         Assert.Equal(TiposIncidencia.Faltante, (await db.Incidencias.SingleAsync(x => x.EnvioEquipoId == linea)).Tipo);
-    }
-
-    private static RecepcionService RecepcionesTecnologia(SistemaEnviosDbContext db)
-    {
-        const string RolTecnologia = "Soporte Técnico";
-        if (!db.PerfilesPorPosicion.Any(x => x.Posicion == RolTecnologia))
-        {
-            db.PerfilesPorPosicion.Add(new PerfilPosicion { Posicion = RolTecnologia, Perfil = (byte)PerfilAlcance.Tecnologia });
-            db.SaveChanges();
-        }
-        IUserContext u = FakeUserContext.ConRoles(Guid.Parse("7ec07ec0-0000-4000-8000-000000000010"), RolTecnologia, 1, RolTecnologia);
-        return new RecepcionService(db, new UnitOfWork(db),
-            new CrearRecepcionRequestValidator(), new VerificarEquipoRequestValidator(),
-            new AsignarTecnicoRequestValidator(), u, AlcanceDePrueba.Crear(db, u),
-            new CasoEquipoService(db, new UnitOfWork(db), u, AlcanceDePrueba.Crear(db, u)));
+        var recibido = await db.RecepcionEquipos.SingleAsync(x => x.EnvioEquipoId == linea);
+        Assert.Equal(EstadoRecepcionEquipoEnum.VerificadoConIncidencia, recibido.EstadoRecepcionEquipo);
+        Assert.Equal("No llegó: se reportó como faltante en el camino.", recibido.Observaciones);
     }
 
     /// <summary>

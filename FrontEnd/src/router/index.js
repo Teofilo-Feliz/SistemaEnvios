@@ -222,6 +222,16 @@ const routes = [
       // Con ruta propia cada una carga lo suyo y el menu marca la activa sin ambiguedad.
       { path: "tecnologia", redirect: "/tecnologia/pendientes" },
       {
+        // Soporte confirma lo que entrega Trámite y Archivo: con el QR de su teléfono (?token=),
+        // con el código corto (?codigo= o escrito aquí) o desde la bandeja sin código
+        // (?envios=1,2, con motivo). El QR lo abre la cámara del teléfono sin pasar por el menú:
+        // si no hay sesión, el guardián vuelve aquí con la misma URL tras iniciar sesión.
+        path: "tecnologia/recibir-tramite",
+        name: "tecnologia-recibir-tramite",
+        component: () => import("@/views/tecnologia/TecnologiaRecibirTramite.vue"),
+        meta: { permission: "recepciones.gestionar", title: "Recibir de Trámite" },
+      },
+      {
         // Los envios por transporte privado no pasan por Transportacion: llegan directo desde la
         // filial, y es Tecnologia quien registra su llegada. Sin esta pantalla el envio quedaba
         // EN_TRANSITO sin aparecer en ningun modulo.

@@ -28,6 +28,8 @@ public sealed class TramiteControllerTests
         "POST api/tramite/recoger",
         "POST api/tramite/entregar",
         "POST api/tramite/entregar-en-nombre",
+        "POST api/tramite/entrega/{token:guid}/renovar",
+        "POST api/tramite/entrega/envio/{envioId:int}/renovar",
         "GET api/tramite/historial"
     ];
 
@@ -70,7 +72,24 @@ public sealed class TramiteControllerTests
         var enNombre = await controlador.EntregarEnNombre(new EntregarEnNombreRequest { EnvioId = 1, Motivo = "x" }, CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(prohibido).StatusCode);
-        Assert.IsType<NoContentResult>(enNombre);
+        // "En nombre de" también devuelve el token y el código para mostrar el QR.
+        Assert.IsType<EntregaTramiteResponse>(Assert.IsType<OkObjectResult>(enNombre).Value);
+    }
+
+    [Fact]
+    public async Task Controller_Renovar_PasaElTokenYElEnvio()
+    {
+        var espia = new ServicioEspia();
+        var controlador = Controlador(espia);
+        var token = Guid.NewGuid();
+
+        var porToken = await controlador.RenovarEntrega(token, CancellationToken.None);
+        var porEnvio = await controlador.RenovarEntregaPorEnvio(42, CancellationToken.None);
+
+        Assert.Equal(token, espia.TokenRenovado);
+        Assert.Equal(42, espia.EnvioRenovado);
+        Assert.Equal(StatusCodes.Status404NotFound, Assert.IsType<ObjectResult>(porToken).StatusCode);
+        Assert.IsType<OkObjectResult>(porEnvio);
     }
 
     [Fact]
@@ -122,9 +141,13 @@ public sealed class TramiteControllerTests
     {
         public DatosDispositivo? Dispositivo { get; private set; }
         public (DateOnly? Desde, DateOnly? Hasta) Rango { get; private set; }
+        public Guid? TokenRenovado { get; private set; }
+        public int? EnvioRenovado { get; private set; }
+
+        private static EntregaTramiteResponse Respuesta() => new(1, ["ENV-1"], Guid.NewGuid(), "ABC234", DateTime.UtcNow);
 
         public Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(CancellationToken ct = default) =>
-            Task.FromResult(Result<PendientesTramiteResponse>.Success(new PendientesTramiteResponse([], [], [])));
+            Task.FromResult(Result<PendientesTramiteResponse>.Success(new PendientesTramiteResponse([], [], [], [])));
 
         public Task<Result<RecogerResponse>> RecogerAsync(RecogerRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
         {
@@ -132,11 +155,23 @@ public sealed class TramiteControllerTests
             return Task.FromResult(Result<RecogerResponse>.Success(new RecogerResponse([])));
         }
 
-        public Task<Result<EntregaLoteResponse>> EntregarAsync(EntregarTramiteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default) =>
-            Task.FromResult(Result<EntregaLoteResponse>.Failure("Solo Trámite y Archivo puede entregar.", ErrorType.Forbidden));
+        public Task<Result<EntregaTramiteResponse>> EntregarAsync(EntregarTramiteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default) =>
+            Task.FromResult(Result<EntregaTramiteResponse>.Failure("Solo Trámite y Archivo puede entregar.", ErrorType.Forbidden));
 
-        public Task<Result> EntregarEnNombreAsync(EntregarEnNombreRequest request, DatosDispositivo dispositivo, CancellationToken ct = default) =>
-            Task.FromResult(Result.Success());
+        public Task<Result<EntregaTramiteResponse>> EntregarEnNombreAsync(EntregarEnNombreRequest request, DatosDispositivo dispositivo, CancellationToken ct = default) =>
+            Task.FromResult(Result<EntregaTramiteResponse>.Success(Respuesta()));
+
+        public Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default)
+        {
+            TokenRenovado = token;
+            return Task.FromResult(Result<EntregaTramiteResponse>.Failure("Esta entrega ya no está por confirmar.", ErrorType.NotFound));
+        }
+
+        public Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, CancellationToken ct = default)
+        {
+            EnvioRenovado = envioId;
+            return Task.FromResult(Result<EntregaTramiteResponse>.Success(Respuesta()));
+        }
 
         public Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(DateOnly? desde, DateOnly? hasta, CancellationToken ct = default)
         {

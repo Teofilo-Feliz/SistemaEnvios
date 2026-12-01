@@ -48,6 +48,12 @@ public sealed class TramiteService(
     private const string IndiceTrasladoActivo = "UX_TrasladosTramite_EnvioActivo";
     private const int LargoNombre = 200;
 
+    /// <summary>
+    /// Intentos para dar con un código libre: con 31^6 combinaciones y pocos lotes vivos a la vez,
+    /// chocar tantas veces seguidas solo puede ser una falla (mismo criterio que CodigoEntregaSede).
+    /// </summary>
+    private const int IntentosCodigo = 20;
+
     public async Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(CancellationToken ct = default)
     {
         static Result<PendientesTramiteResponse> Fallo(string error, ErrorType tipo) => Result<PendientesTramiteResponse>.Failure(error, tipo);
@@ -73,8 +79,18 @@ public sealed class TramiteService(
             .Where(x => x.Activo && x.FechaEntrega == null)
             .Select(x => new { x.EnvioId, x.UsuarioId, x.NombreUsuario, x.FechaRecogida, x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre })
             .ToListAsync(ct);
+        // Solo quien entregó y el dueño del traslado: son los que pueden volver a mostrar el QR.
+        var porConfirmar = await PorConfirmarQuery().AsNoTracking()
+            .Where(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId)
+            .Select(x => new
+            {
+                x.EnvioId, x.TokenEntrega, x.CodigoEntrega, x.FechaCodigoEntrega, FechaEntrega = x.FechaEntrega!.Value,
+                x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre
+            })
+            .ToListAsync(ct);
 
-        var ids = enTransportacion.Select(x => x.EnvioId).Concat(traslados.Select(x => x.EnvioId)).Distinct().ToList();
+        var ids = enTransportacion.Select(x => x.EnvioId).Concat(traslados.Select(x => x.EnvioId))
+            .Concat(porConfirmar.Select(x => x.EnvioId)).Distinct().ToList();
         var equipos = (await PorVerificar(ids)
             .OrderBy(x => x.EnvioEquipoId)
             .Select(x => new
@@ -111,7 +127,30 @@ public sealed class TramiteService(
             .OrderBy(x => x.FechaRecogida)
             .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, Faltantes(x.EnvioId), x.NombreUsuario, Equipos(x.EnvioId)))
             .ToList();
-        return Result<PendientesTramiteResponse>.Success(new PendientesTramiteResponse(porRecoger, llevoEncima, deCompaneros));
+
+        // Un lote por token; lo entregado antes del despliegue no tiene, y va un lote por envío.
+        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
+        var ahora = Ahora();
+        var lotes = porConfirmar
+            .GroupBy(x => x.TokenEntrega is null ? (null, x.EnvioId) : (x.TokenEntrega, 0))
+            .Select(g =>
+            {
+                var envios = g.OrderBy(x => x.FechaEntrega).ThenBy(x => x.NumeroEnvio)
+                    .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaEntrega, Faltantes(x.EnvioId), null, Equipos(x.EnvioId)))
+                    .ToList();
+                // Misma cuenta que al renovar: la vigencia corre desde el más viejo del lote.
+                var desde = g.Key.Item1 is null ? null : g.Min(x => x.FechaCodigoEntrega);
+                var codigo = g.Key.Item1 is null ? null : g.Select(x => x.CodigoEntrega).FirstOrDefault(x => x is not null);
+                return new LoteTramitePorConfirmarResponse(
+                    g.Key.Item1, codigo,
+                    desde is DateTime d ? VigenciaCodigoEntregaSede.VenceEn(d, horas) : null,
+                    desde is DateTime v && !VigenciaCodigoEntregaSede.Vigente(v, horas, ahora),
+                    envios);
+            })
+            // El que más lleva esperando a Tecnología, primero.
+            .OrderBy(x => x.Envios.Min(e => e.Desde))
+            .ToList();
+        return Result<PendientesTramiteResponse>.Success(new PendientesTramiteResponse(porRecoger, llevoEncima, deCompaneros, lotes));
     }
 
     public async Task<Result<RecogerResponse>> RecogerAsync(
@@ -231,10 +270,10 @@ public sealed class TramiteService(
         return Result<RecogerResponse>.Success(new RecogerResponse(recogidos));
     }
 
-    public async Task<Result<EntregaLoteResponse>> EntregarAsync(
+    public async Task<Result<EntregaTramiteResponse>> EntregarAsync(
         EntregarTramiteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
     {
-        static Result<EntregaLoteResponse> Fallo(string error, ErrorType tipo) => Result<EntregaLoteResponse>.Failure(error, tipo);
+        static Result<EntregaTramiteResponse> Fallo(string error, ErrorType tipo) => Result<EntregaTramiteResponse>.Failure(error, tipo);
         if (request?.EnvioIds is null) return Fallo("La solicitud de entrega no es válida.", ErrorType.Validation);
         var validacion = await validarEntrega.ValidateAsync(request, ct);
         if (!validacion.IsValid) return Fallo(validacion.ToErrorMessage(), ErrorType.Validation);
@@ -264,13 +303,17 @@ public sealed class TramiteService(
         if (!await maquina.EstaConfiguradaAsync(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, EstadoEnvioCodigos.EntregadoATecnologia, ct))
             return Fallo($"La transición de {EstadoEnvioCodigos.RecibidoPorTramiteArchivo} a {EstadoEnvioCodigos.EntregadoATecnologia} no está configurada.", ErrorType.Conflict);
 
+        // Que Trámite diga que lo dejó no basta: cuenta cuando Tecnología lo confirma con su propia
+        // sesión, leyendo este token (QR) o escribiendo este código. Uno por lote, como la sede.
         var fecha = Ahora();
+        var token = Guid.NewGuid();
+        var codigo = await CodigoLibreAsync(ct);
         var ubicacion = dispositivo with { Latitud = request.Latitud ?? dispositivo.Latitud, Longitud = request.Longitud ?? dispositivo.Longitud };
-        var observacion = $"Entregado en Tecnología por {NombreUsuario()} (Trámite y Archivo).";
+        var observacion = ObservacionEntregaTramite.Propia(NombreUsuario());
         var entregados = new List<string>();
         foreach (var id in ids)
         {
-            var paso = await AplicarEntregaAsync(envios[id], traslados[id], usuarioId, fecha, observacion, ubicacion, ct);
+            var paso = await AplicarEntregaAsync(envios[id], traslados[id], usuarioId, fecha, observacion, ubicacion, token, codigo, ct);
             if (paso.IsFailure)
             {
                 db.ChangeTracker.Clear();
@@ -280,43 +323,136 @@ public sealed class TramiteService(
         }
 
         var guardado = await GuardarEntregaAsync(ct);
-        return guardado.IsFailure
-            ? Fallo(guardado.Error!, guardado.ErrorType)
-            : Result<EntregaLoteResponse>.Success(new EntregaLoteResponse(entregados.Count, entregados));
+        if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);
+        return Result<EntregaTramiteResponse>.Success(await RespuestaAsync(entregados, token, codigo, fecha, ct));
     }
 
-    public async Task<Result> EntregarEnNombreAsync(
+    public async Task<Result<EntregaTramiteResponse>> EntregarEnNombreAsync(
         EntregarEnNombreRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
     {
-        if (request is null) return Result.Failure("La solicitud de entrega no es válida.", ErrorType.Validation);
+        static Result<EntregaTramiteResponse> Fallo(string error, ErrorType tipo) => Result<EntregaTramiteResponse>.Failure(error, tipo);
+        if (request is null) return Fallo("La solicitud de entrega no es válida.", ErrorType.Validation);
         var validacion = await validarEnNombre.ValidateAsync(request, ct);
-        if (!validacion.IsValid) return Result.Failure(validacion.ToErrorMessage(), ErrorType.Validation);
-        if (usuario.UserId is not Guid usuarioId) return Result.Failure(SinUsuario, ErrorType.Unauthorized);
+        if (!validacion.IsValid) return Fallo(validacion.ToErrorMessage(), ErrorType.Validation);
+        if (usuario.UserId is not Guid usuarioId) return Fallo(SinUsuario, ErrorType.Unauthorized);
         if (await alcance.ResolverPerfilAsync(ct) is not (PerfilAlcance.TramiteArchivo or PerfilAlcance.Global))
-            return Result.Failure(SoloTramiteEntrega, ErrorType.Forbidden);
+            return Fallo(SoloTramiteEntrega, ErrorType.Forbidden);
 
         var envios = await EnviosAsync([request.EnvioId], ct);
         envios.TryGetValue(request.EnvioId, out var envio);
         var traslado = await db.TrasladosTramite.FirstOrDefaultAsync(x => x.EnvioId == request.EnvioId && x.Activo, ct);
         var motivo = MotivoParaNoEntregar(envio, traslado, "nadie de Trámite y Archivo lo lleva encima");
         if (motivo is not null)
-            return Result.Failure(NoPuedeEntregarse(request.EnvioId, envio, traslado, motivo), ErrorType.Conflict);
+            return Fallo(NoPuedeEntregarse(request.EnvioId, envio, traslado, motivo), ErrorType.Conflict);
         if (traslado!.UsuarioId == usuarioId)
-            return Result.Failure("Usa «Entregué en Tecnología» para tus propios envíos.", ErrorType.Conflict);
+            return Fallo("Usa «Entregué en Tecnología» para tus propios envíos.", ErrorType.Conflict);
 
         // Recortado, igual que lo mide el validador: cabe en la columna de 500.
         var porQue = request.Motivo.Trim();
         var fecha = Ahora();
-        var observacion = $"Entregado en Tecnología por {NombreUsuario()} en nombre de {traslado.NombreUsuario}: {porQue}";
-        var paso = await AplicarEntregaAsync(envio!, traslado, usuarioId, fecha, observacion, dispositivo, ct);
+        // Un lote de uno: su propio token, aunque quien entrega tenga otro lote por confirmar.
+        var token = Guid.NewGuid();
+        var codigo = await CodigoLibreAsync(ct);
+        var observacion = ObservacionEntregaTramite.EnNombre(NombreUsuario(), traslado.NombreUsuario, porQue);
+        var paso = await AplicarEntregaAsync(envio!, traslado, usuarioId, fecha, observacion, dispositivo, token, codigo, ct);
         if (paso.IsFailure)
         {
             db.ChangeTracker.Clear();
-            return paso;
+            return Fallo(paso.Error!, paso.ErrorType);
         }
         traslado.EntregadoPorUsuarioId = usuarioId;
         traslado.MotivoEntregaEnNombre = porQue;
-        return await GuardarEntregaAsync(ct);
+        var guardado = await GuardarEntregaAsync(ct);
+        if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);
+        return Result<EntregaTramiteResponse>.Success(await RespuestaAsync([envio!.NumeroEnvio], token, codigo, fecha, ct));
+    }
+
+    public async Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default)
+    {
+        if (usuario.UserId is not Guid usuarioId)
+            return Result<EntregaTramiteResponse>.Failure(SinUsuario, ErrorType.Unauthorized);
+        var lote = await PorConfirmarQuery().Where(x => x.TokenEntrega == token).ToListAsync(ct);
+        return await RenovarLoteAsync(lote, usuarioId, ct);
+    }
+
+    public async Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, CancellationToken ct = default)
+    {
+        if (usuario.UserId is not Guid usuarioId)
+            return Result<EntregaTramiteResponse>.Failure(SinUsuario, ErrorType.Unauthorized);
+        var traslado = await PorConfirmarQuery().FirstOrDefaultAsync(x => x.EnvioId == envioId, ct);
+        // Si ya tiene token, es parte de un lote: se renueva el lote entero, como si se pidiera por token.
+        List<TrasladoTramite> lote = traslado?.TokenEntrega is Guid token
+            ? await PorConfirmarQuery().Where(x => x.TokenEntrega == token).ToListAsync(ct)
+            : traslado is null ? [] : [traslado];
+        return await RenovarLoteAsync(lote, usuarioId, ct);
+    }
+
+    /// <summary>
+    /// Mismas reglas que <c>ChoferService.RenovarEntregaSedeAsync</c>: si el código sigue vigente
+    /// se devuelve el mismo (dos toques no invalidan el QR que ya se mostró); si venció o no había,
+    /// se generan otros para todo el lote.
+    /// </summary>
+    private async Task<Result<EntregaTramiteResponse>> RenovarLoteAsync(List<TrasladoTramite> lote, Guid usuarioId, CancellationToken ct)
+    {
+        static Result<EntregaTramiteResponse> Fallo(string error, ErrorType tipo) => Result<EntregaTramiteResponse>.Failure(error, tipo);
+        if (lote.Count == 0) return Fallo("Esta entrega ya no está por confirmar.", ErrorType.NotFound);
+        // Quien recogió o quien entregó en su nombre: son los que están frente a soporte técnico.
+        if (!lote.Any(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId))
+            return Fallo("Solo quien entregó puede volver a mostrar este código.", ErrorType.Forbidden);
+
+        var numeros = lote.Select(x => x.Envio.NumeroEnvio).Order().ToList();
+        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
+        var ahora = Ahora();
+        if (lote[0].TokenEntrega is Guid actual && lote[0].CodigoEntrega is string vigente
+            && lote.Min(x => x.FechaCodigoEntrega) is DateTime desde && VigenciaCodigoEntregaSede.Vigente(desde, horas, ahora))
+            return Result<EntregaTramiteResponse>.Success(
+                new EntregaTramiteResponse(lote.Count, numeros, actual, vigente, VigenciaCodigoEntregaSede.VenceEn(desde, horas)));
+
+        // Solo vuelve a empezar la vigencia del código. FechaEntrega no se toca: dice cuándo Trámite
+        // lo dejó de verdad, y de ella cuelgan su historial y la alerta de "sin confirmar".
+        var nuevoToken = Guid.NewGuid();
+        var nuevoCodigo = await CodigoLibreAsync(ct);
+        foreach (var traslado in lote)
+        {
+            traslado.TokenEntrega = nuevoToken;
+            traslado.CodigoEntrega = nuevoCodigo;
+            traslado.FechaCodigoEntrega = ahora;
+        }
+        var guardado = await GuardarEntregaAsync(ct);
+        if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);
+        return Result<EntregaTramiteResponse>.Success(
+            new EntregaTramiteResponse(lote.Count, numeros, nuevoToken, nuevoCodigo, VigenciaCodigoEntregaSede.VenceEn(ahora, horas)));
+    }
+
+    /// <summary>
+    /// Lo que Trámite entregó y Tecnología todavía no confirma: traslado activo, con fecha de
+    /// entrega, y el envío sigue en ENTREGADO_TECNOLOGIA. Con seguimiento: renovar lo modifica.
+    /// </summary>
+    private IQueryable<TrasladoTramite> PorConfirmarQuery() => db.TrasladosTramite
+        .Include(x => x.Envio)
+        .Where(x => x.Activo && x.FechaEntrega != null
+            && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia);
+
+    private async Task<EntregaTramiteResponse> RespuestaAsync(
+        List<string> numeros, Guid token, string codigo, DateTime desde, CancellationToken ct)
+    {
+        var horas = await VigenciaCodigoEntregaSede.HorasAsync(db, ct);
+        return new EntregaTramiteResponse(numeros.Count, numeros, token, codigo, VigenciaCodigoEntregaSede.VenceEn(desde, horas));
+    }
+
+    /// <summary>
+    /// Un código que no usa ningún traslado activo: es lo que soporte técnico busca, así que dos
+    /// lotes por confirmar no pueden compartirlo (como <see cref="CodigoEntregaSede.NuevoUnicoAsync"/>
+    /// con las asignaciones del chofer). Los de traslados ya cerrados se pueden repetir.
+    /// </summary>
+    private async Task<string> CodigoLibreAsync(CancellationToken ct)
+    {
+        for (var intento = 0; intento < IntentosCodigo; intento++)
+        {
+            var codigo = CodigoEntregaSede.Nuevo();
+            if (!await db.TrasladosTramite.AnyAsync(x => x.Activo && x.CodigoEntrega == codigo, ct)) return codigo;
+        }
+        throw new InvalidOperationException("No fue posible generar un código de entrega libre.");
     }
 
     public async Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(
@@ -405,11 +541,14 @@ public sealed class TramiteService(
     /// es activo y sin <see cref="TrasladoTramite.FechaEntrega"/>.
     /// </remarks>
     private async Task<Result> AplicarEntregaAsync(Envio envio, TrasladoTramite traslado, Guid usuarioId, DateTime fecha,
-        string observacion, DatosDispositivo dispositivo, CancellationToken ct)
+        string observacion, DatosDispositivo dispositivo, Guid token, string codigo, CancellationToken ct)
     {
         var paso = await maquina.AplicarAsync(envio, EstadoEnvioCodigos.EntregadoATecnologia, usuarioId, fecha, observacion, ct);
         if (paso.IsFailure) return paso;
         traslado.FechaEntrega = fecha;
+        traslado.TokenEntrega = token;
+        traslado.CodigoEntrega = codigo;
+        traslado.FechaCodigoEntrega = fecha;
         registro.Registrar(envio.EnvioId, TiposEventoCustodia.EntregaTecnologiaTramite, usuarioId, fecha, dispositivo: dispositivo, observaciones: observacion);
         db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTecnologiaPorTramite(envio, fecha));
         return Result.Success();

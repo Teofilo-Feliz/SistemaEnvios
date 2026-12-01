@@ -13,11 +13,11 @@ namespace SistemaEnvios.Infrastructure.Services.Custodia;
 /// </summary>
 public sealed record ResultadoRevisionCustodia(
     int AlertasEscaneo, int QrVencidos, int AlertasRecepcion, int AlertasSinRecoger, int AlertasTrasladoDemorado,
-    int AlertasSedeSinConfirmar, int Errores)
+    int AlertasSedeSinConfirmar, int AlertasTecnologiaSinConfirmar, int Errores)
 {
     public bool HuboActividad =>
         AlertasEscaneo + QrVencidos + AlertasRecepcion + AlertasSinRecoger + AlertasTrasladoDemorado
-        + AlertasSedeSinConfirmar + Errores > 0;
+        + AlertasSedeSinConfirmar + AlertasTecnologiaSinConfirmar + Errores > 0;
 }
 
 /// <summary>
@@ -26,7 +26,8 @@ public sealed record ResultadoRevisionCustodia(
 /// la filial y la filial no lo verifica (alerta), o lo dejó en la sede y Transportación no lo
 /// confirma (alerta a Transportación). Y el tramo de Trámite y Archivo: un envío que
 /// espera demasiado en Transportación sin que lo recojan, o que Trámite recogió y no llega a
-/// Tecnología (alertas a Trámite). Los tiempos se leen de ParametrosSistema en cada revisión, así
+/// Tecnología (alertas a Trámite), o que Trámite entregó y soporte no confirma (alerta a Tecnología
+/// y a Trámite). Los tiempos se leen de ParametrosSistema en cada revisión, así
 /// que un cambio del superadministrador vale desde la siguiente.
 /// </summary>
 /// <remarks>
@@ -141,23 +142,47 @@ public sealed class ProcesadorAlertasCustodia(
             if (r is null) errores++; else if (r == Desenlace.Hecho) alertasTraslado++;
         }
 
+        // Trámite pulsó "Entregué en Tecnología" y soporte no confirma. Cuenta desde la entrega
+        // declarada (FechaEntrega, que renovar el QR no cambia) y alerta una vez por entrega: la
+        // marca es el evento con fecha posterior a ella.
+        var minTecnologia = await MinAlertaConfirmacionTecnologiaAsync(ct);
+        var limiteTecnologia = ahora.AddMinutes(-minTecnologia);
+        var porAlertarTecnologia = await TecnologiaSinConfirmarQuery(limiteTecnologia).Select(x => x.TrasladoTramiteId).ToListAsync(ct);
+        var alertasTecnologia = 0;
+        foreach (var id in porAlertarTecnologia)
+        {
+            var r = await ProcesarAsync(DeTraslado, id, "alerta de entrega en Tecnología sin confirmar",
+                () => AlertarTecnologiaSinConfirmarAsync(id, limiteTecnologia, minTecnologia, ahora, ct), ct);
+            if (r is null) errores++; else if (r == Desenlace.Hecho) alertasTecnologia++;
+        }
+
         db.ChangeTracker.Clear();
         return new ResultadoRevisionCustodia(alertasEscaneo, vencidos, alertasRecepcion, alertasSinRecoger, alertasTraslado,
-            alertasSede, errores);
+            alertasSede, alertasTecnologia, errores);
     }
 
     /// <summary>Si el parámetro aún no está en la base (script sin correr), vale este.</summary>
     private const int MinAlertaConfirmacionSedePorDefecto = 30;
 
+    /// <summary>Igual que el de la sede: si MIN_ALERTA_CONFIRMACION_TECNOLOGIA aún no está en la base.</summary>
+    private const int MinAlertaConfirmacionTecnologiaPorDefecto = 30;
+
     /// <summary>
     /// MIN_ALERTA_CONFIRMACION_SEDE. Se lee directo y no con <see cref="IParametrosSistemaService"/>,
     /// que falla si falta: un parámetro nuevo sin sembrar no debe apagar las demás alertas.
     /// </summary>
-    private async Task<int> MinAlertaConfirmacionSedeAsync(CancellationToken ct) =>
+    private Task<int> MinAlertaConfirmacionSedeAsync(CancellationToken ct) =>
+        MinutosAsync(ParametrosSistemaCodigos.MinAlertaConfirmacionSede, MinAlertaConfirmacionSedePorDefecto, ct);
+
+    /// <summary>MIN_ALERTA_CONFIRMACION_TECNOLOGIA, leído igual que el de la sede.</summary>
+    private Task<int> MinAlertaConfirmacionTecnologiaAsync(CancellationToken ct) =>
+        MinutosAsync(ParametrosSistemaCodigos.MinAlertaConfirmacionTecnologia, MinAlertaConfirmacionTecnologiaPorDefecto, ct);
+
+    private async Task<int> MinutosAsync(string codigo, int porDefecto, CancellationToken ct) =>
         await db.ParametrosSistema.AsNoTracking()
-            .Where(x => x.Codigo == ParametrosSistemaCodigos.MinAlertaConfirmacionSede)
+            .Where(x => x.Codigo == codigo)
             .Select(x => (int?)x.Valor).FirstOrDefaultAsync(ct)
-        ?? MinAlertaConfirmacionSedePorDefecto;
+        ?? porDefecto;
 
     // Para el registro de errores: qué se estaba procesando.
     private const string DeAsignacion = "la asignación de chofer";
@@ -235,6 +260,38 @@ public sealed class ProcesadorAlertasCustodia(
             && x.FechaRecogida <= limite
             && !db.EventosCustodia.Any(ev => ev.EnvioId == x.EnvioId
                 && ev.Tipo == TiposEventoCustodia.AlertaTrasladoDemorado && ev.Fecha >= x.FechaRecogida));
+
+    /// <summary>
+    /// Entregas de Trámite en Tecnología declaradas (traslado activo con <c>FechaEntrega</c>) desde
+    /// antes de <paramref name="limite"/>, con el envío todavía en ENTREGADO_TECNOLOGIA (por
+    /// confirmar) y sin alerta desde esa entrega. Lo que quedó sin traslado, o en
+    /// RECIBIDO_TRAMITE_ARCHIVO sin marcar la entrega, no cuenta: no hay entrega desde la que medir.
+    /// </summary>
+    private IQueryable<TrasladoTramite> TecnologiaSinConfirmarQuery(DateTime limite) => db.TrasladosTramite.AsNoTracking()
+        .Where(x => x.Activo && x.FechaEntrega != null && x.FechaEntrega <= limite
+            && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia
+            && !db.EventosCustodia.Any(ev => ev.EnvioId == x.EnvioId
+                && ev.Tipo == TiposEventoCustodia.AlertaTecnologiaSinConfirmar && ev.Fecha >= x.FechaEntrega));
+
+    private async Task<Desenlace> AlertarTecnologiaSinConfirmarAsync(int trasladoId, DateTime limite, int minutos, DateTime ahora, CancellationToken ct)
+    {
+        // Se vuelve a comprobar todo: entre la consulta y aquí soporte pudo confirmar.
+        var t = await TecnologiaSinConfirmarQuery(limite).Include(x => x.Envio)
+            .SingleOrDefaultAsync(x => x.TrasladoTramiteId == trasladoId, ct);
+        if (t is null) return Desenlace.Omitido;
+
+        // El mismo nombre que verá soporte al confirmar (quien entregó en nombre de otro, si fue así).
+        var entrego = (await RecepcionTramiteService.QuienEntregoAsync(db,
+            [new RecepcionTramiteService.EntregaDeTraslado(t.EnvioId, t.NombreUsuario, t.EntregadoPorUsuarioId)], ct))[t.EnvioId];
+        registro.Registrar(t.EnvioId, TiposEventoCustodia.AlertaTecnologiaSinConfirmar, null, ahora,
+            observaciones: $"Trámite y Archivo entregó el envío hace más de {minutos} min y Tecnología no lo ha confirmado.");
+        // A Tecnología, que es quien confirma, y a Trámite, que sigue respondiendo por el envío.
+        db.Notificaciones.AddRange(
+            AvisosDeCustodia.TecnologiaSinConfirmar(t.Envio, entrego, minutos, AvisosDeCustodia.DestinoTecnologia, ahora),
+            AvisosDeCustodia.TecnologiaSinConfirmar(t.Envio, entrego, minutos, AvisosDeCustodia.DestinoTramite, ahora));
+        await db.SaveChangesAsync(ct);
+        return Desenlace.Hecho;
+    }
 
     private async Task<Desenlace> AlertarSinRecogerAsync(int envioId, DateTime limite, int horas, DateTime ahora, CancellationToken ct)
     {

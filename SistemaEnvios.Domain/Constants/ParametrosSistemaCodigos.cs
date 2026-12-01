@@ -21,6 +21,9 @@ public static class ParametrosSistemaCodigos
     /// <summary>Minutos desde que el chofer entregó en la sede sin que Transportación lo confirme, para alertar.</summary>
     public const string MinAlertaConfirmacionSede = "MIN_ALERTA_CONFIRMACION_SEDE";
 
+    /// <summary>Minutos desde que Trámite y Archivo entregó en Tecnología sin que Tecnología lo confirme, para alertar.</summary>
+    public const string MinAlertaConfirmacionTecnologia = "MIN_ALERTA_CONFIRMACION_TECNOLOGIA";
+
     /// <summary>Cada cuántos minutos se revisan alertas y vencimientos.</summary>
     public const string MinIntervaloRevisionAlertas = "MIN_INTERVALO_REVISION_ALERTAS";
 

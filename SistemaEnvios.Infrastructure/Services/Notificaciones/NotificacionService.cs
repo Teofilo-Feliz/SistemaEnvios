@@ -12,8 +12,20 @@ using SistemaEnvios.Infrastructure.Services.Custodia;
 
 namespace SistemaEnvios.Infrastructure.Services.Notificaciones;
 
-public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext users, IAlcanceEnvios alcance) : INotificacionService
+/// <param name="reloj">Para los avisos que se cierran por tiempo. Opcional: sin él vale el del sistema.</param>
+public sealed class NotificacionService(
+    SistemaEnviosDbContext db, IUserContext users, IAlcanceEnvios alcance, TimeProvider? reloj = null) : INotificacionService
 {
+    /// <summary>
+    /// Cuánto queda a la vista el aviso a Trámite de equipos con problema al recibir en Tecnología.
+    /// Se crea cuando el envío ya quedó recibido (estado final), así que ningún trabajo posterior
+    /// puede cerrarlo; sin una ventana de tiempo nunca sería pendiente y Trámite no lo vería en su
+    /// campana. 72 h cubren un fin de semana largo para que alguien de Trámite lo lea.
+    /// </summary>
+    public const int HorasProblemaEnTecnologiaPendiente = 72;
+
+    private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
+
     public async Task<Result<PaginaResponse<NotificacionResponse>>> ListarAsync(ConsultarNotificacionesRequest request, CancellationToken ct = default)
     {
         // Solo el listado de Tecnología se pide por rol. Los avisos de filial y de Transportación
@@ -109,6 +121,10 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     ///   Tecnología lo recibe (RECIBIDO_TECNOLOGIA o RECIBIDO_TECNOLOGIA_INCIDENCIA);
     /// - a Transportación, entrega del chofer en la sede sin confirmar (alerta por tiempo): cuando
     ///   sale de PENDIENTE_RECEPCION_TRANSPORTACION (Transportación la confirma);
+    /// - a Tecnología y a Trámite, entrega de Trámite en Tecnología sin confirmar (alerta por tiempo):
+    ///   cuando sale de ENTREGADO_TECNOLOGIA (soporte la confirma);
+    /// - a Trámite, equipos con problema al recibir en Tecnología: 72 h desde que se creó (el envío
+    ///   ya está recibido, ningún trabajo lo cierra);
     /// - a Transportación, equipos con problema al recibir del chofer en la sede: cuando Tecnología
     ///   lo recibe (RECIBIDO_TECNOLOGIA o RECIBIDO_TECNOLOGIA_INCIDENCIA);
     /// - a Tecnología, envío que la espera: cuando lo recibe (sale de ENTREGADO_TECNOLOGIA o
@@ -125,6 +141,8 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     /// </summary>
     private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q)
     {
+        // Calculado aquí, no dentro de la consulta: así se traduce a SQL como un parámetro.
+        var desdeProblemaEnTecnologia = _reloj.GetUtcNow().UtcDateTime.AddHours(-HorasProblemaEnTecnologiaPendiente);
         return q.Where(x =>
         (x.Tipo == RevisionTicketGlpi.TipoAvisoRechazo
             && x.Envio!.Equipos.Any(e => e.TicketSinValidar && e.MotivoRechazoTicket != null))
@@ -134,7 +152,17 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
             && db.ParametrosSistema.Any(p => p.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva && p.Valor == 0))
         || (x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
             && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
+            && x.Tipo != AvisosDeCustodia.TipoTecnologiaSinConfirmar
             && EstadosEsperandoATecnologia.Contains(x.Envio!.EstadoEnvio.Codigo))
+        // Entrega de Trámite en Tecnología sin confirmar (a Tecnología y a Trámite): hasta que
+        // soporte la confirma. Su propia regla: la general de Tecnología también lo dejaría abierto
+        // en RECIBIDO_TRAMITE_ARCHIVO, y la copia de Trámite no entra en ella.
+        || (x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia)
+        // Equipos con problema al recibir en Tecnología (a Trámite): el envío ya está recibido y nada
+        // lo cierra, así que queda a la vista por tiempo (HorasProblemaEnTecnologiaPendiente).
+        || (x.Tipo == AvisosDeCustodia.TipoProblemaEnTecnologia
+            && x.FechaCreacion >= desdeProblemaEnTecnologia)
         // Por recoger / sin recoger: hasta que Trámite lo recoge (aunque le falten equipos) o
         // Tecnología abre la recepción de respaldo.
         || ((x.Tipo == AvisosDeCustodia.TipoDisponibleParaTramite || x.Tipo == AvisosDeCustodia.TipoSinRecoger)

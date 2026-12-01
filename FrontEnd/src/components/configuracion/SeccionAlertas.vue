@@ -19,6 +19,8 @@ const NOMBRES = {
   HORAS_ALERTA_RECOGIDA_TRAMITE: "Horas para alertar envío sin recoger por Trámite",
   HORAS_ALERTA_TRASLADO_TRAMITE: "Horas para alertar traslado de Trámite demorado",
   MIN_ALERTA_CONFIRMACION_SEDE: "Minutos para alertar entrega en la sede sin confirmar",
+  MIN_ALERTA_CONFIRMACION_TECNOLOGIA:
+    "Minutos para alertar entrega de Trámite en Tecnología sin confirmar",
 };
 
 const ui = useUiStore();

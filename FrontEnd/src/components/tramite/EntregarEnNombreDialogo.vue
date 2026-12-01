@@ -6,7 +6,8 @@ import ModalCard from "@/components/common/ModalCard.vue";
 /**
  * "Entregar en nombre de…": un compañero dejó los equipos en Tecnología y no lo marcó. Quien lo
  * hace por él escribe por qué; el motivo queda en el registro del envío. El error del servidor
- * se muestra aquí mismo, tal cual llega, sin cerrar el diálogo.
+ * se muestra aquí mismo, tal cual llega, sin cerrar el diálogo. Al confirmar, la pantalla muestra el
+ * QR y el código de ese envío: la entrega cuenta cuando soporte técnico los usa.
  */
 const props = defineProps({
   /** El envío de "De mis compañeros", o null con el diálogo cerrado. */
@@ -48,6 +49,10 @@ function confirmar() {
         Vas a registrar que <strong>{{ envio.numeroEnvio }}</strong> ({{ envio.filial }}) se entregó
         en Tecnología. Lo recogió <strong>{{ nombre }}</strong
         >.
+      </p>
+      <p class="texto">
+        Después verás un QR y un código para que soporte técnico confirme la entrega; hasta entonces
+        respondes por los equipos.
       </p>
       <label for="motivo-en-nombre" class="etiqueta">Motivo (obligatorio)</label>
       <textarea

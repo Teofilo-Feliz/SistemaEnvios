@@ -15,7 +15,12 @@ import {
   RUTA_RECEPCION_CHOFER,
   RUTA_RESPALDO_TRAMITE,
   TIPO_SIN_EQUIPOS_PARA_RECOGER,
+  TIPO_TECNOLOGIA_SIN_CONFIRMAR,
+  TIPOS_A_PANTALLA_TRAMITE,
   TIPOS_A_RECEPCION_CHOFER,
+  esEntregadoPorTramite,
+  rutaRecibirDeTramite,
+  rutaTecnologiaSinConfirmar,
 } from "@/config/vistasTecnologia";
 
 // Una sola pantalla para todos los perfiles: qué avisos entran lo decide el servidor por el
@@ -51,6 +56,14 @@ const TIPOS = [
     valor: "SEDE_PROBLEMA_EN_RECEPCION",
     texto: "Problema al recibir del chofer (Transportación)",
   },
+  {
+    valor: "TECNOLOGIA_SIN_CONFIRMAR",
+    texto: "Entrega de Trámite sin confirmar (Tecnología y Trámite y Archivo)",
+  },
+  {
+    valor: "TRAMITE_PROBLEMA_EN_TECNOLOGIA",
+    texto: "Problema al recibir en Tecnología (Trámite y Archivo)",
+  },
   { valor: "GLPI_TICKET_RECHAZADO", texto: "Ticket rechazado por GLPI" },
   { valor: "GLPI_TICKET_SIN_VALIDAR", texto: "Tickets sin validar en GLPI" },
   { valor: "GLPI_RESPONDE", texto: "GLPI responde de nuevo" },
@@ -82,15 +95,22 @@ const columns = computed(() => [
 ]);
 
 // Los equipos por recoger se recogen desde la vista de Trámite y Archivo. Un aviso sin envío
-// ("GLPI responde de nuevo") lleva a donde se actúa: Configuración. Envío sin recoger y traslado
-// demorado: Trámite y Archivo actúa desde su pantalla; Global abre el detalle del envío, como con
-// los otros avisos TRAMITE_*. El envío sin equipos para recoger lleva a donde Tecnología lo recibe.
+// ("GLPI responde de nuevo") lleva a donde se actúa: Configuración. Los avisos de
+// TIPOS_A_PANTALLA_TRAMITE: Trámite y Archivo va a su pantalla (no puede abrir el detalle); Global
+// abre el detalle del envío. El envío sin equipos para recoger lleva a donde Tecnología lo recibe.
 // Lo que el chofer dejó en la sede sin confirmar: a la bandeja (el problema al recibirlo, al detalle).
-const TIPOS_A_PANTALLA_TRAMITE = ["TRAMITE_SIN_RECOGER", "TRAMITE_TRASLADO_DEMORADO"];
+// Lo que Trámite entregó en Tecnología sin confirmar: Tecnología a "Recibir de Trámite" con el envío
+// marcado, Trámite y Archivo a su pantalla. El problema al recibirlo (TRAMITE_PROBLEMA_EN_TECNOLOGIA):
+// Trámite y Archivo a /tramite, Global al detalle.
+// El aviso de que Trámite dejó el envío en Tecnología: a "Recibir de Trámite", donde se confirma.
 const verAviso = (row) => {
   if (row.tipo === "ENVIO_DISPONIBLE_TRAMITE") return router.push("/tramite");
+  if (row.envioId && esEntregadoPorTramite(row.tipo, row.title))
+    return router.push(rutaRecibirDeTramite(row.envioId));
   if (row.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return router.push(RUTA_RESPALDO_TRAMITE);
   if (TIPOS_A_RECEPCION_CHOFER.includes(row.tipo)) return router.push(RUTA_RECEPCION_CHOFER);
+  if (row.tipo === TIPO_TECNOLOGIA_SIN_CONFIRMAR)
+    return router.push(rutaTecnologiaSinConfirmar(row.envioId, auth.perfilNombre));
   if (auth.perfilNombre === "TramiteArchivo" && TIPOS_A_PANTALLA_TRAMITE.includes(row.tipo))
     return router.push("/tramite");
   return router.push(
