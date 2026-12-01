@@ -494,6 +494,11 @@ useRefrescoAlVolver(cargar);
 .seleccionable {
   cursor: pointer;
 }
+/* Un número, origen o destino largos se parten en vez de empujar la fila fuera de la pantalla. */
+.detalle,
+.chofer-card h2 {
+  overflow-wrap: anywhere;
+}
 .marca {
   width: 24px;
   height: 24px;

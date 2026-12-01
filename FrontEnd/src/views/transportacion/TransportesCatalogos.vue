@@ -302,6 +302,8 @@ watch([typePage, driverPage], load);
 .catalog-list span {
   display: grid;
   gap: 0.2rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .catalog-list small {
   color: var(--text-muted, #64748b);
@@ -311,5 +313,24 @@ watch([typePage, driverPage], load);
   flex-wrap: wrap;
   gap: 0.5rem;
   justify-content: flex-end;
+}
+/* Por debajo de 1024 px las dos tarjetas no caben lado a lado (la de choferes quedaba en una
+   columna de ~200 px y su paginación y botones desbordaban): una debajo de la otra. */
+@media (max-width: 1023px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Teléfono: los botones de cada elemento bajan debajo del nombre. */
+@media (max-width: 480px) {
+  .catalog-list article {
+    flex-wrap: wrap;
+  }
+  .catalog-list .driver-actions {
+    justify-content: flex-start;
+  }
+  .nota-configuracion {
+    white-space: normal;
+  }
 }
 </style>

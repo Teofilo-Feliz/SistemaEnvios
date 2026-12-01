@@ -159,4 +159,16 @@ watch(page, load);
 .sin-glpi {
   margin-left: 6px;
 }
+@media (max-width: 720px) {
+  /* En tarjeta: la etiqueta a la izquierda y el contenido (equipo + insignia) agrupado a la
+     derecha; un serial largo corta en vez de ensanchar la tarjeta. */
+  .data-table td {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    overflow-wrap: anywhere;
+  }
+  .data-table td::before {
+    margin-right: auto;
+  }
+}
 </style>

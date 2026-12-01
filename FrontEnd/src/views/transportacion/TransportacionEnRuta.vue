@@ -437,4 +437,29 @@ useConsultaPeriodica(cargar, 30000);
   color: #8a1c22;
   font-weight: 600;
 }
+/* Teléfono (la tabla se vuelve tarjetas en main.css): cada celda pone la etiqueta a la izquierda
+   y su contenido a la derecha; los subtítulos van en su propia línea en vez de apretarse al lado
+   del valor, y la casilla de elegir es más fácil de tocar. */
+@media (max-width: 720px) {
+  .data-table td {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    column-gap: 6px;
+    overflow-wrap: anywhere;
+  }
+  .data-table td::before {
+    margin-right: auto;
+  }
+  .sub {
+    flex-basis: 100%;
+    text-align: right;
+  }
+  .sub.texto {
+    max-width: none;
+  }
+  .data-table input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+  }
+}
 </style>

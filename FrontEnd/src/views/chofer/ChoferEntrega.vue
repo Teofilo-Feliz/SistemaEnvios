@@ -256,6 +256,11 @@ watch(token, () => {
 .equipo {
   cursor: pointer;
 }
+/* Serie, activo o un nombre largo se parten en vez de empujar la fila fuera de la pantalla. */
+.detalle,
+.chofer-card {
+  overflow-wrap: anywhere;
+}
 .equipo input {
   width: 26px;
   height: 26px;

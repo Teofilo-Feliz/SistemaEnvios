@@ -145,6 +145,9 @@ onMounted(cargar);
   /* 16px: iOS no hace zoom al tocar el campo. */
   font-size: 16px;
 }
+.detalle {
+  overflow-wrap: anywhere;
+}
 .etiqueta {
   flex: none;
   max-width: 45%;

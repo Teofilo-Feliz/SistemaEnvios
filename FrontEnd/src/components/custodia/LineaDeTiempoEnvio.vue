@@ -134,8 +134,12 @@ defineExpose({ cargar });
 }
 .cabecera {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
+}
+.contenido {
+  overflow-wrap: anywhere;
 }
 .evento .cabecera strong {
   font-weight: 600;

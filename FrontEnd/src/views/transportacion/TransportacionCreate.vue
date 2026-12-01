@@ -181,7 +181,8 @@ async function load() {
     // conservan el transporte de aquella salida, pero vuelven a esperar chofer y el servidor lo
     // reasigna al nuevo. Antes se descartaban por tener transporte y quedaban sin poder salir.
     shipments.value = filas(e).filter(
-      (x) => !x.tipoTransporteId || (isInternalTransport(x.estrategiaTransporte) && !x.choferACargo),
+      (x) =>
+        !x.tipoTransporteId || (isInternalTransport(x.estrategiaTransporte) && !x.choferACargo),
     );
     locations.value = l;
     drivers.value = d;
@@ -625,6 +626,8 @@ onMounted(load);
   color: var(--primary);
 }
 .asignar-grupo-cabecera h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 16px;
   color: #22323c;
@@ -973,6 +976,8 @@ onMounted(load);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .salida-destino {
   display: inline-flex;
@@ -1016,6 +1021,20 @@ onMounted(load);
   }
   .asignar-seleccion .btn-primary {
     flex: 1 1 100%;
+  }
+}
+/* Teléfono: en los popups, el estado de cada envío y su destino bajan debajo del número si no
+   caben en la misma línea. */
+@media (max-width: 480px) {
+  .salida-envios li,
+  .popup-envios li {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .salida-qr img {
+    width: min(220px, 100%);
+    height: auto;
+    aspect-ratio: 1;
   }
 }
 </style>

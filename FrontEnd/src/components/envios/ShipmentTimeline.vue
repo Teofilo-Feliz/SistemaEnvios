@@ -63,6 +63,14 @@ defineEmits(["ver-incidencia"]);
   white-space: nowrap;
   cursor: pointer;
 }
+@media (max-width: 480px) {
+  .timeline-encabezado {
+    flex-wrap: wrap;
+  }
+  .timeline-ver {
+    min-height: 32px;
+  }
+}
 .timeline-ver:hover {
   background: #c1121f;
   color: #fff;

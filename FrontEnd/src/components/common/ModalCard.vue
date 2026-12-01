@@ -116,6 +116,9 @@ onBeforeUnmount(() => {
   color: var(--muted);
   margin-bottom: 4px;
 }
+.modal-head > div {
+  min-width: 0;
+}
 .modal-head h2 {
   margin: 0;
   font-size: 16.5px;
@@ -169,6 +172,29 @@ onBeforeUnmount(() => {
 .modal-enter-from .modal-card,
 .modal-leave-to .modal-card {
   transform: translateY(10px) scale(0.98);
+}
+/* Teléfono: menos margen alrededor para que el contenido gane ancho; la altura sigue a la
+   ventana visible (dvh) para que la barra del navegador no tape el pie con los botones. */
+@media (max-width: 480px) {
+  .modal-scrim {
+    padding: 12px;
+  }
+  .modal-card {
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+  .modal-head {
+    padding: 14px 16px 12px;
+  }
+  .modal-head h2 {
+    overflow-wrap: anywhere;
+  }
+  .modal-body {
+    padding: 14px 16px;
+  }
+  .modal-foot {
+    padding: 10px 16px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .modal-enter-active,

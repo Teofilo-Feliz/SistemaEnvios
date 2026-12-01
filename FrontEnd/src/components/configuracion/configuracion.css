@@ -333,9 +333,17 @@
   margin-top: 2px;
 }
 
+/* Nombres de tipos, equipos o valores largos se parten en vez de desbordar la fila. */
+.cfg-item-name,
+.cfg-item-sub,
+.cfg-row-text,
+.cfg-hero > div:first-child {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 960px) {
   .cfg-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .cfg-nav {
     position: static;
@@ -359,5 +367,24 @@
   }
   .cfg-nav-item {
     min-width: 160px;
+  }
+  /* El texto arriba y los controles (contador, unidad, guardar) debajo, en varias líneas si
+     no caben; las cabeceras de bloque bajan sus acciones debajo del título. */
+  .cfg-row-control {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .cfg-block-head {
+    flex-wrap: wrap;
+  }
+  .cfg-row,
+  .cfg-block-head,
+  .cfg-block-body,
+  .cfg-item,
+  .cfg-add {
+    padding-inline: 14px;
+  }
+  .cfg-hero {
+    padding: 16px 14px;
   }
 }

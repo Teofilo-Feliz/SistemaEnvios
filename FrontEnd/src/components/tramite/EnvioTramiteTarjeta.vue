@@ -82,7 +82,7 @@ const tiempo = computed(() => {
   height: 24px;
   flex: none;
 }
-.detalle strong {
+.detalle {
   overflow-wrap: anywhere;
 }
 .apagado {

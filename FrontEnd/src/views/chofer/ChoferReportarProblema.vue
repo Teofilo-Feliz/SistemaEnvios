@@ -152,8 +152,12 @@ onMounted(cargar);
 <style scoped>
 .tipos {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
+}
+.tipo,
+.detalle {
+  overflow-wrap: anywhere;
 }
 .tipo {
   min-height: 48px;

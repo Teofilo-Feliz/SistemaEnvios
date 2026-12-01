@@ -342,6 +342,17 @@ onMounted(cargar);
   align-items: center;
   gap: 6px;
 }
+/* Teléfono: el ticket y el equipo en una línea y los botones debajo, a lo ancho. */
+@media (max-width: 640px) {
+  .cfg-item {
+    flex-wrap: wrap;
+  }
+  .item-acciones {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
 .aviso-encender {
   padding: 10px 18px;
   background: #fff4dc;

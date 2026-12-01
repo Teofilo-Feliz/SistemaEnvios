@@ -228,12 +228,12 @@ watch(page, load);
               <td colspan="6">No hay centros registrados.</td>
             </tr>
             <tr v-for="filial in ubicaciones" v-else :key="filial.ubicacionId">
-              <td>
+              <td data-label="Nombre">
                 <span class="cell-strong">{{ filial.nombre }}</span>
               </td>
-              <td>{{ filial.codigoCentro }}</td>
-              <td>{{ nombreTipo(filial.tipo) }}</td>
-              <td>
+              <td data-label="Código">{{ filial.codigoCentro }}</td>
+              <td data-label="Tipo">{{ nombreTipo(filial.tipo) }}</td>
+              <td data-label="Id AuthManager">
                 <span v-if="filial.filialExternaId">{{ filial.filialExternaId }}</span>
                 <span
                   v-else-if="filial.tipo === TIPO_FILIAL"
@@ -244,12 +244,12 @@ watch(page, load);
                 </span>
                 <span v-else>—</span>
               </td>
-              <td>
+              <td data-label="Estado">
                 <span class="status-badge" :class="filial.activo ? 'tone-success' : 'tone-neutral'">
                   <i />{{ filial.activo ? "Activo" : "Deshabilitado" }}
                 </span>
               </td>
-              <td class="actions-cell">
+              <td class="actions-cell" data-label="Acciones">
                 <button class="btn btn-ghost" type="button" @click="editar(filial)">Editar</button>
                 <button class="btn btn-secondary" type="button" @click="alternar(filial)">
                   {{ filial.activo ? "Deshabilitar" : "Habilitar" }}
@@ -283,6 +283,18 @@ watch(page, load);
   gap: 8px;
   align-items: center;
   padding-top: 17px;
+}
+/* Teléfono (la tabla se vuelve tarjetas en main.css): el nombre largo se parte y los dos
+   botones bajan a otra línea si no caben junto a la etiqueta. */
+@media (max-width: 720px) {
+  .data-table td > span:not(.status-badge) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .data-table td.actions-cell {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }
 .filial-sin-mapear {
   color: #c7535b;

@@ -286,7 +286,8 @@ const selectedType = computed(
         ><input v-model="inventario.soloEnTecnologia" type="checkbox" /> Solo en Tecnología</label
       >
       <label
-        ><input v-model="inventario.incluirDadosDeBaja" type="checkbox" /> Incluir descartados</label
+        ><input v-model="inventario.incluirDadosDeBaja" type="checkbox" /> Incluir
+        descartados</label
       >
     </div>
     <BaseCard :padded="false">
@@ -413,5 +414,28 @@ const selectedType = computed(
 }
 .sin-filial {
   color: var(--muted);
+}
+@media (max-width: 720px) {
+  /* En tarjetas cada celda ocupa la fila: los 36px dejaban la de "Asignar" encogida. */
+  .seleccion-cell {
+    width: 100%;
+  }
+  .seleccion-cell input {
+    width: 20px;
+    height: 20px;
+  }
+  .inventario-filtros label {
+    white-space: normal;
+  }
+  /* En tarjeta: la etiqueta a la izquierda y el contenido (p. ej. dos insignias) agrupado a la
+     derecha; un serial largo corta en vez de ensanchar la tarjeta. */
+  .data-table td {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    overflow-wrap: anywhere;
+  }
+  .data-table td::before {
+    margin-right: auto;
+  }
 }
 </style>

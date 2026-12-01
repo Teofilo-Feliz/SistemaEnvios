@@ -93,7 +93,7 @@ const pregunta = computed(() => PREGUNTAS[props.resultado] ?? PREGUNTAS.Falta);
 /* Cuatro opciones: 2 x 2 en el teléfono (cada una con su blanco táctil), en fila desde 480 px. */
 .opciones {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin-top: 8px;
 }
@@ -128,9 +128,9 @@ const pregunta = computed(() => PREGUNTAS[props.resultado] ?? PREGUNTAS.Falta);
   background: #7a4b00;
   color: #fff;
 }
-@media (min-width: 480px) {
+@media (min-width: 560px) {
   .opciones {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 .comentario {

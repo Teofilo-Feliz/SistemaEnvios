@@ -245,4 +245,23 @@ watch(page, load);
 .fila-acciones .table-action {
   margin-left: 0;
 }
+@media (max-width: 720px) {
+  /* En tarjeta los dos botones con texto más el ojo no caben junto a la etiqueta. */
+  .fila-acciones {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .fila-accion {
+    min-height: 36px;
+  }
+  /* La etiqueta a la izquierda y el contenido agrupado a la derecha; un serial largo corta. */
+  .data-table td {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    overflow-wrap: anywhere;
+  }
+  .data-table td::before {
+    margin-right: auto;
+  }
+}
 </style>

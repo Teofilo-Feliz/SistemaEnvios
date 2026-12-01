@@ -694,6 +694,14 @@ watch(token, () => {
 .salida-resumen li > span:first-child {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Destino largo o equipo sin espacios: se parte en vez de desbordar la tarjeta. */
+.salida-envio-cabecera,
+.salida-equipo-texto,
+.salida-rechazo p {
+  overflow-wrap: anywhere;
 }
 .salida-resumen small {
   display: inline-flex;

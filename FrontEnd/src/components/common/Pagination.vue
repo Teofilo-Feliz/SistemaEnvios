@@ -24,3 +24,19 @@ defineEmits(["update:page"]);
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Teléfono: el texto y los botones bajan a otra línea antes que desbordar la tarjeta, y los
+   botones de página tienen un blanco táctil cómodo. */
+@media (max-width: 720px) {
+  .pagination {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-block: 8px;
+  }
+  .pagination button {
+    width: 36px;
+    height: 36px;
+  }
+}
+</style>

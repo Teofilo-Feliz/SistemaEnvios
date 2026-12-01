@@ -214,6 +214,9 @@ onMounted(cargar);
 </template>
 
 <style scoped>
+.chofer-card h2 {
+  overflow-wrap: anywhere;
+}
 .subtitulo {
   margin: 8px 0 4px;
   font-weight: 600;

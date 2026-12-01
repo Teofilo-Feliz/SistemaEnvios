@@ -19,13 +19,13 @@ const emit = defineEmits(["remove", "edit"]);
       </thead>
       <tbody>
         <tr v-for="equipment in equipments" :key="equipment.id">
-          <td>{{ equipment.typeName }}</td>
-          <td>{{ equipment.brand }}</td>
-          <td>{{ equipment.model }}</td>
-          <td>{{ equipment.serial }}</td>
-          <td>{{ equipment.assetCode || "—" }}</td>
-          <td>{{ equipment.ticket }}</td>
-          <td>
+          <td data-label="Tipo">{{ equipment.typeName }}</td>
+          <td data-label="Marca">{{ equipment.brand }}</td>
+          <td data-label="Modelo">{{ equipment.model }}</td>
+          <td data-label="Serial">{{ equipment.serial }}</td>
+          <td data-label="Código activo">{{ equipment.assetCode || "—" }}</td>
+          <td data-label="Ticket">{{ equipment.ticket }}</td>
+          <td data-label="Acciones">
             <button
               class="table-action"
               type="button"
@@ -50,3 +50,21 @@ const emit = defineEmits(["remove", "edit"]);
     Aún no agregas equipos. Completa los datos y pulsa “Agregar”.
   </div>
 </template>
+
+<style scoped>
+@media (max-width: 720px) {
+  /* En móvil la tabla pasa a tarjetas (main.css); el min-width de 720px de shipment-create.css
+     dejaba esas tarjetas más anchas que la pantalla. */
+  .shipment-equipment-table {
+    min-width: 0;
+  }
+  .shipment-equipment-table td {
+    padding: 5px 0;
+    overflow-wrap: anywhere;
+  }
+  /* Los dos botones van juntos a la derecha, no repartidos por la fila. */
+  .shipment-equipment-table td:last-child::before {
+    margin-right: auto;
+  }
+}
+</style>

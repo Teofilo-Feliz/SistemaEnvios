@@ -432,7 +432,17 @@ onMounted(consultar);
 }
 .panel-entrega-estado {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
+  overflow-wrap: anywhere;
+}
+/* Teléfono: el QR se centra sobre el texto y los botones ocupan todo el ancho. */
+@media (max-width: 480px) {
+  .panel-entrega-cuerpo {
+    justify-content: center;
+  }
+  .panel-acciones .btn {
+    flex: 1 1 100%;
+  }
 }
 .panel-linea {
   font-size: 15px;

@@ -304,9 +304,21 @@ onMounted(cargar);
 .cambio-quien span {
   color: var(--muted);
 }
+/* Valores largos (nombres, listas) se parten en vez de ensanchar la columna. */
+.cambio-texto,
+.cambio-quien {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 640px) {
+  /* Los filtros ocupan el resto de la cabecera y el botón de actualizar sigue a su lado. */
+  .filtros {
+    flex: 1 1 0;
+    min-width: 0;
+  }
   .cambio {
-    grid-template-columns: 30px 1fr;
+    grid-template-columns: 30px minmax(0, 1fr);
+    padding-inline: 14px;
   }
   .cambio-quien {
     grid-column: 2;

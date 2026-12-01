@@ -113,3 +113,17 @@ watch(tipo, buscar);
     />
   </div>
 </template>
+
+<style scoped>
+/* La descripción la escribe la gente: una palabra o un serial largo no debe ensanchar la tarjeta. */
+.incident-list p,
+.incident-head > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .incident-head {
+    gap: 8px;
+  }
+}
+</style>

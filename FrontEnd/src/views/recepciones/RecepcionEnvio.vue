@@ -544,6 +544,32 @@ onMounted(load);
   font-size: 0.82rem;
   margin-top: 2px;
 }
+/* Serial, activo y notas pueden venir sin espacios: que corten en vez de ensanchar la fila. */
+.reception-item-head > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reception-summary dd,
+.reception-description {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  /* Las dos opciones ocupan la fila completa: blanco de toque más grande y sin desbordar. */
+  .reception-choice {
+    flex: 1 1 100%;
+  }
+  .reception-choice label {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: 40px;
+  }
+  .reception-item {
+    padding: 14px 12px;
+  }
+  .reception-footer > .btn {
+    width: 100%;
+  }
+}
 .tone-ok {
   color: #2c6a46;
 }

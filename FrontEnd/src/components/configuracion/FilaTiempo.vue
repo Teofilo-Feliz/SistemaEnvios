@@ -194,4 +194,11 @@ async function guardar() {
   min-width: 128px;
   justify-content: flex-end;
 }
+/* Teléfono: sin el hueco reservado para "Guardar" el contador y su unidad caben en la fila;
+   si aparece el botón y no cabe, baja a la línea siguiente (configuracion.css). */
+@media (max-width: 640px) {
+  .acciones {
+    min-width: 0;
+  }
+}
 </style>

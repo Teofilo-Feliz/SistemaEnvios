@@ -117,3 +117,50 @@
   .dashboard-nav .dashboard-toolbar{width:100%}
   .dashboard-nav .dashboard-selector{flex:1;min-width:0}
 }
+
+/* ---------------------------------------------------------------------------------------
+   Responsive: va al final a propósito. Las reglas base del tablero (.dashboard-main-grid,
+   .dashboard-secondary-kpis) se redeclaran más arriba después de sus media queries, y al
+   ganar por orden dejaban en el móvil la rejilla de escritorio de tres columnas.
+   --------------------------------------------------------------------------------------- */
+.breadcrumb{min-width:0;white-space:nowrap}
+.breadcrumb span:last-child{overflow:hidden;text-overflow:ellipsis}
+.user-copy strong,.user-copy small{white-space:nowrap}
+@media(max-width:1100px){
+  .dashboard-main-grid{grid-template-columns:160px minmax(0,1fr)}
+  .dashboard-main-grid .dashboard-widget:last-child{grid-column:2}
+}
+@media(max-width:1279px){
+  .global-search kbd{display:none}
+  .user-copy{display:none}
+}
+@media(max-width:720px){
+  .dashboard-main-grid{grid-template-columns:minmax(0,1fr)}
+  .dashboard-main-grid .dashboard-widget:last-child{grid-column:auto}
+  .dashboard-kpi-column{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+  .dashboard-secondary-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+  /* Tablas en modo tarjeta: una celda con varios hijos (dos insignias, dos botones) los
+     agrupa a la derecha en vez de repartirlos, y un serial largo parte en lugar de desbordar. */
+  .data-table td{flex-wrap:wrap;align-items:center;gap:4px 6px;overflow-wrap:anywhere}
+  .data-table td::before{margin-right:auto}
+  .table-action{min-width:36px;min-height:36px}
+}
+@media(max-width:480px){
+  /* El bloque de 720px de "Nuevo equipo" va después del de 480px y lo anulaba. */
+  .equipment-form,.detail-grid{grid-template-columns:1fr}
+  .equipment-notes{grid-column:auto}
+}
+.page-actions,.card-header{flex-wrap:wrap}
+@media(max-width:720px){
+  .data-table td>*{min-width:0;overflow-wrap:anywhere}
+  .data-table td::before{flex:none}
+}
+@media(max-width:1279px){
+  /* Las migas largas del detalle (Envíos > ENV-…) empujaban el avatar fuera de la barra. */
+  .topbar-left{min-width:0;flex:0 1 auto;display:flex;align-items:center;gap:8px;overflow:hidden}
+  .breadcrumb{overflow:hidden}
+  .global-search{min-width:0}
+  .topbar-actions{flex:none}
+}

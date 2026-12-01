@@ -423,5 +423,31 @@ useConsultaPeriodica(cargarIndicadores, 60000);
 .obs {
   max-width: 320px;
   white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.choferes li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Teléfono (la tabla se vuelve tarjetas en main.css): la etiqueta queda a la izquierda y el
+   evento con su enlace al mapa, o una observación larga, bajan a otra línea a la derecha en vez
+   de desbordar la tarjeta. */
+@media (max-width: 720px) {
+  .data-table td {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 4px;
+    overflow-wrap: anywhere;
+  }
+  .data-table td::before {
+    margin-right: auto;
+  }
+  .obs {
+    max-width: none;
+  }
+  .filtros label {
+    flex: 1 1 150px;
+    white-space: normal;
+  }
 }
 </style>

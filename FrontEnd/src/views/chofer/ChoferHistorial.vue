@@ -87,6 +87,10 @@ onMounted(cargar);
   border-radius: 8px;
   font-size: 15px;
 }
+/* Un número, una filial o un motivo largos se parten en vez de empujar la fila. */
+.detalle {
+  overflow-wrap: anywhere;
+}
 .etiqueta {
   flex: none;
   padding: 3px 10px;

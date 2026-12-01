@@ -216,4 +216,16 @@ watch(filialSeleccionada, () => volverAPrimeraPagina(page, load));
 .filial-scope select:disabled {
   opacity: 0.6;
 }
+@media (max-width: 720px) {
+  /* El select toma el ancho de la filial más larga: en móvil ocupa la fila y se recorta. */
+  .filial-scope {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .filial-scope select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
 </style>

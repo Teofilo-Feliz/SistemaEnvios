@@ -34,3 +34,11 @@ const roles = computed(() => auth.assignedRoles.filter(Boolean));
     </section>
   </main>
 </template>
+
+<style scoped>
+/* Los roles de AuthManager llegan sin espacios (Aplicacion.Rol): se parten en vez de desbordar
+   la tarjeta en el teléfono. */
+.login-welcome {
+  overflow-wrap: anywhere;
+}
+</style>

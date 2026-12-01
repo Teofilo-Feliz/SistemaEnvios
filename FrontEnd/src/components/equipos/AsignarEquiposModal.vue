@@ -307,6 +307,7 @@ const titulo = computed(() => {
   gap: 2px;
   min-width: 0;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .asignar-equipo small,
 .asignar-contador {

@@ -96,4 +96,21 @@ defineEmits(["view", "edit", "sort", "confirm"]);
   font-weight: 600;
   white-space: nowrap;
 }
+/* Teléfono (la tabla se vuelve tarjetas en main.css): un valor largo (serial, nombre) se parte
+   en vez de empujar la tarjeta, y el estado con su etiqueta extra baja a otra línea alineado a
+   la derecha. */
+@media (max-width: 720px) {
+  .data-table td > span:not(.status-badge, .devuelto-chofer, .sin-equipos) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .data-table td:has(.devuelto-chofer, .sin-equipos) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 0;
+  }
+  .data-table td:has(.devuelto-chofer, .sin-equipos)::before {
+    margin-right: auto;
+  }
+}
 </style>

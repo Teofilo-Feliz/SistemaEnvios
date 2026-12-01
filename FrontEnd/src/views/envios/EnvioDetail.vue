@@ -926,4 +926,25 @@ useRefrescoAlVolver(load);
   color: #8a5a00;
   font-size: 13px;
 }
+/* Serial, activo y observaciones pueden venir sin espacios: que corten en vez de desbordar. */
+.incidencias-recepcion .identificacion,
+.incidencias-recepcion .anotacion,
+.observaciones-envio,
+.summary-list dd {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  /* main.css deja .detail-grid en dos columnas: aquí son equipos + custodia, que en móvil
+     no caben lado a lado. */
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shipment-title {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .incidencias-recepcion header {
+    flex-wrap: wrap;
+  }
+}
 </style>
