@@ -108,10 +108,10 @@ public sealed class RevisionFinalTramiteTests
         Assert.Empty(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.EntregaTecnologiaTramite).ToListAsync());
     }
 
-    // ---- Important 2: todos "Falta" ---------------------------------------------------------------
+    // ---- Todos "Falta": el envío sigue igual, con la incidencia --------------------------------------
 
     [Fact]
-    public async Task TodosFaltan_AvisaATecnologia()
+    public async Task TodosFaltan_SeRecogeYNoSeMandaATecnologiaPorRespaldo()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -120,12 +120,10 @@ public sealed class RevisionFinalTramiteTests
         var r = await Tramite(db).RecogerAsync(await TodoFaltaAsync(db, envio), Telefono);
 
         Assert.True(r.IsSuccess, r.Error);
-        var aviso = await db.Notificaciones.SingleAsync(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia);
-        Assert.Equal("TRAMITE_SIN_EQUIPOS_PARA_RECOGER", aviso.Tipo);
-        Assert.Equal(envio.EnvioId, aviso.EnvioId);
-        Assert.Equal("Envío sin equipos para recoger", aviso.Titulo);
-        Assert.Equal($"Trámite y Archivo reportó que el envío {envio.NumeroEnvio} no tiene ninguno de sus equipos en Transportación. " +
-            "Recíbelo en Tecnología → En revisión, sección «Sin recoger por Trámite», para cerrarlo con incidencia.", aviso.Mensaje);
+        Assert.Equal([envio.NumeroEnvio], r.Value!.Recogidos);
+        db.ChangeTracker.Clear();
+        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        Assert.False(await db.Notificaciones.AnyAsync(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia));
     }
 
     [Fact]
@@ -143,21 +141,28 @@ public sealed class RevisionFinalTramiteTests
 
         Assert.True((await Tramite(db).RecogerAsync(await TodoFaltaAsync(db, envio), Telefono)).IsSuccess);
 
-        // Trámite ya no responde por él: solo le queda el del otro envío.
+        // Lo recogió: ya no está por recoger. Solo queda el del otro envío.
         var tramite = await Campana(db, TramiteUsuario(db));
         Assert.Equal([otro.EnvioId], tramite.Items.Select(x => x.EnvioId));
-        // Tecnología sí lo ve, como cualquier aviso suyo que abre el detalle del envío.
-        var tecnologia = await Campana(db, TecnologiaUsuario(db));
-        Assert.Equal("TRAMITE_SIN_EQUIPOS_PARA_RECOGER", Assert.Single(tecnologia.Items).Tipo);
+        Assert.Empty((await Campana(db, TecnologiaUsuario(db))).Items);
     }
 
+    /// <summary>
+    /// Los avisos "sin equipos para recoger" que ya están en la base (antes del cambio) se cierran
+    /// cuando Tecnología recibe el envío, como cualquier aviso suyo.
+    /// </summary>
     [Fact]
-    public async Task AvisoSinEquipos_SeCierraAlRecibirTecnologia()
+    public async Task AvisoSinEquiposAntiguo_SeCierraAlRecibirTecnologia()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioEnTransportacionAsync(1);
-        Assert.True((await Tramite(db).RecogerAsync(await TodoFaltaAsync(db, envio), Telefono)).IsSuccess);
+        db.Notificaciones.Add(new Notificacion
+        {
+            EnvioId = envio.EnvioId, Tipo = AvisosDeCustodia.TipoSinEquiposParaRecoger, Titulo = "Envío sin equipos para recoger",
+            Mensaje = "Aviso antiguo.", DestinatarioRol = AvisosDeCustodia.DestinoTecnologia, FechaCreacion = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
         Assert.Single((await Campana(db, TecnologiaUsuario(db))).Items);
 
         var recargado = await db.Envios.SingleAsync(x => x.EnvioId == envio.EnvioId);
@@ -168,43 +173,7 @@ public sealed class RevisionFinalTramiteTests
     }
 
     [Fact]
-    public async Task ListaDeEnvios_MarcaSinEquiposParaRecoger()
-    {
-        await using var db = EscenarioCustodia.CrearContexto();
-        var e = await EscenarioCustodia.CrearAsync(db);
-        var vacio = await e.EnvioEnTransportacionAsync(1);
-        var normal = await e.EnvioEnTransportacionAsync(1);
-        Assert.True((await Tramite(db).RecogerAsync(await TodoFaltaAsync(db, vacio), Telefono)).IsSuccess);
-        db.ChangeTracker.Clear();
-
-        var r = await DevolucionPorChoferTests.Envios(db).ConsultarAsync(new ConsultarEnviosRequest
-        { PageSize = 50, EstadoCodigos = [EstadoEnvioCodigos.RecibidoPorTransportacion] });
-
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.True(r.Value!.Items.Single(x => x.EnvioId == vacio.EnvioId).SinEquiposParaRecoger);
-        Assert.False(r.Value.Items.Single(x => x.EnvioId == normal.EnvioId).SinEquiposParaRecoger);
-    }
-
-    // ---- Important 3: el envío sin equipos choca y no se reporta dos veces ------------------------
-
-    [Fact]
-    public async Task TodosFaltan_TocaElEnvioParaQueChoqueConOtraOperacion()
-    {
-        await using var db = EscenarioCustodia.CrearContexto();
-        var e = await EscenarioCustodia.CrearAsync(db);
-        var envio = await e.EnvioEnTransportacionAsync(2);
-        var reloj = new RelojDePrueba(new DateTime(2026, 11, 27, 15, 0, 0));
-
-        Assert.True((await Tramite(db, reloj).RecogerAsync(await TodoFaltaAsync(db, envio), Telefono)).IsSuccess);
-
-        db.ChangeTracker.Clear();
-        var recargado = await e.RecargarAsync(envio);
-        Assert.Equal(reloj.Ahora, recargado.FechaModificacion);
-        Assert.Equal(EscenarioCustodia.UsuarioTramite, recargado.UsuarioModificacionId);
-    }
-
-    [Fact]
-    public async Task TodosFaltan_SegundoIntento_Rechazado()
+    public async Task TodosFaltan_SegundoIntento_YaLoRecogio()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -213,18 +182,13 @@ public sealed class RevisionFinalTramiteTests
         db.ChangeTracker.Clear();
 
         var otraVez = await Tramite(db).RecogerAsync(await TodoFaltaAsync(db, envio), Telefono);
-        db.ChangeTracker.Clear();
-        // Tampoco se recoge después "con todo": si los equipos aparecen, lo recibe Tecnología por respaldo.
-        var conTodo = await Tramite(db).RecogerAsync(await TodoRecibidoAsync(db, envio), Telefono);
 
-        var esperado = $"El envío {envio.NumeroEnvio} no puede recogerse: ya se reportó sin equipos.";
-        Assert.Equal((ErrorType.Conflict, esperado), (otraVez.ErrorType, otraVez.Error));
-        Assert.Equal((ErrorType.Conflict, esperado), (conTodo.ErrorType, conTodo.Error));
+        Assert.Equal(ErrorType.Conflict, otraVez.ErrorType);
+        Assert.Contains("ya lo recogió", otraVez.Error);
         db.ChangeTracker.Clear();
         Assert.Equal(2, await db.Incidencias.CountAsync(x => x.EnvioId == envio.EnvioId));
         Assert.Single(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.FaltanteEnRecogida).ToListAsync());
-        Assert.Equal(2, await db.Notificaciones.CountAsync());
-        Assert.Empty(await db.TrasladosTramite.ToListAsync());
+        Assert.Single(await db.TrasladosTramite.ToListAsync());
     }
 
     // ---- Minor 1: Global consulta, la filial no ---------------------------------------------------

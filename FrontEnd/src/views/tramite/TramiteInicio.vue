@@ -29,8 +29,8 @@ const desmarcados = reactive(new Set());
 const porRecoger = computed(() => datos.value?.porRecoger ?? []);
 const llevoEncima = computed(() => datos.value?.llevoEncima ?? []);
 const deCompaneros = computed(() => datos.value?.deCompaneros ?? []);
-const recogibles = computed(() => porRecoger.value.filter((x) => !x.sinEquiposParaRecoger));
-const elegidosParaRecoger = computed(() => recogibles.value.filter((x) => marcados.has(x.envioId)));
+
+const elegidosParaRecoger = computed(() => porRecoger.value.filter((x) => marcados.has(x.envioId)));
 const elegidosParaEntregar = computed(() =>
   llevoEncima.value.filter((x) => !desmarcados.has(x.envioId)),
 );
@@ -41,9 +41,7 @@ async function cargar() {
     const { data } = await tramiteService.obtenerPendientes();
     datos.value = data;
     // Lo marcado sobrevive a la recarga si el envío sigue ahí; lo que se fue, se olvida.
-    const vigentes = new Set(
-      (data.porRecoger ?? []).filter((x) => !x.sinEquiposParaRecoger).map((x) => x.envioId),
-    );
+    const vigentes = new Set((data.porRecoger ?? []).map((x) => x.envioId));
     for (const id of [...marcados]) if (!vigentes.has(id)) marcados.delete(id);
   } catch (e) {
     error.value = e.userMessage || "No fue posible cargar los envíos.";
@@ -142,7 +140,7 @@ useRefrescoAlVolver(cargar);
       </div>
 
       <div class="chofer-card zona-recoger">
-        <h2>Por recoger en Transportación ({{ recogibles.length }})</h2>
+        <h2>Por recoger en Transportación ({{ porRecoger.length }})</h2>
         <EnvioTramiteTarjeta
           v-for="envio in porRecoger"
           :key="envio.envioId"

@@ -69,10 +69,22 @@ public sealed class TramiteValidatorsTests
         Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
     }
 
+    /// <summary>
+    /// Vacía es válida: si Transportación reportó todos los equipos como faltantes, no queda ninguno
+    /// que verificar y el envío se recoge igual. Que no se omita ninguno lo comprueba el servicio.
+    /// </summary>
     [Fact]
-    public void Recoger_EnvioSinEquipos_Invalido()
+    public void Recoger_EnvioSinEquipos_Valido()
     {
-        Assert.False(new RecogerRequestValidator().Validate(Recoger()).IsValid);
+        Assert.True(new RecogerRequestValidator().Validate(Recoger()).IsValid);
+    }
+
+    [Fact]
+    public void Recoger_EquiposNulos_Invalido()
+    {
+        var request = new RecogerRequest { Envios = [new RecogerEnvioRequest { EnvioId = 1, Equipos = null! }] };
+
+        Assert.False(new RecogerRequestValidator().Validate(request).IsValid);
     }
 
     [Fact]

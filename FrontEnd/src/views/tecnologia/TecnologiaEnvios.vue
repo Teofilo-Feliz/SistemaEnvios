@@ -64,8 +64,6 @@ function aFilas(lista, { estados, textoAccion }) {
       status: codigo,
       canConfirm: accionable,
       confirmTitle: textoAccion,
-      // Respaldo: Trámite lo reportó sin ninguno de sus equipos y no lo recogerá; es de Tecnología.
-      sinEquiposParaRecoger: x.sinEquiposParaRecoger === true,
     };
   });
 }
@@ -108,12 +106,8 @@ async function load() {
     notificationCount.value = aPagina(notificaciones).totalItems;
     respaldoEnvios.value = respaldoPagina ? filas(respaldoPagina) : [];
     respaldoTotal.value = respaldoPagina ? aPagina(respaldoPagina).totalItems : 0;
-    // Se abre sola si viene del aviso (?respaldo=1) o si hay envíos que Trámite reportó sin
-    // equipos: esos ya no los recogerá nadie, solo Tecnología. Plegada escondía el único camino.
-    if (
-      respaldoTotal.value > 0 &&
-      (route.query.respaldo || respaldoEnvios.value.some((x) => x.sinEquiposParaRecoger === true))
-    ) {
+    // Se abre sola si viene del aviso (?respaldo=1).
+    if (respaldoTotal.value > 0 && route.query.respaldo) {
       respaldoAbierto.value = true;
       // Desde el aviso: además se lleva la vista a la sección, que está debajo de la lista.
       if (route.query.respaldo)

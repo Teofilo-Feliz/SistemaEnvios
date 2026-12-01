@@ -35,11 +35,6 @@ defineEmits(["view", "edit", "sort", "confirm"]);
                 class="devuelto-chofer"
                 title="El chofer rechazó la entrega y el envío volvió a quien lo entregó"
                 >Devuelto por chofer</span
-              ><span
-                v-if="row.sinEquiposParaRecoger"
-                class="sin-equipos"
-                title="Trámite y Archivo no encontró ninguno de sus equipos en Transportación"
-                >Sin equipos para recoger</span
               ></template
             ><span v-else :class="{ 'cell-strong': column.key === 'number' }">{{
               row[column.key] ?? "—"
@@ -83,33 +78,20 @@ defineEmits(["view", "edit", "sort", "confirm"]);
   font-weight: 600;
   white-space: nowrap;
 }
-/* Trámite lo reportó con todos sus equipos "Falta": la misma etiqueta que en su pantalla. */
-.sin-equipos {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #f7f9fa;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
 /* Teléfono (la tabla se vuelve tarjetas en main.css): un valor largo (serial, nombre) se parte
    en vez de empujar la tarjeta, y el estado con su etiqueta extra baja a otra línea alineado a
    la derecha. */
 @media (max-width: 720px) {
-  .data-table td > span:not(.status-badge, .devuelto-chofer, .sin-equipos) {
+  .data-table td > span:not(.status-badge, .devuelto-chofer) {
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .data-table td:has(.devuelto-chofer, .sin-equipos) {
+  .data-table td:has(.devuelto-chofer) {
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 4px 0;
   }
-  .data-table td:has(.devuelto-chofer, .sin-equipos)::before {
+  .data-table td:has(.devuelto-chofer)::before {
     margin-right: auto;
   }
 }

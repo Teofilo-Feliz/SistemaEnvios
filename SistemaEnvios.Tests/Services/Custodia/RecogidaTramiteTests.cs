@@ -36,7 +36,6 @@ public sealed class RecogidaTramiteTests
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(envios.Select(x => x.NumeroEnvio), r.Value!.Recogidos);
-        Assert.Empty(r.Value.SinEquiposParaRecoger);
         foreach (var envio in envios)
             Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
         var historial = await db.HistorialEstadosEnvio
@@ -180,7 +179,6 @@ public sealed class RecogidaTramiteTests
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal([envio.NumeroEnvio], r.Value!.Recogidos);
-        Assert.Empty(r.Value.SinEquiposParaRecoger);
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
         Assert.True(await db.TrasladosTramite.AnyAsync(x => x.EnvioId == envio.EnvioId && x.Activo));
         var incidencia = await db.Incidencias.SingleAsync();
@@ -196,7 +194,7 @@ public sealed class RecogidaTramiteTests
     }
 
     [Fact]
-    public async Task Recoger_TodosFaltan_AvisoNoDiceQueSeRecogio()
+    public async Task Recoger_TodosFaltan_AvisoDiceQueSeRecogioConFaltantes()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -207,11 +205,15 @@ public sealed class RecogidaTramiteTests
             (delVacio[0], ResultadoRecogidaEquipoEnum.Falta, "No está"), (delVacio[1], ResultadoRecogidaEquipoEnum.Falta, "Tampoco"))), Telefono);
 
         var aviso = await db.Notificaciones.SingleAsync(x => x.Tipo == AvisosDeCustodia.TipoFaltanteEnRecogida);
-        Assert.Equal($"Trámite y Archivo no recogió el envío {vacio.NumeroEnvio}: faltaron sus 2 equipo(s).", aviso.Mensaje);
+        Assert.Equal($"Trámite y Archivo recogió el envío {vacio.NumeroEnvio}. Equipos con problema: 2 faltantes.", aviso.Mensaje);
     }
 
+    /// <summary>
+    /// Un faltante no detiene el envío, aunque falten todos: Trámite lo recoge, queda la incidencia
+    /// y sigue hacia Tecnología.
+    /// </summary>
     [Fact]
-    public async Task Recoger_TodosFaltan_NoSeRecogeEseEnvio()
+    public async Task Recoger_TodosFaltan_SeRecogeConLaIncidencia()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -225,16 +227,16 @@ public sealed class RecogidaTramiteTests
         var r = await Servicio(db).RecogerAsync(request, Telefono);
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal([completo.NumeroEnvio], r.Value!.Recogidos);
-        Assert.Equal([vacio.NumeroEnvio], r.Value.SinEquiposParaRecoger);
-        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTransportacion, (await e.RecargarAsync(vacio)).EstadoEnvio.Codigo);
+        Assert.Equal([vacio.NumeroEnvio, completo.NumeroEnvio], r.Value!.Recogidos);
+        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(vacio)).EstadoEnvio.Codigo);
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(completo)).EstadoEnvio.Codigo);
-        // El vacío deja sus incidencias, su evento y el aviso, pero nadie de Trámite responde por él.
+        // El historial dice lo que faltó, y Trámite responde por el envío como por cualquier otro.
         Assert.Equal(2, await db.Incidencias.CountAsync(x => x.EnvioId == vacio.EnvioId && x.Tipo == TiposIncidencia.Faltante));
         Assert.True(await db.EventosCustodia.AnyAsync(x => x.EnvioId == vacio.EnvioId && x.Tipo == TiposEventoCustodia.FaltanteEnRecogida));
-        Assert.False(await db.EventosCustodia.AnyAsync(x => x.EnvioId == vacio.EnvioId && x.Tipo == TiposEventoCustodia.RecogidaTramite));
+        Assert.True(await db.EventosCustodia.AnyAsync(x => x.EnvioId == vacio.EnvioId && x.Tipo == TiposEventoCustodia.RecogidaTramite));
         Assert.True(await db.Notificaciones.AnyAsync(x => x.EnvioId == vacio.EnvioId && x.Tipo == AvisosDeCustodia.TipoFaltanteEnRecogida));
-        Assert.False(await db.TrasladosTramite.AnyAsync(x => x.EnvioId == vacio.EnvioId));
+        Assert.False(await db.Notificaciones.AnyAsync(x => x.Tipo == AvisosDeCustodia.TipoSinEquiposParaRecoger));
+        Assert.True(await db.TrasladosTramite.AnyAsync(x => x.EnvioId == vacio.EnvioId && x.Activo));
         Assert.True(await db.TrasladosTramite.AnyAsync(x => x.EnvioId == completo.EnvioId && x.Activo));
     }
 
@@ -417,19 +419,22 @@ public sealed class RecogidaTramiteTests
 
         Assert.True(r.IsSuccess, r.Error);
         var p = r.Value!;
-        Assert.Equal([porRecoger.EnvioId, vacio.EnvioId], p.PorRecoger.Select(x => x.EnvioId).Order());
+        // El que se recogió con su único equipo faltante ya no está por recoger: lo lleva encima.
+        Assert.Equal([porRecoger.EnvioId], p.PorRecoger.Select(x => x.EnvioId));
         var pendiente = p.PorRecoger.Single(x => x.EnvioId == porRecoger.EnvioId);
-        Assert.False(pendiente.SinEquiposParaRecoger);
+        Assert.Equal(0, pendiente.EquiposFaltantes);
         Assert.Equal(porRecoger.NumeroEnvio, pendiente.NumeroEnvio);
         Assert.Equal(e.Filial.Nombre, pendiente.Filial);
         Assert.Equal(2, pendiente.Equipos.Count);
         Assert.All(pendiente.Equipos, x => Assert.Equal("Laptop", x.TipoEquipo));
         Assert.All(pendiente.Equipos, x => Assert.False(x.ConIncidencia));
         Assert.All(pendiente.Equipos, x => Assert.NotNull(x.Etiqueta));
-        Assert.True(p.PorRecoger.Single(x => x.EnvioId == vacio.EnvioId).SinEquiposParaRecoger);
 
-        var encima = Assert.Single(p.LlevoEncima);
-        Assert.Equal(mio.EnvioId, encima.EnvioId);
+        Assert.Equal([vacio.EnvioId, mio.EnvioId], p.LlevoEncima.Select(x => x.EnvioId).Order());
+        var sinNada = p.LlevoEncima.Single(x => x.EnvioId == vacio.EnvioId);
+        Assert.Empty(sinNada.Equipos);
+        Assert.Equal(1, sinNada.EquiposFaltantes);
+        var encima = p.LlevoEncima.Single(x => x.EnvioId == mio.EnvioId);
         Assert.Equal(3, encima.Equipos.Count);
         Assert.True(encima.Equipos.Single(x => x.EnvioEquipoId == deMio[1]).ConIncidencia);
         Assert.Null(encima.LlevaNombre);

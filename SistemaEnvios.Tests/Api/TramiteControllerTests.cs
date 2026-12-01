@@ -129,7 +129,7 @@ public sealed class TramiteControllerTests
         public Task<Result<RecogerResponse>> RecogerAsync(RecogerRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
         {
             Dispositivo = dispositivo;
-            return Task.FromResult(Result<RecogerResponse>.Success(new RecogerResponse([], [])));
+            return Task.FromResult(Result<RecogerResponse>.Success(new RecogerResponse([])));
         }
 
         public Task<Result<EntregaLoteResponse>> EntregarAsync(EntregarTramiteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default) =>

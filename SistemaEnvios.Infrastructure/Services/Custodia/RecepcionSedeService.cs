@@ -263,13 +263,9 @@ public sealed class RecepcionSedeService(
                 db.Incidencias.Add(IncidenciaDeRecepcion(envio.EnvioId, equipo, chofer, usuarioId, fecha));
             if (problemas.Count > 0)
                 db.Notificaciones.Add(AvisosDeCustodia.ProblemaEnRecepcionSede(envio, chofer, ResumenProblemasEquipo.Texto(problemas), fecha));
-            // Aunque falten todos: el aviso no queda pendiente para Trámite ("Sin equipos para
-            // recoger", NotificacionService) y el envío lo recibe Tecnología por respaldo.
+            // Aunque falten todos: el envío sigue su camino con la incidencia. Trámite lo recoge (sin
+            // equipos que verificar) y lo lleva a Tecnología, que lo cierra con incidencia.
             db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTramite(envio, fecha));
-            // Sin nada que llevar, Tecnología tiene que saberlo (como en TramiteService.RecogerAsync):
-            // si no, nadie busca el envío.
-            if (pedido.Equipos.All(x => x.Resultado == ResultadoRecogidaEquipoEnum.Falta))
-                db.Notificaciones.Add(AvisosDeCustodia.SinEquiposParaRecogerATecnologia(envio, "Transportación", fecha));
             recibidos.Add(envio.NumeroEnvio);
         }
 

@@ -2,7 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Custodia;
+using SistemaEnvios.Application.DTOs.Recepciones;
 using SistemaEnvios.Application.DTOs.Tramite;
+using SistemaEnvios.Application.Validators.Recepciones;
+using SistemaEnvios.Infrastructure.Repositories;
+using SistemaEnvios.Infrastructure.Services.Casos;
+using SistemaEnvios.Infrastructure.Services.Recepciones;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Validators.Custodia;
 using SistemaEnvios.Application.Validators.Tramite;
@@ -292,8 +297,12 @@ public sealed class RecepcionSedeConfirmarTests
         Assert.Single(await db.Notificaciones.Where(x => x.Tipo == AvisosDeCustodia.TipoDisponibleParaTramite).ToListAsync());
     }
 
+    /// <summary>
+    /// Un faltante no detiene el envío, aunque falten todos: Trámite lo ve con sus faltantes, lo
+    /// recoge sin equipos que verificar, y nadie le pide a Tecnología recibirlo por respaldo.
+    /// </summary>
     [Fact]
-    public async Task Recibir_TodosFaltan_QuedaSinEquiposParaRecoger()
+    public async Task Recibir_TodosFaltan_TramiteLoRecogeIgual()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
@@ -311,20 +320,83 @@ public sealed class RecepcionSedeConfirmarTests
         Assert.True(r.IsSuccess, r.Error);
         db.ChangeTracker.Clear();
         Assert.Equal(EstadoEnvioCodigos.RecibidoPorTransportacion, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
-        // "Sin equipos para recoger": Trámite lo ve marcado y no lo intenta; lo recibe Tecnología por respaldo.
-        var tramite = await Tramite(db).ObtenerPendientesAsync();
-        Assert.True(tramite.IsSuccess, tramite.Error);
-        Assert.True(Assert.Single(tramite.Value!.PorRecoger).SinEquiposParaRecoger);
-        var recogida = await Tramite(db).RecogerAsync(new RecogerRequest { Envios = request.Envios }, Oficina);
-        Assert.Equal((ErrorType.Conflict, $"El envío {envio.NumeroEnvio} no puede recogerse: ya se reportó sin equipos."),
-            (recogida.ErrorType, recogida.Error));
         Assert.Equal($"Transportación recibió el envío {envio.NumeroEnvio} del chofer Ramón Castillo. Equipos con problema: 2 faltantes.",
             (await db.Notificaciones.SingleAsync(x => x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionSede)).Mensaje);
-        // Tecnología tiene que saberlo: si no, nadie busca el envío.
-        var aTecnologia = await db.Notificaciones.SingleAsync(x => x.Tipo == AvisosDeCustodia.TipoSinEquiposParaRecoger);
-        Assert.Equal((AvisosDeCustodia.DestinoTecnologia, envio.EnvioId), (aTecnologia.DestinatarioRol, aTecnologia.EnvioId));
-        Assert.Equal($"Transportación reportó que el envío {envio.NumeroEnvio} no tiene ninguno de sus equipos en Transportación. " +
-            "Recíbelo en Tecnología → En revisión, sección «Sin recoger por Trámite», para cerrarlo con incidencia.", aTecnologia.Mensaje);
+        Assert.False(await db.Notificaciones.AnyAsync(x => x.Tipo == AvisosDeCustodia.TipoSinEquiposParaRecoger));
+
+        var tramite = await Tramite(db).ObtenerPendientesAsync();
+        Assert.True(tramite.IsSuccess, tramite.Error);
+        var porRecoger = Assert.Single(tramite.Value!.PorRecoger);
+        Assert.Empty(porRecoger.Equipos);
+        Assert.Equal(2, porRecoger.EquiposFaltantes);
+
+        var recogida = await Tramite(db).RecogerAsync(new RecogerRequest
+        { Envios = [new RecogerEnvioRequest { EnvioId = envio.EnvioId, Equipos = [] }] }, Oficina);
+
+        Assert.True(recogida.IsSuccess, recogida.Error);
+        db.ChangeTracker.Clear();
+        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTramiteArchivo, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+    }
+
+    /// <summary>
+    /// ENV-2026-12-002057 en QA: su único equipo faltó al recibir en la sede y el envío se quedaba
+    /// en Transportación. Ahora recorre el flujo completo y Tecnología lo cierra con incidencia.
+    /// </summary>
+    [Fact]
+    public async Task Recibir_UnicoEquipoFalta_SigueHastaTecnologiaConIncidencia()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await EnCaminoAsync(e, equipos: 1);
+        await EntregarAsync(db, TimeProvider.System, envio);
+        var linea = Assert.Single(await EquiposAsync(db, envio));
+        var enSede = await Servicio(db).RecibirAsync(Pedido(ViaRecepcionSedeEnum.Bandeja, null, null, new RecogerEnvioRequest
+        {
+            EnvioId = envio.EnvioId,
+            Equipos = [new EquipoRecogidoRequest { EnvioEquipoId = linea, Resultado = ResultadoRecogidaEquipoEnum.Falta, Comentario = "Falta prueba" }]
+        }), Oficina);
+        Assert.True(enSede.IsSuccess, enSede.Error);
+        db.ChangeTracker.Clear();
+
+        var recogida = await Tramite(db).RecogerAsync(new RecogerRequest
+        { Envios = [new RecogerEnvioRequest { EnvioId = envio.EnvioId, Equipos = [] }] }, Oficina);
+        Assert.True(recogida.IsSuccess, recogida.Error);
+        db.ChangeTracker.Clear();
+        var entrega = await Tramite(db).EntregarAsync(new EntregarTramiteRequest { EnvioIds = [envio.EnvioId] }, Oficina);
+        Assert.True(entrega.IsSuccess, entrega.Error);
+        db.ChangeTracker.Clear();
+
+        var recepciones = RecepcionesTecnologia(db);
+        var creada = await recepciones.CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
+        Assert.True(creada.IsSuccess, creada.Error);
+        var verificada = await recepciones.VerificarEquipoAsync(new VerificarEquipoRequest
+        {
+            RecepcionId = creada.Value, EnvioEquipoId = linea,
+            Estado = EstadoRecepcionEquipoEnum.VerificadoConIncidencia, Observaciones = "No llegó: se reportó como faltante en el camino."
+        });
+        Assert.True(verificada.IsSuccess, verificada.Error);
+        var completada = await recepciones.CompletarAsync(creada.Value);
+        Assert.True(completada.IsSuccess, completada.Error);
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
+        // El historial conserva que faltó al recibirlo en la sede.
+        Assert.Equal(TiposIncidencia.Faltante, (await db.Incidencias.SingleAsync(x => x.EnvioEquipoId == linea)).Tipo);
+    }
+
+    private static RecepcionService RecepcionesTecnologia(SistemaEnviosDbContext db)
+    {
+        const string RolTecnologia = "Soporte Técnico";
+        if (!db.PerfilesPorPosicion.Any(x => x.Posicion == RolTecnologia))
+        {
+            db.PerfilesPorPosicion.Add(new PerfilPosicion { Posicion = RolTecnologia, Perfil = (byte)PerfilAlcance.Tecnologia });
+            db.SaveChanges();
+        }
+        IUserContext u = FakeUserContext.ConRoles(Guid.Parse("7ec07ec0-0000-4000-8000-000000000010"), RolTecnologia, 1, RolTecnologia);
+        return new RecepcionService(db, new UnitOfWork(db),
+            new CrearRecepcionRequestValidator(), new VerificarEquipoRequestValidator(),
+            new AsignarTecnicoRequestValidator(), u, AlcanceDePrueba.Crear(db, u),
+            new CasoEquipoService(db, new UnitOfWork(db), u, AlcanceDePrueba.Crear(db, u)));
     }
 
     /// <summary>
@@ -346,7 +418,7 @@ public sealed class RecepcionSedeConfirmarTests
 
         Assert.True(pendientes.IsSuccess, pendientes.Error);
         var porRecoger = Assert.Single(pendientes.Value!.PorRecoger);
-        Assert.False(porRecoger.SinEquiposParaRecoger);
+        Assert.Equal(1, porRecoger.EquiposFaltantes);
         Assert.Equal([equipos[1]], porRecoger.Equipos.Select(x => x.EnvioEquipoId));
         Assert.Equal((ErrorType.Validation, $"El envío {envio.NumeroEnvio} no puede recogerse: los equipos indicados no son los del envío."),
             (conElFaltante.ErrorType, conElFaltante.Error));

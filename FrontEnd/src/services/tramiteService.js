@@ -10,7 +10,8 @@ export const tramiteService = {
   obtenerPendientes: () => api.get("/tramite/pendientes"),
   /**
    * Recoge varios envíos juntos. payload: { envios: [{ envioId, equipos: [{ envioEquipoId,
-   * resultado, comentario }] }], latitud, longitud }. Responde { recogidos, sinEquiposParaRecoger }.
+   * resultado, comentario }] }], latitud, longitud }. Responde { recogidos }. La lista de equipos
+   * de un envío puede ir vacía si Transportación los reportó todos como faltantes.
    */
   recoger: (payload) => api.post("/tramite/recoger", payload),
   /** "Entregué en Tecnología": solo lo que el usuario lleva encima. */

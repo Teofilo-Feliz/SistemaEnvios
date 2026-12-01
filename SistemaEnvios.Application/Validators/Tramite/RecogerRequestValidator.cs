@@ -20,7 +20,10 @@ public sealed class RecogerEnvioRequestValidator : AbstractValidator<RecogerEnvi
     public RecogerEnvioRequestValidator()
     {
         RuleFor(x => x.EnvioId).GreaterThan(0);
-        RuleFor(x => x.Equipos).NotNull().NotEmpty().WithMessage("Verifica los equipos del envío.");
+        // Puede ir vacía: si Transportación reportó todos los equipos como faltantes, no queda
+        // ninguno que verificar y el envío se recoge igual. Que no se omita ninguno lo comprueba
+        // el servicio contra los equipos pendientes del envío.
+        RuleFor(x => x.Equipos).NotNull().WithMessage("Verifica los equipos del envío.");
         RuleForEach(x => x.Equipos).SetValidator(new EquipoRecogidoRequestValidator());
     }
 }

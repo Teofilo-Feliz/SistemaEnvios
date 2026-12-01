@@ -41,8 +41,9 @@ public static class AvisosDeCustodia
     public const string TipoRecepcionSinTramite = "TRAMITE_RECEPCION_SIN_TRAMITE";
 
     /// <summary>
-    /// Trámite reportó todos los equipos del envío como faltantes: no lo recoge y le toca a
-    /// Tecnología recibirlo por respaldo, con incidencia.
+    /// Ya no se crea: antes un envío con todos sus equipos faltantes se quedaba en Transportación y
+    /// se le avisaba a Tecnología que lo recibiera por respaldo. Ahora sigue su camino igual. Se
+    /// conserva para los avisos que ya existen en la base (cuyo envío sí se puede recoger ahora).
     /// </summary>
     public const string TipoSinEquiposParaRecoger = "TRAMITE_SIN_EQUIPOS_PARA_RECOGER";
 
@@ -139,11 +140,9 @@ public static class AvisosDeCustodia
     /// <param name="problemas">Qué se encontró, ya contado: "1 faltante y 1 incompleto".</param>
     /// <param name="recogido">False si faltaron todos sus equipos y el envío se quedó en Transportación.</param>
     /// <param name="totalEquipos">Cuántos equipos tiene el envío (para el caso sin recoger).</param>
-    public static Notificacion FaltanteEnRecogida(Envio envio, string problemas, bool recogido, int totalEquipos, DateTime fecha) =>
+    public static Notificacion FaltanteEnRecogida(Envio envio, string problemas, DateTime fecha) =>
         ATransportacion(envio.EnvioId, TipoFaltanteEnRecogida, "Equipos con problema al recoger",
-            recogido
-                ? $"Trámite y Archivo recogió el envío {envio.NumeroEnvio}. Equipos con problema: {problemas}."
-                : $"Trámite y Archivo no recogió el envío {envio.NumeroEnvio}: faltaron sus {totalEquipos} equipo(s).", fecha);
+            $"Trámite y Archivo recogió el envío {envio.NumeroEnvio}. Equipos con problema: {problemas}.", fecha);
 
     /// <summary>
     /// Transportación recibió del chofer en la sede con equipos faltantes, incompletos o dañados:
@@ -162,25 +161,6 @@ public static class AvisosDeCustodia
     public static Notificacion SedeSinConfirmar(Envio envio, string chofer, int minutos, DateTime fecha) =>
         ATransportacion(envio.EnvioId, TipoSedeSinConfirmar, "Entrega del chofer sin confirmar",
             $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede hace más de {minutos} min y Transportación no lo ha confirmado.", fecha);
-
-    /// <summary>
-    /// A Tecnología: no se encontró ninguno de los equipos del envío en Transportación (al recogerlo
-    /// Trámite y Archivo, o al recibirlo Transportación del chofer), así que nadie de Trámite
-    /// responde por él. Lo cierra Tecnología recibiéndolo por respaldo. Sigue pendiente mientras el
-    /// envío esté en RECIBIDO_TRANSPORTACION (la regla general de los avisos a Tecnología en
-    /// NotificacionService).
-    /// </summary>
-    /// <param name="reportadoPor">Quién lo encontró: "Trámite y Archivo" o "Transportación".</param>
-    public static Notificacion SinEquiposParaRecogerATecnologia(Envio envio, string reportadoPor, DateTime fecha) => new()
-    {
-        EnvioId = envio.EnvioId,
-        Tipo = TipoSinEquiposParaRecoger,
-        Titulo = "Envío sin equipos para recoger",
-        Mensaje = $"{reportadoPor} reportó que el envío {envio.NumeroEnvio} no tiene ninguno de sus equipos en Transportación. " +
-            "Recíbelo en Tecnología → En revisión, sección «Sin recoger por Trámite», para cerrarlo con incidencia.",
-        DestinatarioRol = DestinoTecnologia,
-        FechaCreacion = fecha
-    };
 
     /// <summary>
     /// A Trámite y Archivo: Tecnología recibe directo desde Transportación (respaldo, con motivo),

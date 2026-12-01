@@ -34,9 +34,11 @@ const verificacion = reactive({});
 const equipos = computed(() => envios.value.flatMap((x) => x.equipos));
 const verificados = computed(() => equipos.value.filter((x) => estado(x).resultado).length);
 const comentarioValido = (v) => v.resultado === "Recibido" || v.comentario.trim().length >= 3;
+// Un envío puede no traer equipos que verificar (Transportación reportó todos como faltantes): se
+// recoge igual, así que basta con que haya algún envío y que lo que sí hay esté verificado.
 const listo = computed(
   () =>
-    equipos.value.length > 0 &&
+    envios.value.length > 0 &&
     equipos.value.every((x) => estado(x).resultado && comentarioValido(estado(x))),
 );
 const conProblema = computed(
@@ -54,9 +56,7 @@ async function cargar() {
   fallaCarga.value = false;
   try {
     const { data } = await tramiteService.obtenerPendientes();
-    const quedan = (data.porRecoger ?? []).filter(
-      (x) => pedidos.value.includes(x.envioId) && !x.sinEquiposParaRecoger,
-    );
+    const quedan = (data.porRecoger ?? []).filter((x) => pedidos.value.includes(x.envioId));
     // "Recibido" no viene preseleccionado: cada equipo empieza sin resultado. Lo ya verificado
     // de una carga anterior se conserva.
     for (const equipo of quedan.flatMap((x) => x.equipos))
@@ -105,10 +105,7 @@ async function confirmar() {
       latitud: ubicacion?.latitud ?? null,
       longitud: ubicacion?.longitud ?? null,
     });
-    resumen.value = {
-      recogidos: data.recogidos ?? [],
-      sinEquipos: data.sinEquiposParaRecoger ?? [],
-    };
+    resumen.value = { recogidos: data.recogidos ?? [] };
   } catch (e) {
     // El mensaje del servidor, tal cual. Lo verificado no se toca: se corrige y se reintenta.
     error.value = e.userMessage || "No fue posible registrar la recogida.";
@@ -131,7 +128,7 @@ onMounted(cargar);
   <section>
     <div v-if="cargando" class="chofer-vacio">Cargando los equipos…</div>
 
-    <!-- Terminado: lo que pasó a tus manos y lo que se quedó en Transportación. -->
+    <!-- Terminado: lo que pasó a tus manos, con sus faltantes si los hubo. -->
     <template v-else-if="resumen">
       <div class="chofer-card">
         <h2>Recogida registrada</h2>
@@ -142,16 +139,9 @@ onMounted(cargar);
               <strong>{{ numero }}</strong>
             </li>
           </ul>
-        </template>
-        <template v-if="resumen.sinEquipos.length">
-          <p class="subtitulo">Sin equipos para recoger ({{ resumen.sinEquipos.length }}):</p>
-          <ul class="lista">
-            <li v-for="numero in resumen.sinEquipos" :key="numero">
-              <strong>{{ numero }}</strong>
-            </li>
-          </ul>
-          <p class="nota">
-            Faltaron todos sus equipos: se quedan en Transportación con la incidencia reportada.
+          <p v-if="conProblema" class="nota">
+            Los equipos con problema quedaron reportados. El envío sigue hacia Tecnología con esa
+            incidencia.
           </p>
         </template>
       </div>
@@ -182,6 +172,13 @@ onMounted(cargar);
 
         <div v-for="envio in envios" :key="envio.envioId" class="chofer-card">
           <h2>{{ envio.numeroEnvio }} · {{ envio.filial }}</h2>
+          <p v-if="envio.equiposFaltantes" class="nota faltantes">
+            {{
+              envio.equipos.length
+                ? `${envio.equiposFaltantes} equipo(s) ya reportado(s) como faltante(s) al recibirlo en Transportación: no se verifican aquí.`
+                : "Transportación reportó todos sus equipos como faltantes. No hay nada que verificar: recógelo igual y llévalo a Tecnología, que lo cierra con incidencia."
+            }}
+          </p>
           <EquipoVerificacionFila
             v-for="equipo in envio.equipos"
             :key="equipo.envioEquipoId"
@@ -233,6 +230,9 @@ onMounted(cargar);
   margin: 6px 0 0;
   color: var(--muted);
   font-size: 14px;
+}
+.nota.faltantes {
+  margin: 0 0 8px;
 }
 .contador {
   margin: 4px 0 10px;

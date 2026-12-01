@@ -99,10 +99,10 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     /// Un aviso se cierra solo cuando deja de ser cierto; lo cierra el trabajo hecho, no un
     /// "ya lo vi":
     /// - a Trámite y Archivo, envío por recoger y envío sin recoger (alerta por tiempo): cuando sale
-    ///   de RECIBIDO_TRANSPORTACION (lo recoge), Tecnología abre su recepción de respaldo (ya no se
-    ///   puede recoger) o Trámite lo reporta sin equipos para recoger (todos "Falta": ya no es suyo);
-    /// - a Tecnología, envío sin equipos para recoger: la regla general de abajo (sigue pendiente
-    ///   mientras el envío esté en RECIBIDO_TRANSPORTACION y se cierra cuando lo recibe);
+    ///   de RECIBIDO_TRANSPORTACION (lo recoge, aunque le falten equipos) o Tecnología abre su
+    ///   recepción de respaldo (ya no se puede recoger);
+    /// - a Tecnología, envío sin equipos para recoger (avisos antiguos; ya no se crean): la regla
+    ///   general de abajo (se cierra cuando el envío sale de RECIBIDO_TRANSPORTACION);
     /// - a Trámite y Archivo, traslado demorado (alerta por tiempo): cuando sale de
     ///   RECIBIDO_TRAMITE_ARCHIVO (lo entrega en Tecnología o Tecnología lo recibe);
     /// - a Transportación, faltantes al recoger, y a Trámite, recepción sin Trámite: cuando
@@ -125,7 +125,6 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
     /// </summary>
     private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q)
     {
-        var sinEquiposParaRecoger = SinEquiposParaRecoger.Ids(db);
         return q.Where(x =>
         (x.Tipo == RevisionTicketGlpi.TipoAvisoRechazo
             && x.Envio!.Equipos.Any(e => e.TicketSinValidar && e.MotivoRechazoTicket != null))
@@ -136,12 +135,11 @@ public sealed class NotificacionService(SistemaEnviosDbContext db, IUserContext 
         || (x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
             && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
             && EstadosEsperandoATecnologia.Contains(x.Envio!.EstadoEnvio.Codigo))
-        // Por recoger / sin recoger: Trámite deja de responder si ya lo reportó sin equipos para
-        // recoger (todos "Falta"); desde ahí el aviso es de Tecnología.
+        // Por recoger / sin recoger: hasta que Trámite lo recoge (aunque le falten equipos) o
+        // Tecnología abre la recepción de respaldo.
         || ((x.Tipo == AvisosDeCustodia.TipoDisponibleParaTramite || x.Tipo == AvisosDeCustodia.TipoSinRecoger)
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTransportacion
-            && !db.Recepciones.Any(r => r.EnvioId == x.EnvioId)
-            && !sinEquiposParaRecoger.Contains(x.Envio!.EnvioId))
+            && !db.Recepciones.Any(r => r.EnvioId == x.EnvioId))
         || (x.Tipo == AvisosDeCustodia.TipoTrasladoDemorado
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.RecibidoPorTramiteArchivo)
         // Faltantes al recoger (a Transportación) y recepción sin Trámite (a Trámite): siguen

@@ -10,14 +10,17 @@ public sealed record PendientesTramiteResponse(
     IReadOnlyList<EnvioTramiteResponse> DeCompaneros);
 
 /// <param name="Desde">Desde cuándo está en la situación actual (en Transportación o recogido).</param>
-/// <param name="SinEquiposParaRecoger">True si ya se intentó recoger y faltaron todos los equipos.</param>
+/// <param name="EquiposFaltantes">
+/// Equipos ya reportados como faltantes (no están en <paramref name="Equipos"/>). El envío sigue
+/// igual, aunque falten todos: lo cierra Tecnología con incidencia.
+/// </param>
 /// <param name="LlevaNombre">Quién lo lleva encima (solo en "de compañeros").</param>
 public sealed record EnvioTramiteResponse(
     int EnvioId,
     string NumeroEnvio,
     string Filial,
     DateTime Desde,
-    bool SinEquiposParaRecoger,
+    int EquiposFaltantes,
     string? LlevaNombre,
     IReadOnlyList<EquipoTramiteResponse> Equipos);
 

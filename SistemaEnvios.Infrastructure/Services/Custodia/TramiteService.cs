@@ -45,7 +45,6 @@ public sealed class TramiteService(
     private const string FaltanEquipos = "faltan equipos por verificar";
     private const string TecnologiaRecibiendo = "Tecnología ya lo está recibiendo";
     private const string EquiposNoCoinciden = "los equipos indicados no son los del envío";
-    private const string YaReportadoSinEquipos = "ya se reportó sin equipos";
     private const string IndiceTrasladoActivo = "UX_TrasladosTramite_EnvioActivo";
     private const int LargoNombre = 200;
 
@@ -86,22 +85,31 @@ public sealed class TramiteService(
             })
             .ToListAsync(ct))
             .ToLookup(x => x.EnvioId);
-        var sinEquipos = await SinEquiposParaRecoger.EntreAsync(db, [.. enTransportacion.Select(x => x.EnvioId)], ct);
+        // Lo ya reportado como faltante no se verifica, pero se dice: un envío al que le faltan
+        // equipos (o todos) sigue su camino con esa incidencia, y Trámite tiene que saberlo.
+        var faltantes = (await db.EnvioEquipos.AsNoTracking()
+                .Where(x => ids.Contains(x.EnvioId)
+                    && db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante))
+                .GroupBy(x => x.EnvioId)
+                .Select(g => new { EnvioId = g.Key, Cantidad = g.Count() })
+                .ToListAsync(ct))
+            .ToDictionary(x => x.EnvioId, x => x.Cantidad);
 
         IReadOnlyList<EquipoTramiteResponse> Equipos(int envioId) => [.. equipos[envioId].Select(x => x.Respuesta)];
+        int Faltantes(int envioId) => faltantes.GetValueOrDefault(envioId);
 
         var porRecoger = enTransportacion
             .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.Llegada ?? x.Respaldo,
-                sinEquipos.Contains(x.EnvioId), null, Equipos(x.EnvioId)))
-            .OrderBy(x => x.SinEquiposParaRecoger).ThenBy(x => x.Desde)
+                Faltantes(x.EnvioId), null, Equipos(x.EnvioId)))
+            .OrderBy(x => x.Desde)
             .ToList();
         var llevoEncima = traslados.Where(x => x.UsuarioId == usuarioId)
             .OrderBy(x => x.FechaRecogida)
-            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, false, null, Equipos(x.EnvioId)))
+            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, Faltantes(x.EnvioId), null, Equipos(x.EnvioId)))
             .ToList();
         var deCompaneros = traslados.Where(x => x.UsuarioId != usuarioId)
             .OrderBy(x => x.FechaRecogida)
-            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, false, x.NombreUsuario, Equipos(x.EnvioId)))
+            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, Faltantes(x.EnvioId), x.NombreUsuario, Equipos(x.EnvioId)))
             .ToList();
         return Result<PendientesTramiteResponse>.Success(new PendientesTramiteResponse(porRecoger, llevoEncima, deCompaneros));
     }
@@ -138,15 +146,6 @@ public sealed class TramiteService(
             .Where(x => ids.Contains(x.EnvioId))
             .Select(x => x.EnvioId)
             .ToListAsync(ct)).ToHashSet();
-        // Un faltante al recoger en un envío que sigue en Transportación solo sale de un intento
-        // con todo "Falta": Trámite ya lo reportó y no lo vuelve a intentar (§10.1).
-        var yaReportados = (await db.EventosCustodia.AsNoTracking()
-            .Where(x => ids.Contains(x.EnvioId) && x.Tipo == TiposEventoCustodia.FaltanteEnRecogida)
-            .Select(x => x.EnvioId)
-            .ToListAsync(ct)).ToHashSet();
-        // O Transportación ya lo recibió del chofer con todos sus equipos en Falta: tampoco hay
-        // nada que recoger (SinEquiposParaRecoger).
-        yaReportados.UnionWith(await SinEquiposParaRecoger.EntreAsync(db, ids, ct));
 
         // Todo o nada: se revisa el lote entero antes de tocar nada, y el mensaje dice cuál falló.
         foreach (var pedido in request.Envios)
@@ -166,9 +165,8 @@ public sealed class TramiteService(
             // Tecnología abrió la recepción por respaldo: los equipos ya son suyos.
             if (conRecepcion.Contains(envio.EnvioId))
                 return Fallo(Mensaje(TecnologiaRecibiendo), ErrorType.Conflict);
-            // Sin equipos para recoger: si aparecen, lo recibe Tecnología por respaldo, con motivo.
-            if (yaReportados.Contains(envio.EnvioId))
-                return Fallo(Mensaje(YaReportadoSinEquipos), ErrorType.Conflict);
+            // Aunque Transportación los haya reportado todos como faltantes, el envío se recoge: no
+            // hay equipos que verificar (la lista va vacía), pero el envío sigue hacia Tecnología.
 
             var delEnvio = equiposDelLote[envio.EnvioId].ToHashSet();
             var pedidos = pedido.Equipos.Select(x => x.EnvioEquipoId).ToList();
@@ -185,36 +183,22 @@ public sealed class TramiteService(
         var ubicacion = dispositivo with { Latitud = request.Latitud ?? dispositivo.Latitud, Longitud = request.Longitud ?? dispositivo.Longitud };
         var observacion = $"Recogido en Transportación por {quienRecoge} (Trámite y Archivo).";
         var recogidos = new List<string>();
-        var sinEquipos = new List<string>();
         foreach (var pedido in request.Envios)
         {
             var envio = envios[pedido.EnvioId];
             var problemas = pedido.Equipos.Where(x => x.Resultado != ResultadoRecogidaEquipoEnum.Recibido).ToList();
             foreach (var equipo in problemas)
                 db.Incidencias.Add(IncidenciaDeRecogida(envio.EnvioId, equipo, usuarioId, fecha));
-            // "Incompleto" y "Dañado" están y viajan; solo "Falta" deja el equipo en Transportación.
-            var nadaQueLlevar = pedido.Equipos.All(x => x.Resultado == ResultadoRecogidaEquipoEnum.Falta);
             if (problemas.Count > 0)
             {
                 var resumen = ResumenProblemasEquipo.Texto(problemas);
                 registro.Registrar(envio.EnvioId, TiposEventoCustodia.FaltanteEnRecogida, usuarioId, fecha, dispositivo: ubicacion,
                     observaciones: $"{quienRecoge} encontró equipos con problema al recoger en Transportación: {resumen}.");
-                db.Notificaciones.Add(AvisosDeCustodia.FaltanteEnRecogida(envio, resumen, !nadaQueLlevar, pedido.Equipos.Count, fecha));
+                db.Notificaciones.Add(AvisosDeCustodia.FaltanteEnRecogida(envio, resumen, fecha));
             }
 
-            // Si no hay nada que llevar, el envío se queda en Transportación y Trámite no responde por
-            // él: le toca a Tecnología, por respaldo. Se toca el envío (como RecepcionService.TocarEnvio)
-            // para que cambie su RowVersion: otra recogida o reporte a la vez choca al guardar en vez
-            // de quedar los dos (en SQL Server; la base en memoria no comprueba la versión).
-            if (nadaQueLlevar)
-            {
-                envio.FechaModificacion = fecha;
-                envio.UsuarioModificacionId = usuarioId;
-                db.Notificaciones.Add(AvisosDeCustodia.SinEquiposParaRecogerATecnologia(envio, "Trámite y Archivo", fecha));
-                sinEquipos.Add(envio.NumeroEnvio);
-                continue;
-            }
-
+            // Un faltante no detiene el envío, aunque falten todos: Trámite lo recoge igual y lo
+            // lleva a Tecnología, que lo cierra con incidencia. La incidencia queda en el historial.
             var paso = await maquina.AplicarAsync(envio, EstadoEnvioCodigos.RecibidoPorTramiteArchivo, usuarioId, fecha, observacion, ct);
             if (paso.IsFailure)
             {
@@ -244,7 +228,7 @@ public sealed class TramiteService(
             db.ChangeTracker.Clear();
             return Fallo(await ChoqueAlGuardarAsync(ids, envios, ct), ErrorType.Conflict);
         }
-        return Result<RecogerResponse>.Success(new RecogerResponse(recogidos, sinEquipos));
+        return Result<RecogerResponse>.Success(new RecogerResponse(recogidos));
     }
 
     public async Task<Result<EntregaLoteResponse>> EntregarAsync(
@@ -479,7 +463,7 @@ public sealed class TramiteService(
     {
         var comentario = equipo.Comentario!.Trim();
         // INCOMPLETO y no FALTANTE: FALTANTE marca el equipo como ausente en todo el sistema (la
-        // recepción, el chofer, "sin equipos para recoger"), y este sí viaja.
+        // recepción, el chofer, lo que se le pide a Trámite), y este sí viaja.
         var (tipo, prefijo) = equipo.Resultado switch
         {
             ResultadoRecogidaEquipoEnum.Falta => (TiposIncidencia.Faltante, "Falta al recoger en Transportación"),

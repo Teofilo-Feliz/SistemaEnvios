@@ -145,7 +145,7 @@ public sealed class AlertasTramiteTests
     }
 
     [Fact]
-    public async Task SinRecoger_SinEquiposParaRecoger_NoAlerta()
+    public async Task SinRecoger_RecogidoConTodosFaltantes_NoAlerta()
     {
         var (e, reloj) = await EscenarioAsync();
         var vacio = await EnTransportacionDesdeAsync(e, reloj.Ahora.AddHours(-6), equipos: 2);
@@ -159,7 +159,8 @@ public sealed class AlertasTramiteTests
             }]
         }, Telefono);
         Assert.True(recogida.IsSuccess, recogida.Error);
-        Assert.Equal([vacio.NumeroEnvio], recogida.Value!.SinEquiposParaRecoger);
+        // Aunque falten todos, Trámite lo recogió: ya no espera en Transportación.
+        Assert.Equal([vacio.NumeroEnvio], recogida.Value!.Recogidos);
 
         var r = await Procesador(e.Db, reloj).RevisarAsync(default);
 

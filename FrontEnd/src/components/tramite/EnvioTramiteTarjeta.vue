@@ -3,8 +3,8 @@ import { computed } from "vue";
 
 /**
  * Un envío en la pantalla de Trámite y Archivo. Con `seleccionable` toda la fila es la casilla
- * (blanco táctil grande); un envío "Sin equipos para recoger" nunca lo es: se muestra en gris,
- * con su etiqueta, porque ya se intentó recoger y no había nada que llevar.
+ * (blanco táctil grande). Los equipos ya reportados como faltantes no se verifican, pero se dicen:
+ * el envío sigue igual con esa incidencia, aunque falten todos.
  */
 const props = defineProps({
   envio: { type: Object, required: true },
@@ -15,9 +15,8 @@ const props = defineProps({
 });
 const emit = defineEmits(["alternar"]);
 
-const sinEquipos = computed(() => props.envio.sinEquiposParaRecoger);
-const conCasilla = computed(() => props.seleccionable && !sinEquipos.value);
 const total = computed(() => props.envio.equipos?.length ?? 0);
+const faltantes = computed(() => props.envio.equiposFaltantes ?? 0);
 const conIncidencia = computed(
   () => props.envio.equipos?.filter((x) => x.conIncidencia).length ?? 0,
 );
@@ -44,12 +43,12 @@ const tiempo = computed(() => {
 
 <template>
   <component
-    :is="conCasilla ? 'label' : 'div'"
+    :is="seleccionable ? 'label' : 'div'"
     class="chofer-fila envio-tramite"
-    :class="{ seleccionable: conCasilla, apagado: sinEquipos }"
+    :class="{ seleccionable }"
   >
     <input
-      v-if="conCasilla"
+      v-if="seleccionable"
       type="checkbox"
       class="marca"
       :checked="marcado"
@@ -59,12 +58,16 @@ const tiempo = computed(() => {
       <strong>{{ envio.numeroEnvio }}</strong>
       <small>
         {{ envio.filial }} · {{ total }} equipo(s)
-        <template v-if="conIncidencia && !sinEquipos">
-          · {{ conIncidencia }} con incidencia</template
-        >
+        <template v-if="conIncidencia"> · {{ conIncidencia }} con incidencia</template>
       </small>
       <small>{{ tiempo }}</small>
-      <span v-if="sinEquipos" class="etiqueta">Sin equipos para recoger</span>
+      <span v-if="faltantes" class="etiqueta">
+        {{
+          faltantes === 1
+            ? "1 equipo reportado como faltante"
+            : `${faltantes} equipos reportados como faltantes`
+        }}
+      </span>
     </div>
     <slot />
   </component>
@@ -84,12 +87,6 @@ const tiempo = computed(() => {
 }
 .detalle {
   overflow-wrap: anywhere;
-}
-.apagado {
-  color: var(--muted);
-}
-.apagado strong {
-  font-weight: 600;
 }
 .etiqueta {
   display: inline-block;

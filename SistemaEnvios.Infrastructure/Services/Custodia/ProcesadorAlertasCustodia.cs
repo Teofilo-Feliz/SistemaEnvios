@@ -124,9 +124,8 @@ public sealed class ProcesadorAlertasCustodia(
         }
 
         var porAlertarSinRecoger = await SinRecogerQuery(limiteRecogida).Select(x => x.EnvioId).ToListAsync(ct);
-        var sinEquipos = await SinEquiposParaRecoger.EntreAsync(db, porAlertarSinRecoger, ct);
         var alertasSinRecoger = 0;
-        foreach (var id in porAlertarSinRecoger.Where(x => !sinEquipos.Contains(x)))
+        foreach (var id in porAlertarSinRecoger)
         {
             var r = await ProcesarAsync(DeEnvio, id, "alerta de envío sin recoger",
                 () => AlertarSinRecogerAsync(id, limiteRecogida, horasRecogida, ahora, ct), ct);
@@ -198,8 +197,8 @@ public sealed class ProcesadorAlertasCustodia(
     /// Envíos internos hacia Tecnología que esperan en Transportación (RECIBIDO_TRANSPORTACION) desde
     /// antes de <paramref name="limite"/>, sin recepción abierta ni traslado, y sin alerta desde que
     /// entraron al estado. La entrada es el último historial hacia RECIBIDO_TRANSPORTACION (si no
-    /// hay, la última modificación del envío, igual que la bandeja de Trámite). Los "sin equipos
-    /// para recoger" se descartan aparte (<see cref="SinEquiposParaRecoger"/>).
+    /// hay, la última modificación del envío, igual que la bandeja de Trámite). También los que
+    /// llegaron con todos sus equipos faltantes: siguen siendo de Trámite.
     /// </summary>
     private IQueryable<CandidatoSinRecoger> SinRecogerQuery(DateTime limite) => db.Envios.AsNoTracking()
         .Where(x => x.Direccion == DireccionEnvioEnum.HaciaTecnologia
@@ -240,8 +239,7 @@ public sealed class ProcesadorAlertasCustodia(
     private async Task<Desenlace> AlertarSinRecogerAsync(int envioId, DateTime limite, int horas, DateTime ahora, CancellationToken ct)
     {
         // Se vuelve a comprobar todo: entre la consulta y aquí pudo recogerse o recibirse.
-        if (!await SinRecogerQuery(limite).AnyAsync(x => x.EnvioId == envioId, ct)
-            || (await SinEquiposParaRecoger.EntreAsync(db, [envioId], ct)).Count > 0)
+        if (!await SinRecogerQuery(limite).AnyAsync(x => x.EnvioId == envioId, ct))
             return Desenlace.Omitido;
 
         var envio = await db.Envios.AsNoTracking().SingleAsync(x => x.EnvioId == envioId, ct);
