@@ -411,7 +411,16 @@ router.beforeEach(async (to) => {
   // Los permisos efectivos los resuelve el backend a partir de la posicion: sin el perfil
   // cargado, auth.can() responderia con los permisos de otra aplicacion que trae el token.
   if (auth.isAuthenticated && !auth.perfil) await auth.cargarPerfil();
-  if (to.name === "login") return true;
+  // Con AuthManager configurado, /login no es una pantalla: se inicia sesión en AuthManager.
+  // Un enlace o marcador viejo a /login mostraba el botón "Continuar con AuthManager" en vez de
+  // llevar directo. Excepción: si se llegó aquí porque falló el retorno de AuthManager
+  // (?error=callback), redirigir otra vez podría entrar en bucle; ahí sí se muestra la pantalla.
+  if (to.name === "login") {
+    if (!userManager || to.query.error) return true;
+    if (auth.isAuthenticated) return { name: "inicio" };
+    await auth.forceLogoutAndRedirectToLogin();
+    return false;
+  }
   if (!auth.isAuthenticated) {
     if (userManager) {
       await auth.forceLogoutAndRedirectToLogin(to.fullPath);
