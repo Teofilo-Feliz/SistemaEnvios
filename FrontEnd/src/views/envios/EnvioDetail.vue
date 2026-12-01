@@ -34,6 +34,10 @@ import { etiquetaDocumento } from "@/utils/documento";
 import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { AMBITO_TRAMO, cargarTiposIncidencia, tiposActivos } from "@/utils/tiposIncidencia";
+// El diálogo de entrega usa .confirm-overlay/.confirm-dialog, que viven en esta hoja. Sin el
+// import, al abrir el detalle directamente (sin pasar antes por una pantalla de crear) el
+// diálogo salía sin estilos.
+import "@/assets/styles/shipment-create.css";
 
 const route = useRoute();
 const router = useRouter();
