@@ -64,6 +64,24 @@ public sealed class CabecerasSeguridadTests
         Assert.Contains($"frame-src 'self' {Emisor}", Csp(contexto));
     }
 
+    /// <summary>
+    /// El escáner de QR de la aplicación (qr-scanner) lee la imagen en un worker que crea desde
+    /// un blob. Sin worker-src, la directiva cae en script-src 'self' y el navegador lo bloquea:
+    /// en iPhone, que no tiene lector de QR nativo, la cámara abría y nunca leía nada.
+    /// </summary>
+    [Fact]
+    public void ElSpaPermiteElWorkerDelEscanerQr()
+    {
+        var contexto = Contexto("/");
+
+        CabecerasSeguridad.Aplicar(contexto, CabecerasSeguridad.PoliticaSpa(Emisor));
+
+        Assert.Contains("worker-src 'self' blob:", Csp(contexto));
+        // El permiso de blob: es solo para workers: los scripts siguen limitados al propio origen.
+        var directivaScript = Csp(contexto).Split("; ").Single(x => x.StartsWith("script-src"));
+        Assert.Equal("script-src 'self'", directivaScript);
+    }
+
     /// <summary>Una respuesta JSON no carga nada, así que se le sigue prohibiendo todo.</summary>
     [Fact]
     public void ApiConservaLaPoliticaEstrictaAunqueElProcesoSirvaElSpa()

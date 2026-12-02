@@ -51,6 +51,11 @@ public static class CabecerasSeguridad
     ///                            código contra AuthManager por fetch.
     ///   frame-src  emisor        la renovación silenciosa usa un iframe oculto que navega al
     ///                            emisor y vuelve a /silent-renew de este mismo origen.
+    ///   worker-src blob:         el escáner de QR (qr-scanner) lee la imagen en un worker que
+    ///                            crea desde un blob. Sin esta directiva cae en script-src 'self'
+    ///                            y el navegador lo bloquea en silencio: en iPhone, sin lector de
+    ///                            QR nativo, la cámara abría y nunca leía nada. Solo un script
+    ///                            propio puede crear ese blob, y script-src no cambia.
     ///
     /// El emisor entra por parámetro y no fijo: QA y producción usan servidores distintos, y
     /// escribir uno de los dos aquí romperia el otro sin que nada lo delatara hasta desplegarlo.
@@ -64,6 +69,7 @@ public static class CabecerasSeguridad
             "img-src 'self' data:",
             $"connect-src 'self' {emisor}",
             $"frame-src 'self' {emisor}",
+            "worker-src 'self' blob:",
             "base-uri 'self'",
             "form-action 'self'",
             "frame-ancestors 'none'");

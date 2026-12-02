@@ -35,9 +35,28 @@ function alLeer(resultado) {
   router.push(ruta);
 }
 
+// La librería avisa "No QR code found" en cada cuadro sin código: eso es normal. Cualquier otro
+// error es que el lector mismo no funciona (en iPhone lo bloqueó la política de seguridad: la
+// cámara abría y no leía nada, sin decirlo). Se espera a unos seguidos para no alarmar por un
+// cuadro suelto, y se avisa con la salida que siempre sirve.
+const FALLOS_SEGUIDOS_PARA_AVISAR = 3;
+let fallosSeguidos = 0;
+function alFallarLectura(motivo) {
+  if (motivo === QrScanner.NO_QR_CODE_FOUND) {
+    fallosSeguidos = 0;
+    return;
+  }
+  fallosSeguidos += 1;
+  if (fallosSeguidos >= FALLOS_SEGUIDOS_PARA_AVISAR && !error.value) {
+    error.value =
+      "Este teléfono no pudo leer el QR desde la aplicación. Escanéalo con la cámara del teléfono o escribe el código.";
+  }
+}
+
 onMounted(async () => {
   try {
     escaner = new QrScanner(video.value, alLeer, {
+      onDecodeError: alFallarLectura,
       returnDetailedScanResult: true,
       preferredCamera: "environment",
       highlightScanRegion: true,
