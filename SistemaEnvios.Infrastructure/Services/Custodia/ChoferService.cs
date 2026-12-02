@@ -522,6 +522,8 @@ public sealed class ChoferService(
         registro.Registrar(envio.EnvioId, TiposEventoCustodia.EntregaEnDestino, usuarioId, fecha,
             asignacion.AsignacionChoferId, asignacion.ChoferInternoId,
             ConUbicacion(dispositivo, request.Latitud, request.Longitud), $"Entregado en {filial}.");
+        // La filial se entera al momento (campana y toast), como Transportación en la sede.
+        db.Notificaciones.Add(AvisosDeCustodia.PorRecibirEnFilial(envio, asignacion.ChoferInterno.NombreCompleto, filial, fecha));
         return await GuardarAsync(ct);
     }
 

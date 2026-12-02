@@ -101,6 +101,18 @@ internal static class CierreRecepcion
             }
         }
 
+        // Con incidencia en la filial: Transportación (tramo de su chofer) y Tecnología (el caso
+        // sigue abierto) se enteran al momento, como con el problema al recibir en la sede.
+        if (conIncidencia && recepcion.Envio.Direccion == DireccionEnvioEnum.HaciaFilial)
+        {
+            var conProblema = await db.RecepcionEquipos.CountAsync(x => x.RecepcionId == recepcionId
+                && x.EstadoRecepcionEquipo == EstadoRecepcionEquipoEnum.VerificadoConIncidencia, ct);
+            var filial = await db.Ubicaciones.AsNoTracking()
+                .Where(x => x.UbicacionId == recepcion.Envio.UbicacionDestinoId)
+                .Select(x => x.Nombre).SingleAsync(ct);
+            db.Notificaciones.AddRange(Custodia.AvisosDeCustodia.ProblemaEnRecepcionFilial(recepcion.Envio, filial, conProblema, fecha));
+        }
+
         db.HistorialEstadosEnvio.Add(new HistorialEstadoEnvio
         {
             EnvioId = recepcion.EnvioId,

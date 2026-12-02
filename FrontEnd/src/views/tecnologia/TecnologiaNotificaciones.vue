@@ -39,6 +39,11 @@ const TIPOS = [
   { valor: "CUSTODIA_ESCANEO_SIN_CONFIRMAR", texto: "Chofer sin confirmar" },
   { valor: "CUSTODIA_QR_VENCIDO", texto: "QR vencido" },
   { valor: "CUSTODIA_RECEPCION_PENDIENTE", texto: "Recepción pendiente en filial" },
+  { valor: "FILIAL_POR_RECIBIR", texto: "Entrega del chofer por recibir (filial)" },
+  {
+    valor: "FILIAL_PROBLEMA_EN_RECEPCION",
+    texto: "Problema al recibir en la filial (Transportación y Tecnología)",
+  },
   { valor: "CUSTODIA_INCIDENCIA_EN_RUTA", texto: "Problema en el camino / cambio rechazado" },
   { valor: "CUSTODIA_FALTANTE_EN_CAMBIO", texto: "Faltan equipos tras un cambio de chofer" },
   { valor: "SEDE_POR_RECIBIR", texto: "Entrega del chofer por recibir (Transportación)" },

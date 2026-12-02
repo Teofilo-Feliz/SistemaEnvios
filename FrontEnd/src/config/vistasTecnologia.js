@@ -34,6 +34,13 @@ export const RUTA_RECEPCION_CHOFER = "/transportacion/recepcion-chofer?foco=codi
 export const TIPOS_A_RECEPCION_CHOFER = ["SEDE_POR_RECIBIR", "SEDE_SIN_CONFIRMAR"];
 
 /**
+ * Aviso a la filial de que el chofer marcó la entrega (FILIAL_POR_RECIBIR): lleva a Recepciones,
+ * donde se verifican los equipos y se recibe.
+ */
+export const RUTA_RECEPCIONES_FILIAL = "/filial/recepciones";
+export const TIPO_POR_RECIBIR_EN_FILIAL = "FILIAL_POR_RECIBIR";
+
+/**
  * Aviso a Transportación de que Tecnología despachó un envío hacia la filial: lleva a "Asignar
  * chofer a envíos" con ese envío ya marcado (?envio=…; varios avisos juntos, ?envios=1,2,3).
  */

@@ -140,7 +140,11 @@ public sealed class NotificacionService(
         var q = db.Notificaciones.AsNoTracking();
         return perfil switch
         {
-            PerfilAlcance.Global => q.Where(x => x.DestinatarioRol != AvisosDeCustodia.DestinoFilial),
+            // Lo que se guarda dos veces le llega una: las de custodia (filial y Transportación) por
+            // la de Transportación, y el problema al recibir en la filial (Transportación y
+            // Tecnología) también por la de Transportación.
+            PerfilAlcance.Global => q.Where(x => x.DestinatarioRol != AvisosDeCustodia.DestinoFilial
+                && !(x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionFilial && x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia)),
             PerfilAlcance.Tecnologia => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia),
             PerfilAlcance.Transportacion => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion),
             PerfilAlcance.TramiteArchivo => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTramite),
@@ -191,6 +195,10 @@ public sealed class NotificacionService(
     ///   RECIBIDO_TRANSPORTACION). El aviso de ticket rechazado por GLPI no entra en esta regla;
     /// - escaneo sin confirmar: cuando el chofer confirma o rechaza, o se entrega a otro chofer;
     /// - recepción pendiente: cuando la filial verifica los equipos;
+    /// - a la filial, entrega del chofer por recibir: cuando la filial la recibe (o Transportación
+    ///   la deshace);
+    /// - a Transportación y Tecnología, equipos con problema al recibir en la filial:
+    ///   HORAS_AVISO_PROBLEMA_TECNOLOGIA desde que se creó (el envío ya terminó);
     /// - QR vencido: cuando se vuelve a entregar, o el envío sigue su camino;
     /// - problema en el camino (o cambio de chofer rechazado): cuando Transportación decide;
     /// - faltan equipos tras un cambio de chofer: cuando el envío llega;
@@ -248,6 +256,16 @@ public sealed class NotificacionService(
             && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion))
         || (x.Tipo == AvisosDeCustodia.TipoRecepcionPendiente
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial)
+        // Entrega del chofer en la filial por recibir: hasta que la filial la recibe. Sin cambios de
+        // estado posteriores al aviso: si Transportación deshace la entrega y el chofer la vuelve a
+        // marcar, el viejo no revive (sale uno nuevo).
+        || (x.Tipo == AvisosDeCustodia.TipoPorRecibirEnFilial
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionFilial
+            && !x.Envio!.HistorialEstados.Any(h => h.Fecha > x.FechaCreacion))
+        // Equipos con problema al recibir en la filial (a Transportación y a Tecnología): el envío ya
+        // terminó y nada lo cierra, así que queda a la vista por tiempo, como el de Tecnología.
+        || (x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionFilial
+            && x.FechaCreacion >= desdeProblemaEnTecnologia)
         // Problema en el camino: hasta que Transportación decide (sigue el mismo chofer o cambia).
         // Cualquier cambio de estado posterior (sigue el mismo chofer, otro chofer) lo resuelve;
         // así un aviso viejo no revive cuando el envío vuelve a tener una incidencia.

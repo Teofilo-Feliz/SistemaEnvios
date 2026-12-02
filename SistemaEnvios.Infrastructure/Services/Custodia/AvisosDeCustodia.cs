@@ -67,6 +67,19 @@ public static class AvisosDeCustodia
     public const string TipoPorRecibirEnSede = "SEDE_POR_RECIBIR";
 
     /// <summary>
+    /// El chofer acaba de marcar la entrega en la filial: la filial de destino debe verificar los
+    /// equipos y recibirlos. Sale al momento (antes la filial solo se enteraba por la alerta de
+    /// demora, <see cref="TipoRecepcionPendiente"/>, que sigue saliendo si no recibe a tiempo).
+    /// </summary>
+    public const string TipoPorRecibirEnFilial = "FILIAL_POR_RECIBIR";
+
+    /// <summary>
+    /// La filial recibió del chofer con equipos con incidencia: a Transportación (se rompió el tramo
+    /// de su chofer) y a Tecnología (el caso del equipo sigue abierto para la vuelta siguiente).
+    /// </summary>
+    public const string TipoProblemaEnRecepcionFilial = "FILIAL_PROBLEMA_EN_RECEPCION";
+
+    /// <summary>
     /// Tecnología despachó el envío hacia la filial: Transportación debe asignarle chofer. Sale al
     /// momento y queda pendiente hasta que el envío cambia de estado.
     /// </summary>
@@ -196,6 +209,45 @@ public static class AvisosDeCustodia
     public static Notificacion PorRecibirEnSede(Envio envio, string chofer, DateTime fecha) =>
         ATransportacion(envio.EnvioId, TipoPorRecibirEnSede, "Entrega del chofer por recibir",
             $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede. Revisa los equipos y recíbelos con el código de su teléfono.", fecha);
+
+    /// <summary>
+    /// A la filial de destino, al momento: el chofer marcó la entrega del envío en la filial. Sigue
+    /// pendiente mientras el envío esté en PENDIENTE_RECEPCION_FILIAL sin otro cambio de estado
+    /// después del aviso (si Transportación deshace la entrega y el chofer la vuelve a marcar, el
+    /// aviso viejo no revive: sale uno nuevo).
+    /// </summary>
+    public static Notificacion PorRecibirEnFilial(Envio envio, string chofer, string filial, DateTime fecha) => new()
+    {
+        EnvioId = envio.EnvioId,
+        Tipo = TipoPorRecibirEnFilial,
+        Titulo = "Entrega del chofer por recibir",
+        Mensaje = Recortar($"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en {filial}. Revisa los equipos y recíbelos en Recepciones."),
+        DestinatarioRol = DestinoFilial,
+        FechaCreacion = fecha
+    };
+
+    /// <summary>
+    /// La filial recibió con equipos con incidencia. Una fila para <see cref="DestinoTransportacion"/>
+    /// y otra para <see cref="DestinoTecnologia"/>. El envío ya terminó, así que el aviso queda a la
+    /// vista por tiempo (HORAS_AVISO_PROBLEMA_TECNOLOGIA), como el problema al recibir en Tecnología.
+    /// </summary>
+    /// <param name="conIncidencia">Cuántos equipos se marcaron con incidencia.</param>
+    public static IEnumerable<Notificacion> ProblemaEnRecepcionFilial(Envio envio, string filial, int conIncidencia, DateTime fecha)
+    {
+        var equipos = conIncidencia == 1 ? "1 equipo con incidencia" : $"{conIncidencia} equipos con incidencia";
+        var mensaje = Recortar($"{filial} recibió el envío {envio.NumeroEnvio} con {equipos}. Revisa el detalle de la recepción.");
+        return new[] { DestinoTransportacion, DestinoTecnologia }.Select(destino => new Notificacion
+        {
+            EnvioId = envio.EnvioId,
+            Tipo = TipoProblemaEnRecepcionFilial,
+            Titulo = "Equipos con problema al recibir en la filial",
+            Mensaje = mensaje,
+            DestinatarioRol = destino,
+            FechaCreacion = fecha
+        });
+    }
+
+    private static string Recortar(string mensaje) => mensaje.Length <= 1000 ? mensaje : mensaje[..997] + "...";
 
     /// <summary>
     /// A Transportación (Global lo ve sin otra fila), al momento: Tecnología despachó el envío hacia

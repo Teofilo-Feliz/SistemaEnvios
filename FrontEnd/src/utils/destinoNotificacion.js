@@ -1,9 +1,11 @@
 import {
   RUTA_ASIGNAR_CHOFER,
   RUTA_RECEPCION_CHOFER,
+  RUTA_RECEPCIONES_FILIAL,
   RUTA_RECIBIR_TRAMITE,
   RUTA_RESPALDO_TRAMITE,
   TIPO_POR_ASIGNAR_CHOFER,
+  TIPO_POR_RECIBIR_EN_FILIAL,
   TIPO_SIN_EQUIPOS_PARA_RECOGER,
   TIPO_TECNOLOGIA_SIN_CONFIRMAR,
   TIPOS_A_PANTALLA_TRAMITE,
@@ -28,6 +30,7 @@ const conFocoEnCodigo = (ruta) =>
  * recoger es de Tecnología: lleva a donde se recibe (En revisión, sección de respaldo abierta).
  * Lo que el chofer dejó en la sede (por recibir o sin confirmar): a la bandeja, con el cursor en el
  * código (el problema al recibirlo, al detalle).
+ * Lo que el chofer dejó en la filial: a Recepciones de la filial, donde se recibe.
  * Lo que Tecnología despachó hacia la filial: a "Asignar chofer a envíos", con el envío marcado.
  * Los avisos de TIPOS_A_PANTALLA_TRAMITE: Trámite y Archivo a su pantalla (no puede abrir el
  * detalle); Global, al detalle del envío.
@@ -41,6 +44,7 @@ export function destinoNotificacion(item, perfilNombre) {
     return conFocoEnCodigo(rutaRecibirDeTramite(item.envioId));
   if (item.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return RUTA_RESPALDO_TRAMITE;
   if (TIPOS_A_RECEPCION_CHOFER.includes(item.tipo)) return RUTA_RECEPCION_CHOFER;
+  if (item.tipo === TIPO_POR_RECIBIR_EN_FILIAL) return RUTA_RECEPCIONES_FILIAL;
   if (item.tipo === TIPO_POR_ASIGNAR_CHOFER)
     return item.envioId ? `${RUTA_ASIGNAR_CHOFER}?envio=${item.envioId}` : RUTA_ASIGNAR_CHOFER;
   if (item.tipo === TIPO_TECNOLOGIA_SIN_CONFIRMAR)
