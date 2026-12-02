@@ -110,7 +110,9 @@ export const GRUPOS = [
       // Sin "Mi filial": es el tablero de la filial y ya se abre desde "Dashboard" (AppSidebar).
       { label: "Crear envío", to: "/envios/nuevo", permission: "canCreateShipment" },
       { label: "Mis envíos", to: "/envios" },
-      { label: "Recibir envíos", to: "/filial/recepciones", permission: "canReceiveShipment" },
+      // Todo lo que llega a la filial lo trae un chofer: se recibe con su QR o su código (o sin
+      // ellos, con motivo). Antes había además "Recibir del chofer", que era lo mismo.
+      { label: "Recibir envíos", to: "/filial/recibir-chofer", permission: "canReceiveShipment" },
       { label: "Mis equipos", to: "/filial/equipos" },
       // "Equipos fuera" (/filial/equipos-fuera) se abre solo desde el tablero de la filial.
     ],

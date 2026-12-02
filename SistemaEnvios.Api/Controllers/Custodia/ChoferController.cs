@@ -99,10 +99,14 @@ public sealed class ChoferController(IChoferService service, ITipoIncidenciaServ
         return ids;
     }
 
-    /// <summary>El chofer dejó el envío en la filial; la filial todavía tiene que verificarlo.</summary>
-    [HttpPost("envios/{envioId:int}/entrega-filial")]
-    public async Task<IActionResult> EntregarEnFilial(int envioId, [FromBody] UbicacionChoferRequest? request, CancellationToken ct) =>
-        (await service.EntregarEnFilialAsync(envioId, request ?? new UbicacionChoferRequest(), Dispositivo(), ct)).ToActionResult(this);
+    /// <summary>
+    /// El chofer dejó en una filial lo que lleva para ella (todo a la misma filial). Queda por
+    /// confirmar: la respuesta trae el token del QR y el código corto que la filial usa. Renovarlo
+    /// y su estado van por las mismas rutas que la sede (entregas-sede/…).
+    /// </summary>
+    [HttpPost("entregas-filial")]
+    public async Task<IActionResult> EntregarEnFilial([FromBody] EntregaLoteRequest request, CancellationToken ct) =>
+        (await service.EntregarEnFilialAsync(request, Dispositivo(), ct)).ToActionResult(this);
 
     /// <summary>Los equipos de un envío que el chofer lleva, para indicar cuáles faltan o se dañaron.</summary>
     [HttpGet("envios/{envioId:int}/equipos")]

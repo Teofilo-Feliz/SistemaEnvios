@@ -38,9 +38,14 @@ export const choferService = {
     api.get("/chofer/entregas-sede/estado", {
       params: token ? { envios: envioIds.join(","), token } : { envios: envioIds.join(",") },
     }),
-  /** Lo dejó en la filial; la filial todavía tiene que verificar los equipos. */
-  entregarEnFilial: (envioId, payload) =>
-    api.post(`/chofer/envios/${envioId}/entrega-filial`, payload),
+  /**
+   * Dejó en una filial estos envíos (todos a la misma filial). La filial todavía tiene que
+   * confirmarlo: la respuesta trae { entregados, numerosEnvio, token, codigo, venceEn } para el QR.
+   * Lo que ya marcó antes, sin código, solo recibe el código ("Mostrar código"). Renovarlo y su
+   * estado van por renovarEntregaSede y estadoEntregaSede, igual que en la sede.
+   * payload: { envioIds, latitud, longitud }.
+   */
+  entregarEnFilial: (payload) => api.post("/chofer/entregas-filial", payload),
   /** Los equipos de un envío que lleva, para indicar cuáles faltan o se dañaron. */
   equiposDeEnvio: (envioId) => api.get(`/chofer/envios/${envioId}/equipos`),
   /** Avisa de un problema en el camino; Transportación decide qué hacer. */
@@ -64,12 +69,17 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RUTA_QR =
   /^\/chofer\/(entrega|salida)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const RUTA_RECIBIR_TRAMITE = "/tecnologia/recibir-tramite";
+const RUTA_RECIBIR_CHOFER_FILIAL = "/filial/recibir-chofer";
+// Lo que lee quien recibe con su sesión: el QR es un enlace a su pantalla, con ?token=.
+const RECIBE_CON_TOKEN = { tecnologia: RUTA_RECIBIR_TRAMITE, filial: RUTA_RECIBIR_CHOFER_FILIAL };
 
 /**
  * La ruta de un QR leído, solo si es de este mismo LogiTrack y de lo que lee quien escanea:
  *  - "chofer": la entrega de un envío o la salida de varios (/chofer/entrega|salida/<token>).
  *  - "tecnologia": la entrega de Trámite y Archivo en Tecnología
  *    (/tecnologia/recibir-tramite?token=<token>), que soporte confirma con su sesión.
+ *  - "filial": la entrega del chofer en una filial (/filial/recibir-chofer?token=<token>), que la
+ *    filial de destino confirma con su sesión.
  * Cualquier otro contenido (otra web, texto suelto, el QR del otro lado) devuelve null: el
  * escáner no navega a lugares ajenos.
  */
@@ -77,10 +87,11 @@ export function rutaDeQr(texto, destino = "chofer") {
   try {
     const url = new URL(String(texto).trim());
     if (url.origin !== window.location.origin) return null;
-    if (destino === "tecnologia") {
+    const ruta = RECIBE_CON_TOKEN[destino];
+    if (ruta) {
       const token = url.searchParams.get("token") ?? "";
-      return url.pathname === RUTA_RECIBIR_TRAMITE && GUID.test(token)
-        ? `${RUTA_RECIBIR_TRAMITE}?token=${token.toLowerCase()}`
+      return url.pathname === ruta && GUID.test(token)
+        ? `${ruta}?token=${token.toLowerCase()}`
         : null;
     }
     const partes = url.pathname.match(RUTA_QR);

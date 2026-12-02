@@ -12,8 +12,13 @@ import { cuandoRD } from "@/utils/fechas";
 import StatusBadge from "@/components/common/StatusBadge.vue";
 import EscanerQr from "@/components/chofer/EscanerQr.vue";
 import PanelQrEntregaSede from "@/components/chofer/PanelQrEntregaSede.vue";
+import { RUTA_RECIBIR_CHOFER_FILIAL } from "@/config/vistasTecnologia";
 
 const PENDIENTE_SEDE = "PENDIENTE_RECEPCION_TRANSPORTACION";
+const PENDIENTE_FILIAL = "PENDIENTE_RECEPCION_FILIAL";
+// Lo que ya dejó y espera que quien recibe lo confirme: Transportación en la sede o la filial.
+const POR_CONFIRMAR_EN_DESTINO = [PENDIENTE_SEDE, PENDIENTE_FILIAL];
+const CLAVE_SEDE = "TRANSPORTACION";
 
 const router = useRouter();
 const ui = useUiStore();
@@ -71,8 +76,8 @@ async function cargarAhora() {
     datos.value = data;
     ahora.value = Date.now();
     revisarPanel();
-    // Mientras Transportación no confirme se mira cada 30 s; sin pendientes, no hace falta.
-    if (lotesEnSede.value.length) sondeo.reanudar();
+    // Mientras Transportación o la filial no confirmen se mira cada 30 s; sin pendientes, no hace falta.
+    if (lotesPorConfirmar.value.length) sondeo.reanudar();
     else sondeo.detener();
   } catch (e) {
     error.value = e.userMessage || "No fue posible cargar tus envíos.";
@@ -81,24 +86,27 @@ async function cargarAhora() {
   }
 }
 
-// --- Entregas en la sede que Transportación aún no confirma ---------------------------------
+// --- Entregas en la sede o en una filial que quien recibe aún no confirma ----------------------
 
 const ahora = ref(Date.now());
 const todosLosEnvios = computed(() => (datos.value?.grupos ?? []).flatMap((g) => g.envios));
 
-// Un lote por token: lo que el chofer entregó junto comparte QR y código.
-const lotesEnSede = computed(() => {
+// Un lote por token: lo que el chofer entregó junto comparte QR y código. En la filial, lo que
+// marcó antes de que hubiera códigos no tiene token: cada envío va solo, hasta "Mostrar código".
+const lotesPorConfirmar = computed(() => {
   const lotes = new Map();
   for (const envio of todosLosEnvios.value) {
-    if (envio.estadoCodigo !== PENDIENTE_SEDE) continue;
+    if (!POR_CONFIRMAR_EN_DESTINO.includes(envio.estadoCodigo)) continue;
     const clave = envio.tokenEntregaSede || `sin-token-${envio.envioId}`;
     if (!lotes.has(clave))
       lotes.set(clave, {
         clave,
+        enFilial: envio.estadoCodigo === PENDIENTE_FILIAL,
+        destino: envio.destino,
         token: envio.tokenEntregaSede || "",
         codigo: envio.codigoEntregaSede || "",
         venceEn: envio.venceEntregaSede || "",
-        // Transportación ya lo escaneó (lo tomó): el servidor no manda el código; se ve quién.
+        // Quien recibe ya lo escaneó (lo tomó): el servidor no manda el código; se ve quién.
         escaneadoPor: envio.escaneadoSedePor || "",
         fechaEscaneo: envio.fechaEscaneoSede || "",
         envios: [],
@@ -107,24 +115,34 @@ const lotesEnSede = computed(() => {
   }
   return [...lotes.values()];
 });
+const lotesEnSede = computed(() => lotesPorConfirmar.value.filter((x) => !x.enFilial));
+const lotesEnFilial = computed(() => lotesPorConfirmar.value.filter((x) => x.enFilial));
 const enDosGrupos = (c) => (c?.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);
 const vencido = (lote) => Boolean(lote.venceEn) && new Date(lote.venceEn).getTime() <= ahora.value;
+// Quién confirma, para los textos: "Transportación" o la filial de destino.
+const quienConfirma = (lote) => (lote?.enFilial ? lote.destino || "la filial" : "Transportación");
 
-// Lo pendiente en la sede ya no se entrega: se muestra aparte y sale de "A tu cargo".
+// Lo que ya dejó (sede o filial) ya no se entrega: se muestra aparte y sale de "A tu cargo".
 const gruposACargo = computed(() =>
   (datos.value?.grupos ?? [])
-    .map((g) => ({ ...g, envios: g.envios.filter((x) => x.estadoCodigo !== PENDIENTE_SEDE) }))
+    .map((g) => ({
+      ...g,
+      envios: g.envios.filter((x) => !POR_CONFIRMAR_EN_DESTINO.includes(x.estadoCodigo)),
+    }))
     .filter((g) => g.envios.length),
 );
 
 // El panel muestra siempre un lote concreto. Nunca debe quedar abierto con un QR que ya no sirve.
 const panel = ref(null);
 const panelAbierto = ref(false);
-// El panel ya mostró que Transportación confirmó: queda abierto con ese aviso hasta "Listo",
+// El panel ya mostró que quien recibe confirmó: queda abierto con ese aviso hasta "Listo",
 // aunque la lista recargada ya no tenga el lote.
 const panelConfirmado = ref(false);
 function abrirPanel(lote) {
   panel.value = {
+    // Las respuestas del servidor no dicen si es la sede o una filial: quien llama lo pasa.
+    enFilial: Boolean(lote.enFilial),
+    destino: lote.destino ?? "",
     token: lote.token,
     codigo: lote.codigo ?? "",
     venceEn: lote.venceEn ?? "",
@@ -136,6 +154,17 @@ function abrirPanel(lote) {
   };
   panelAbierto.value = true;
 }
+// El mismo panel que en la sede, con los textos de la filial y su pantalla de recibir en el QR.
+const textosPanelFilial = computed(() => {
+  const filial = panel.value?.destino || "la filial";
+  return {
+    urlBase: RUTA_RECIBIR_CHOFER_FILIAL,
+    titulo: `Entrega en ${filial}`,
+    instruccion: "Muéstrale este código a quien recibe en la filial para que confirme la entrega.",
+    textoQr: "QR para que la filial confirme la entrega",
+    nota: "Sigues respondiendo por los equipos hasta que la filial confirme.",
+  };
+});
 function cerrarPanel() {
   panelAbierto.value = false;
   panelConfirmado.value = false;
@@ -170,6 +199,8 @@ async function liberarPanel() {
     marcarAccionPanel();
     abrirPanel({
       ...data,
+      enFilial: actual.enFilial,
+      destino: actual.destino,
       numerosEnvio: actual.numerosEnvio,
       envioIds: actual.envioIds,
       escaneadoPor: "",
@@ -189,26 +220,29 @@ async function liberarPanel() {
 function revisarPanel() {
   if (!panelAbierto.value || !panel.value || panelConfirmado.value) return;
   const numeros = new Set(panel.value.numerosEnvio);
-  const mismoLote = lotesEnSede.value.find((l) => l.token === panel.value.token);
+  const conToken = lotesPorConfirmar.value.filter((l) => l.token);
+  const mismoLote = conToken.find((l) => l.token === panel.value.token);
   if (mismoLote) {
     // Mismo token: se actualiza por si el servidor trae otra hora de vencimiento.
     abrirPanel(mismoLote);
     return;
   }
   // Se renovó desde otro lugar: se muestra el código nuevo del mismo lote.
-  const renovado = lotesEnSede.value.find((l) => l.envios.some((x) => numeros.has(x.numeroEnvio)));
+  const renovado = conToken.find((l) => l.envios.some((x) => numeros.has(x.numeroEnvio)));
   if (renovado) {
     abrirPanel(renovado);
     return;
   }
   panelAbierto.value = false;
-  // Si ninguno sigue en la lista, Transportación ya los recibió.
+  // Si ninguno sigue en la lista, quien recibe ya los recibió.
   if (!todosLosEnvios.value.some((x) => numeros.has(x.numeroEnvio)))
-    ui.notify("Transportación confirmó la entrega.", "success");
+    ui.notify(`${quienConfirma(panel.value)} confirmó la entrega.`, "success");
 }
 
 const renovando = ref("");
 async function mostrarCodigo(lote) {
+  // Lo marcó en la filial antes de que hubiera códigos: se le genera ahora, sin otro aviso a la filial.
+  if (!lote.token) return generarCodigoFilial(lote);
   // Se decide con la hora del momento: el código pudo vencer desde la última carga.
   ahora.value = Date.now();
   // Ya lo tomaron: renovar respondería 409 (o liberaría sin querer). Se abre en Escaneado y el
@@ -221,6 +255,8 @@ async function mostrarCodigo(lote) {
     marcarAccionPanel();
     abrirPanel({
       ...data,
+      enFilial: lote.enFilial,
+      destino: lote.destino,
       numerosEnvio: lote.envios.map((x) => x.numeroEnvio),
       envioIds: lote.envios.map((x) => x.envioId),
     });
@@ -236,45 +272,78 @@ async function mostrarCodigo(lote) {
   }
 }
 
+/** "Mostrar código" de lo marcado en la filial sin código: el servidor solo le genera el código. */
+async function generarCodigoFilial(lote) {
+  renovando.value = lote.clave;
+  marcarAccionPanel();
+  try {
+    const envioIds = lote.envios.map((x) => x.envioId);
+    const { data } = await choferService.entregarEnFilial({ envioIds });
+    marcarAccionPanel();
+    abrirPanel({ ...data, enFilial: true, destino: lote.destino, envios: [], envioIds });
+  } catch (e) {
+    marcarAccionPanel();
+    panelAbierto.value = false;
+    ui.notify(e.userMessage || "No fue posible generar el código.", "error");
+  } finally {
+    renovando.value = "";
+    await cargar({ fresca: true });
+  }
+}
+
 const sondeo = useConsultaPeriodica(cargar, 30000);
 
 const hora = (fecha) =>
   fecha ? new Date(fecha).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" }) : "";
 
-// Entrega en la sede: todos marcados por defecto; el chofer desmarca lo que no entrega ahora.
+// Entrega por lote (en la sede o en una filial): todos marcados por defecto; el chofer desmarca lo
+// que no entrega ahora.
 const desmarcados = reactive(new Set());
 const entregando = ref(false);
 function alternar(id) {
   if (desmarcados.has(id)) desmarcados.delete(id);
   else desmarcados.add(id);
 }
-const entregableEnSede = (envio) => envio.estadoCodigo === "EN_TRANSITO";
+const entregable = (envio) => envio.estadoCodigo === "EN_TRANSITO";
 const marcadosDe = (grupo) =>
-  grupo.envios.filter((x) => entregableEnSede(x) && !desmarcados.has(x.envioId));
+  grupo.envios.filter((x) => entregable(x) && !desmarcados.has(x.envioId));
+const esSede = (grupo) => grupo.clave === CLAVE_SEDE;
 
-// En la filial, uno por uno. La confirmación nombra la filial para que no se marque en otra.
-async function entregarEnFilial(envio) {
+// En la filial, lo de esa filial (cada grupo es una sola filial). La confirmación la nombra para
+// que no se marque en otra. Como en la sede: la filial confirma con el QR o el código del chofer.
+async function entregarEnFilial(grupo) {
+  const envios = marcadosDe(grupo);
   const ok = await confirmAction({
     title: "Entregar en la filial",
-    html: `<p>¿Entregaste <strong>${escapeHtml(envio.numeroEnvio)}</strong> en <strong>${escapeHtml(
-      envio.destino,
-    )}</strong>?</p><p>Sigues respondiendo por los equipos hasta que la filial los verifique.</p>`,
-    confirmText: "Sí, lo entregué",
+    html: `<p>¿Entregaste en <strong>${escapeHtml(grupo.destino)}</strong> estos ${envios.length} envío(s)?</p><p><strong>${envios
+      .map((x) => escapeHtml(x.numeroEnvio))
+      .join(
+        "<br>",
+      )}</strong></p><p>Te mostraremos un código para la filial. Sigues respondiendo por ellos hasta que la filial lo confirme.</p>`,
+    confirmText: "Sí, los entregué",
   });
   if (!ok) return;
   entregando.value = true;
+  marcarAccionPanel();
   try {
     const ubicacion = await obtenerUbicacion();
-    await choferService.entregarEnFilial(envio.envioId, {
+    const envioIds = envios.map((x) => x.envioId);
+    const { data } = await choferService.entregarEnFilial({
+      envioIds,
       latitud: ubicacion?.latitud ?? null,
       longitud: ubicacion?.longitud ?? null,
     });
-    ui.notify(`Entregado en ${envio.destino}. La filial debe verificar los equipos.`, "success");
+    // Lo que se cargó mientras se enviaba es de antes de la entrega: no cuenta.
+    marcarAccionPanel();
+    desmarcados.clear();
+    abrirPanel({ ...data, enFilial: true, destino: grupo.destino, envios: [], envioIds });
+    await cargar({ fresca: true });
   } catch (e) {
+    marcarAccionPanel();
     ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
+    await cargar({ fresca: true });
   } finally {
     entregando.value = false;
-    await cargar({ fresca: true });
   }
 }
 
@@ -427,6 +496,46 @@ useRefrescoAlVolver(cargar);
         </div>
       </div>
 
+      <!-- Ya los dejó en una filial: siguen siendo suyos hasta que la filial confirme. -->
+      <div v-if="lotesEnFilial.length" class="chofer-card" style="margin-top: 12px">
+        <h2>Esperando que la filial confirme</h2>
+        <div v-for="lote in lotesEnFilial" :key="lote.clave" class="lote-sede">
+          <p class="lote-destino">En {{ lote.destino }}</p>
+          <div v-for="envio in lote.envios" :key="envio.envioId" class="chofer-fila">
+            <div class="detalle">
+              <strong>{{ envio.numeroEnvio }}</strong>
+              <small>Desde {{ envio.origen }} · {{ envio.cantidadEquipos }} equipo(s)</small>
+            </div>
+            <StatusBadge :status="envio.estadoCodigo" />
+          </div>
+          <p v-if="!lote.token" class="lote-vence espera">
+            La filial confirma con tu código. Genéralo y muéstraselo.
+          </p>
+          <p v-else-if="lote.escaneadoPor" class="lote-vence">
+            Escaneado por <strong>{{ lote.escaneadoPor }}</strong>
+          </p>
+          <p v-else-if="vencido(lote)" class="lote-vence espera">
+            El código venció. Genera uno nuevo para que la filial lo escanee.
+          </p>
+          <p v-else-if="lote.venceEn" class="lote-vence">
+            Código {{ enDosGrupos(lote.codigo) }} · vence {{ cuandoRD(lote.venceEn) }}
+          </p>
+          <button
+            type="button"
+            class="chofer-boton"
+            :class="{ secundario: lote.token && (lote.escaneadoPor || !vencido(lote)) }"
+            :disabled="renovando === (lote.token || lote.clave)"
+            @click="mostrarCodigo(lote)"
+          >
+            <template v-if="lote.escaneadoPor"> <Eye :size="20" /> Ver estado </template>
+            <template v-else-if="lote.token && vencido(lote)">
+              <RefreshCw :size="20" /> Generar código nuevo
+            </template>
+            <template v-else> <QrCode :size="20" /> Mostrar código </template>
+          </button>
+        </div>
+      </div>
+
       <div
         v-for="grupo in gruposACargo"
         :key="grupo.clave"
@@ -442,7 +551,7 @@ useRefrescoAlVolver(cargar);
           :class="{ seleccionable: grupo.permiteLote }"
         >
           <input
-            v-if="grupo.permiteLote && entregableEnSede(envio)"
+            v-if="grupo.permiteLote && entregable(envio)"
             type="checkbox"
             class="marca"
             :checked="!desmarcados.has(envio.envioId)"
@@ -451,9 +560,6 @@ useRefrescoAlVolver(cargar);
           <div class="detalle">
             <strong>{{ envio.numeroEnvio }}</strong>
             <small>Desde {{ envio.origen }} · {{ envio.cantidadEquipos }} equipo(s)</small>
-            <small v-if="envio.estadoCodigo === 'PENDIENTE_RECEPCION_FILIAL'">
-              Entregado. Sigues respondiendo hasta que la filial verifique los equipos.
-            </small>
             <small v-if="envio.estadoCodigo === 'INCIDENCIA_TRANSPORTACION'" class="espera">
               Reportaste un problema. Espera las instrucciones de Transportación.
             </small>
@@ -469,28 +575,21 @@ useRefrescoAlVolver(cargar);
               <AlertTriangle :size="14" /> Reportar problema
             </router-link>
           </div>
-          <!-- En las filiales se entrega envío por envío: cada una recibe solo lo suyo. -->
-          <button
-            v-if="!grupo.permiteLote && envio.estadoCodigo === 'EN_TRANSITO'"
-            type="button"
-            class="chofer-boton boton-entregado"
-            :disabled="entregando"
-            @click="entregarEnFilial(envio)"
-          >
-            <PackageCheck :size="18" /> Entregado
-          </button>
-          <StatusBadge v-else :status="envio.estadoCodigo" />
+          <StatusBadge :status="envio.estadoCodigo" />
         </component>
-        <!-- Todo lo que va hacia Tecnología llega al mismo sitio: se entrega de un toque. -->
+        <!-- Cada grupo llega a un solo sitio (la sede, o una filial): se entrega de un toque, con
+             un QR para todo el lote. -->
         <button
-          v-if="grupo.permiteLote"
+          v-if="grupo.permiteLote && grupo.envios.some(entregable)"
           type="button"
           class="chofer-boton"
           style="margin-top: 10px"
           :disabled="entregando || !marcadosDe(grupo).length"
-          @click="entregarEnSede(grupo)"
+          @click="esSede(grupo) ? entregarEnSede(grupo) : entregarEnFilial(grupo)"
         >
-          <PackageCheck :size="20" /> Entregué en la sede ({{ marcadosDe(grupo).length }})
+          <PackageCheck :size="20" />
+          {{ esSede(grupo) ? "Entregué en la sede" : `Entregué en ${grupo.destino}` }}
+          ({{ marcadosDe(grupo).length }})
         </button>
       </div>
 
@@ -513,7 +612,7 @@ useRefrescoAlVolver(cargar);
         v-if="
           !datos.porConfirmar.length &&
           !gruposACargo.length &&
-          !lotesEnSede.length &&
+          !lotesPorConfirmar.length &&
           !datos.esperandoOtroChofer?.length
         "
         class="chofer-vacio"
@@ -545,6 +644,7 @@ useRefrescoAlVolver(cargar);
       :numeros-envio="panel?.numerosEnvio ?? []"
       :escaneado-por="panel?.escaneadoPor ?? ''"
       :fecha-escaneo="panel?.fechaEscaneo ?? ''"
+      v-bind="panel?.enFilial ? textosPanelFilial : {}"
       :consultar-estado="estadoDelPanel"
       @liberar="liberarPanel"
       @confirmado="alConfirmar"
@@ -555,12 +655,11 @@ useRefrescoAlVolver(cargar);
 </template>
 
 <style scoped>
-.boton-entregado {
-  width: auto;
-  min-height: 44px;
-  padding: 0 14px;
-  font-size: 14px;
-  flex: none;
+/* A qué filial corresponde el código de ese lote. */
+.lote-destino {
+  margin: 0 0 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .seleccionable {
   cursor: pointer;

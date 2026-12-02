@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Common;
-using SistemaEnvios.Application.DTOs.Recepciones;
+using SistemaEnvios.Application.DTOs.Tramite;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Validators.Envios;
-using SistemaEnvios.Application.Validators.Recepciones;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
@@ -12,7 +11,6 @@ using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Repositories.Envios;
 using SistemaEnvios.Infrastructure.Services.Casos;
 using SistemaEnvios.Infrastructure.Services.Envios;
-using SistemaEnvios.Infrastructure.Services.Recepciones;
 using SistemaEnvios.Tests.Security;
 
 namespace SistemaEnvios.Tests.Services.Custodia;
@@ -37,23 +35,36 @@ public sealed class FaltanteEnRecepcionTests
         await db.DisposeAsync();
     }
 
+    /// <summary>
+    /// En «Recibir envíos» el faltante ni se pide: nadie lo tiene. Mandarlo es un error, y la
+    /// recepción lo anota sola como que no llegó (no se puede dar por recibido de un clic).
+    /// </summary>
     [Fact]
-    public async Task ReportadoFaltante_MarcarloConformeSinExplicar_Validacion()
+    public async Task ReportadoFaltante_NoSePide_YQuedaComoQueNoLlego()
     {
-        var (db, _, envio, faltante, _) = await EscenarioAsync();
-        var recepciones = Recepciones(db);
-        var recepcion = await recepciones.CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
+        var (db, _, envio, faltante, otro) = await EscenarioAsync();
+        var servicio = RecepcionFilialDePrueba.Servicio(db, Filial());
 
-        var sinExplicar = await recepciones.VerificarEquipoAsync(new VerificarEquipoRequest
-        { RecepcionId = recepcion.Value, EnvioEquipoId = faltante.EnvioEquipoId, Estado = EstadoRecepcionEquipoEnum.Verificado });
-        var explicado = await recepciones.VerificarEquipoAsync(new VerificarEquipoRequest
-        {
-            RecepcionId = recepcion.Value, EnvioEquipoId = faltante.EnvioEquipoId, Estado = EstadoRecepcionEquipoEnum.Verificado,
-            Observaciones = "Apareció en la cabina del camión."
-        });
+        var conElFaltante = await servicio.RecibirAsync(RecepcionFilialDePrueba.Pedido(ViaRecepcionFilialEnum.SinQr, null,
+            RecepcionFilialDePrueba.Motivo, new RecogerEnvioRequest
+            {
+                EnvioId = envio.EnvioId,
+                Equipos =
+                [
+                    new EquipoRecogidoRequest { EnvioEquipoId = faltante.EnvioEquipoId, Resultado = ResultadoRecogidaEquipoEnum.Recibido },
+                    new EquipoRecogidoRequest { EnvioEquipoId = otro.EnvioEquipoId, Resultado = ResultadoRecogidaEquipoEnum.Recibido }
+                ]
+            }), RecepcionFilialDePrueba.Telefono);
+        var r = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, envio.EnvioId, usuario: Filial());
 
-        Assert.Equal(ErrorType.Validation, sinExplicar.ErrorType);
-        Assert.True(explicado.IsSuccess, explicado.Error);
+        Assert.Equal(ErrorType.Validation, conElFaltante.ErrorType);
+        Assert.True(r.IsSuccess, r.Error);
+        db.ChangeTracker.Clear();
+        var fila = await db.RecepcionEquipos.SingleAsync(x => x.EnvioEquipoId == faltante.EnvioEquipoId);
+        Assert.Equal(EstadoRecepcionEquipoEnum.VerificadoConIncidencia, fila.EstadoRecepcionEquipo);
+        Assert.Equal("No llegó: se reportó como faltante en el camino.", fila.Observaciones);
+        Assert.Equal(EstadoEnvioCodigos.RecibidoEnFilialConIncidencia,
+            (await db.Envios.Include(x => x.EstadoEnvio).SingleAsync(x => x.EnvioId == envio.EnvioId)).EstadoEnvio.Codigo);
         await db.DisposeAsync();
     }
 
@@ -61,17 +72,8 @@ public sealed class FaltanteEnRecepcionTests
     public async Task Completar_ElFaltanteConIncidencia_NoSeMueveAlDestino()
     {
         var (db, _, envio, faltante, otro) = await EscenarioAsync();
-        var recepciones = Recepciones(db);
-        var recepcion = (await recepciones.CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId })).Value;
-        await recepciones.VerificarEquipoAsync(new VerificarEquipoRequest
-        {
-            RecepcionId = recepcion, EnvioEquipoId = faltante.EnvioEquipoId,
-            Estado = EstadoRecepcionEquipoEnum.VerificadoConIncidencia, Observaciones = "No llegó."
-        });
-        await recepciones.VerificarEquipoAsync(new VerificarEquipoRequest
-        { RecepcionId = recepcion, EnvioEquipoId = otro.EnvioEquipoId, Estado = EstadoRecepcionEquipoEnum.Verificado });
 
-        var r = await recepciones.CompletarAsync(recepcion);
+        var r = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, envio.EnvioId, usuario: Filial());
 
         Assert.True(r.IsSuccess, r.Error);
         db.ChangeTracker.Clear();
@@ -100,15 +102,6 @@ public sealed class FaltanteEnRecepcionTests
     private static IUserContext Filial() =>
         FakeUserContext.ConRoles(EscenarioCustodia.UsuarioFilial, "Administrador de Filial",
             EscenarioCustodia.FilialExternaId, "Administrador de Filial");
-
-    private static RecepcionService Recepciones(SistemaEnviosDbContext db)
-    {
-        var u = Filial();
-        return new RecepcionService(db, new UnitOfWork(db),
-            new CrearRecepcionRequestValidator(), new VerificarEquipoRequestValidator(),
-            new AsignarTecnicoRequestValidator(), u, AlcanceDePrueba.Crear(db, u),
-            new CasoEquipoService(db, new UnitOfWork(db), u, AlcanceDePrueba.Crear(db, u)));
-    }
 
     private static EnvioEquipoService Equipos(SistemaEnviosDbContext db)
     {

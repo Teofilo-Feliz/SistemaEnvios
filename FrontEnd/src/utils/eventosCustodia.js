@@ -38,6 +38,9 @@ export const EVENTOS_CUSTODIA = {
   // QR de un solo uso: quien escanea primero toma el lote; renovar con liberar lo suelta.
   ESCANEO_SEDE: "Escaneado en la sede",
   ESCANEO_TECNOLOGIA: "Escaneado en Tecnología",
+  // La filial confirma lo que el chofer le dejó (QR de un solo uso, como en la sede).
+  ESCANEO_FILIAL: "Escaneado en la filial",
+  RECEPCION_FILIAL: "Recibido por la filial",
   ESCANEO_LIBERADO: "Código liberado",
 };
 
@@ -72,6 +75,7 @@ const VERDES = [
   "ENTREGA_TECNOLOGIA_TRAMITE",
   "RECEPCION_TRANSPORTACION",
   "RECEPCION_TECNOLOGIA_TRAMITE",
+  "RECEPCION_FILIAL",
 ];
 
 /** "rojo", "ambar", "verde" o "neutro". */

@@ -66,10 +66,13 @@ public interface IChoferService
     Task<Result<EstadoEntregaQrResponse>> EstadoEntregaSedeAsync(IReadOnlyList<int> envioIds, Guid? token = null, CancellationToken ct = default);
 
     /// <summary>
-    /// El chofer dejó el envío en la filial: pasa a PENDIENTE_RECEPCION_FILIAL. El chofer sigue
-    /// respondiendo hasta que la filial verifique los equipos.
+    /// El chofer dejó en una filial lo que lleva para ella (todo a la misma filial): pasa a
+    /// PENDIENTE_RECEPCION_FILIAL con un token y un código corto para todo el lote, como en la sede.
+    /// Sigue respondiendo hasta que la filial lo confirme con ese QR o código. Lo que ya marcó antes de
+    /// esta versión (por confirmar sin código) entra solo para generarle el código. Todo o nada.
+    /// Renovar y consultar el estado del código usan las mismas rutas que la sede.
     /// </summary>
-    Task<Result> EntregarEnFilialAsync(int envioId, UbicacionChoferRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
+    Task<Result<EntregaSedeResponse>> EntregarEnFilialAsync(EntregaLoteRequest request, DatosDispositivo dispositivo, CancellationToken ct = default);
 
     /// <summary>
     /// Quien entregó declaró que el chofer se llevó el envío sin confirmar: el chofer deja constancia

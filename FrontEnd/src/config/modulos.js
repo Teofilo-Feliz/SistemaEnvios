@@ -36,6 +36,13 @@ export const EXCLUIDO_DE_SIN_RESTRICCION = {
 };
 
 /**
+ * Lo de /filial que Global sí abre: "Recibir envíos", que no depende de una filial propia (el
+ * backend deja a Global recibir en cualquier filial) y es donde el superadministrador libera un lote
+ * tomado, como en la bandeja de Transportación.
+ */
+const PERMITIDO_A_SIN_RESTRICCION = ["/filial/recibir-chofer"];
+
+/**
  * Un usuario que el backend no supo clasificar: sin posición mapeada, sin rol de este sistema.
  *
  * Existe porque antes no se distinguía de SIN_RESTRICCION. El backend devuelve el perfil
@@ -145,7 +152,10 @@ function cubre(bases, ruta) {
 /** Si la ruta pertenece a algún módulo que este perfil puede abrir. */
 export function rutaPermitida(perfil, ruta) {
   const modulos = modulosDe(perfil);
-  if (!modulos) return !cubre(EXCLUIDO_DE_SIN_RESTRICCION.rutas, ruta);
+  if (!modulos)
+    return (
+      cubre(PERMITIDO_A_SIN_RESTRICCION, ruta) || !cubre(EXCLUIDO_DE_SIN_RESTRICCION.rutas, ruta)
+    );
   return cubre(modulos.rutas, ruta);
 }
 

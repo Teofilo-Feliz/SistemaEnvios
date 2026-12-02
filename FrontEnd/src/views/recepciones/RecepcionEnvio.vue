@@ -14,7 +14,12 @@ import { useUiStore } from "@/stores/uiStore";
 import Swal from "sweetalert2";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
 import { isInternalTransport } from "@/utils/transport";
-import { esEntregaDeTramite, rutaRecibirDeTramite } from "@/config/vistasTecnologia";
+import {
+  esEntregaDeTramite,
+  esRecepcionDelChoferEnFilial,
+  rutaRecibirDeTramite,
+  rutaRecibirDelChoferEnFilial,
+} from "@/config/vistasTecnologia";
 import { MAX_CARACTERES_MOTIVO, useReglasStore } from "@/stores/reglasStore";
 
 // Estados de RecepcionEquipo en el backend (EstadoRecepcionEquipoEnum).
@@ -135,6 +140,10 @@ async function load() {
     // la continúa. A este enlace se llega desde marcadores, el historial o una URL vieja.
     if (esEntregaDeTramite(codigoEstado, envio))
       return await router.replace(rutaRecibirDeTramite(envioId));
+    // Igual lo que el chofer trae a la filial: se recibe en "Recibir envíos" de la filial, con
+    // su QR o su código, o sin ellos con motivo (RecepcionService.EsDelChofer lo rechaza aquí).
+    if (esRecepcionDelChoferEnFilial(codigoEstado, envio))
+      return await router.replace(rutaRecibirDelChoferEnFilial(envioId));
     shipment.value = envio;
     locations.value = ubicaciones;
     recepcionCerrada.value = RECEPCION_CERRADA.includes(recepcion?.data?.estadoRecepcion);

@@ -773,6 +773,12 @@ public sealed class EntregaChoferService(
         if (vuelta.IsFailure) return vuelta;
         a.FechaEntregaDestino = null;
         a.FechaAlertaRecepcion = null;
+        // El QR y el código de esa entrega ya no sirven: la filial no tiene nada que confirmar.
+        a.TokenEntregaSede = null;
+        a.CodigoEntregaSede = null;
+        a.FechaCodigoEntregaSede = null;
+        a.VenceCodigoEntregaSede = null;
+        RecepcionSedeService.BorrarToma(a);
         registro.Registrar(envioId, TiposEventoCustodia.EntregaDeshecha, usuarioId, fecha, a.AsignacionChoferId,
             a.ChoferInternoId, observaciones: motivo);
         return await GuardarAsync(ct);

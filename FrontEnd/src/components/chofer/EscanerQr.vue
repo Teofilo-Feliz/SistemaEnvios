@@ -12,7 +12,10 @@ import "@/assets/styles/pantalla-movil.css";
 // soporte técnico, al recibir de Trámite) no tenga que salir de LogiTrack ni volver a iniciar
 // sesión en otro navegador.
 const props = defineProps({
-  /** Qué QR acepta (ver rutaDeQr): "chofer" (entregas y salidas) o "tecnologia" (Trámite). */
+  /**
+   * Qué QR acepta (ver rutaDeQr): "chofer" (entregas y salidas), "tecnologia" (Trámite) o "filial"
+   * (el chofer en la filial).
+   */
   destino: { type: String, default: "chofer" },
 });
 const emit = defineEmits(["cerrar"]);
@@ -25,9 +28,10 @@ function alLeer(resultado) {
   const ruta = rutaDeQr(resultado.data, props.destino);
   if (!ruta) {
     error.value =
-      props.destino === "tecnologia"
-        ? "Este código no es una entrega de Trámite y Archivo."
-        : "Este código no es una entrega de LogiTrack.";
+      {
+        tecnologia: "Este código no es una entrega de Trámite y Archivo.",
+        filial: "Este código no es una entrega del chofer en la filial.",
+      }[props.destino] ?? "Este código no es una entrega de LogiTrack.";
     return;
   }
   escaner?.stop();

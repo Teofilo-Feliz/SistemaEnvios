@@ -6,6 +6,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Casos;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Infrastructure.Services.Recepciones;
 using SistemaEnvios.Tests.Security;
 
@@ -44,15 +45,19 @@ public sealed class RecepcionPorQuienRecibeTests
         Assert.Equal(ErrorType.Forbidden, r.ErrorType);
     }
 
+    /// <summary>La filial de destino lo recibe, pero del chofer: en «Recibir envíos», no en la pantalla de recepciones.</summary>
     [Fact]
-    public async Task Vuelta_LaFilialDeDestino_SiRegistraSuRecepcion()
+    public async Task Vuelta_LaFilialDeDestino_SiRegistraSuRecepcion_DelChofer()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await e.EnvioAsync(EstadoEnvioCodigos.PendienteRecepcionFilial, DireccionEnvioEnum.HaciaFilial, equipos: 1);
 
-        var r = await Recepciones(db, Filial()).CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
+        var enRecepciones = await Recepciones(db, Filial()).CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
+        var r = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, envio.EnvioId, usuario: Filial());
 
+        Assert.Equal(ErrorType.Conflict, enRecepciones.ErrorType);
+        Assert.Equal(RecepcionFilialService.RecibirloDelChofer, enRecepciones.Error);
         Assert.True(r.IsSuccess, r.Error);
     }
 

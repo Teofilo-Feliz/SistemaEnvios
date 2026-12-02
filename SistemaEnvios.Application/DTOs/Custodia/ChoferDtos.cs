@@ -38,7 +38,7 @@ public sealed record EntregaPendienteChofer(
     DateTime FechaEntrega, DateTime? FechaPrimerEscaneo);
 
 /// <param name="Clave">"TRANSPORTACION" para todo lo que va hacia Tecnología; "UBICACION-{id}" por filial.</param>
-/// <param name="PermiteLote">Solo en Transportación: ahí todo llega al mismo sitio.</param>
+/// <param name="PermiteLote">Si se entregan varios de un toque: siempre (cada grupo es un solo destino, y en la filial va un QR por lote).</param>
 public sealed record GrupoDestinoChofer(
     string Clave, string Destino, bool PermiteLote, IReadOnlyList<EnvioChoferItem> Envios);
 

@@ -38,7 +38,7 @@ public sealed class AvisosFilialTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
 
-        var r = await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        var r = await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.True(r.IsSuccess, r.Error);
         var aviso = await db.Notificaciones.SingleAsync(x => x.Tipo == AvisosDeCustodia.TipoPorRecibirEnFilial);
@@ -57,7 +57,7 @@ public sealed class AvisosFilialTests
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         var otra = FakeUserContext.ConRoles(Guid.NewGuid(), "Administrador de Filial", 9999, "Administrador de Filial");
 
@@ -70,7 +70,7 @@ public sealed class AvisosFilialTests
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
         Assert.Single((await Campana(db, Filial())).Items);
 
         var r = await RecibirAsync(db, envio, EstadoRecepcionEquipoEnum.Verificado);
@@ -89,7 +89,7 @@ public sealed class AvisosFilialTests
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
         await Task.Delay(5);
         var deshecha = await EntregaChoferServiceTests.Servicio(db, FakeUserContext.Global(UsuarioTransportacion))
             .DeshacerEntregaEnFilialAsync(envio.EnvioId, new MotivoRequest { Motivo = "La marcó antes de llegar." });
@@ -97,7 +97,7 @@ public sealed class AvisosFilialTests
         Assert.Empty((await Campana(db, Filial())).Items);
         await Task.Delay(5);
 
-        var otra = await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        var otra = await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.True(otra.IsSuccess, otra.Error);
         Assert.Single((await Campana(db, Filial())).Items);
@@ -110,7 +110,7 @@ public sealed class AvisosFilialTests
         var e = await EscenarioCustodia.CrearAsync(db);
         await ParametrosSistemaServiceTests.SembrarAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         var r = await RecibirAsync(db, envio, EstadoRecepcionEquipoEnum.VerificadoConIncidencia);
 
@@ -120,7 +120,9 @@ public sealed class AvisosFilialTests
             avisos.Select(x => x.DestinatarioRol).Order());
         Assert.All(avisos, x => Assert.Equal("Equipos con problema al recibir en la filial", x.Titulo));
         Assert.All(avisos, x => Assert.Contains(envio.NumeroEnvio, x.Mensaje));
-        Assert.All(avisos, x => Assert.Contains("1 equipo con incidencia", x.Mensaje));
+        // Dice de quién y qué: la cadena se rompió en el tramo del chofer.
+        Assert.All(avisos, x => Assert.Contains("del chofer Ramón Castillo", x.Mensaje));
+        Assert.All(avisos, x => Assert.Contains("Equipos con problema: 1 dañado.", x.Mensaje));
         Assert.Contains((await Campana(db, Transportacion())).Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionFilial);
         Assert.Contains((await Campana(db, Tecnologia(db))).Items, x => x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionFilial);
         // El superadministrador lo ve una sola vez.
@@ -171,25 +173,18 @@ public sealed class AvisosFilialTests
         return envio;
     }
 
+    /// <summary>
+    /// La filial (su perfil, no un Global) lo recibe en «Recibir envíos»: con el código si el chofer
+    /// marcó la entrega; si no, con motivo. Con incidencia, el equipo llegó dañado.
+    /// </summary>
     private static async Task<Result> RecibirAsync(SistemaEnviosDbContext db, Envio envio, EstadoRecepcionEquipoEnum estado)
     {
-        var u = FakeUserContext.Global(EscenarioCustodia.UsuarioFilial);
-        var servicio = new RecepcionService(db, new UnitOfWork(db),
-            new CrearRecepcionRequestValidator(), new VerificarEquipoRequestValidator(),
-            new AsignarTecnicoRequestValidator(), u, AlcanceDePrueba.Crear(db, u),
-            new CasoEquipoService(db, new UnitOfWork(db), u, AlcanceDePrueba.Crear(db, u)));
-        var creada = await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
-        Assert.True(creada.IsSuccess, creada.Error);
-        foreach (var id in await db.EnvioEquipos.Where(x => x.EnvioId == envio.EnvioId).Select(x => x.EnvioEquipoId).ToListAsync())
-        {
-            var v = await servicio.VerificarEquipoAsync(new VerificarEquipoRequest
-            {
-                RecepcionId = creada.Value, EnvioEquipoId = id, Estado = estado,
-                Observaciones = estado == EstadoRecepcionEquipoEnum.Verificado ? null : "Llegó con la pantalla rota."
-            });
-            Assert.True(v.IsSuccess, v.Error);
-        }
-        return await servicio.CompletarAsync(creada.Value);
+        var resultado = estado == EstadoRecepcionEquipoEnum.Verificado ? ResultadoRecogidaEquipoEnum.Recibido : ResultadoRecogidaEquipoEnum.Danado;
+        var conCodigo = await db.AsignacionesChofer.AnyAsync(x => x.EnvioId == envio.EnvioId && x.Activa && x.TokenEntregaSede != null);
+        var r = conCodigo
+            ? await RecepcionFilialDePrueba.RecibirConCodigoAsync(db, envio.EnvioId, resultado, "Llegó con la pantalla rota.", Filial())
+            : await RecepcionFilialDePrueba.RecibirSinQrAsync(db, envio.EnvioId, resultado, "Llegó con la pantalla rota.", Filial());
+        return r.IsSuccess ? Result.Success() : Result.Failure(r.Error!, r.ErrorType);
     }
 
     private static async Task<PaginaResponse<NotificacionResponse>> Campana(SistemaEnviosDbContext db, IUserContext u)

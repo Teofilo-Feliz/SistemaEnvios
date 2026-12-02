@@ -99,6 +99,8 @@ public sealed class RecepcionService(
 
         if (Custodia.RecepcionTramiteService.EsDeTramite(envio.Direccion, envio.EstadoEnvio.Codigo, estrategiaEnvio))
             return Result<int>.Failure(Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite, ErrorType.Conflict);
+        if (EsDelChofer(envio.Direccion, envio.EstadoEnvio.Codigo))
+            return Result<int>.Failure(Custodia.RecepcionFilialService.RecibirloDelChofer, ErrorType.Conflict);
 
         if (!PermiteCrearRecepcion(envio.Direccion, envio.EstadoEnvio.Codigo, estrategiaEnvio))
             return Result<int>.Failure("El estado actual del envío no permite iniciar la recepción.", ErrorType.Conflict);
@@ -220,6 +222,8 @@ public sealed class RecepcionService(
         // También una recepción abierta antes del despliegue: se continúa solo por la vía nueva.
         if (Custodia.RecepcionTramiteService.EsDeTramite(recepcion.Envio.Direccion, recepcion.Envio.EstadoEnvio.Codigo, estrategia))
             return Result.Failure(Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite, ErrorType.Conflict);
+        if (EsDelChofer(recepcion.Envio.Direccion, recepcion.Envio.EstadoEnvio.Codigo))
+            return Result.Failure(Custodia.RecepcionFilialService.RecibirloDelChofer, ErrorType.Conflict);
 
         if (!PermiteVerificar(recepcion.Envio.Direccion, recepcion.Envio.EstadoEnvio.Codigo, estrategia))
             return Result.Failure("El estado actual del envío no permite verificar equipos.", ErrorType.Conflict);
@@ -322,6 +326,8 @@ public sealed class RecepcionService(
 
         if (await EsDeTramiteAsync(recepcion.EnvioId, cancellationToken))
             return Result.Failure(Custodia.RecepcionTramiteService.RecibirloEnRecibirDeTramite, ErrorType.Conflict);
+        if (EsDelChofer(recepcion.Envio.Direccion, recepcion.Envio.EstadoEnvio.Codigo))
+            return Result.Failure(Custodia.RecepcionFilialService.RecibirloDelChofer, ErrorType.Conflict);
 
         var totalEquipos = await db.EnvioEquipos.CountAsync(
             x => x.EnvioId == recepcion.EnvioId,
@@ -509,6 +515,16 @@ public sealed class RecepcionService(
             .FirstOrDefaultAsync(ct);
         return envio is not null && Custodia.RecepcionTramiteService.EsDeTramite(envio.Direccion, envio.Codigo, envio.Estrategia);
     }
+
+    /// <summary>
+    /// Lo que va hacia una filial y todavía no se recibe (en camino o entregado por el chofer): se
+    /// recibe en «Recibir envíos» de la filial, con el QR o el código del chofer, o sin ellos con
+    /// motivo (RecepcionFilialService). Aquí no, ni siquiera una recepción empezada antes: sería
+    /// recibir sin prueba de que el chofer estaba delante.
+    /// </summary>
+    private static bool EsDelChofer(DireccionEnvioEnum direccion, string codigoEstado) =>
+        direccion == DireccionEnvioEnum.HaciaFilial
+        && codigoEstado is EstadoEnvioCodigos.EnTransito or EstadoEnvioCodigos.PendienteRecepcionFilial;
 
     private Task<bool> EsFaltanteReportadoAsync(int envioEquipoId, CancellationToken ct) =>
         db.Incidencias.AnyAsync(x => x.EnvioEquipoId == envioEquipoId && x.Tipo == TiposIncidencia.Faltante, ct);

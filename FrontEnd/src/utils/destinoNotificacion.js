@@ -1,7 +1,7 @@
 import {
   RUTA_ASIGNAR_CHOFER,
   RUTA_RECEPCION_CHOFER,
-  RUTA_RECEPCIONES_FILIAL,
+  RUTA_RECIBIR_CHOFER_FILIAL,
   RUTA_RECIBIR_TRAMITE,
   RUTA_RESPALDO_TRAMITE,
   TIPO_POR_ASIGNAR_CHOFER,
@@ -12,6 +12,7 @@ import {
   TIPOS_A_RECEPCION_CHOFER,
   esEntregadoPorTramite,
   rutaRecibirDeTramite,
+  rutaRecibirDelChoferEnFilial,
   rutaTecnologiaSinConfirmar,
 } from "@/config/vistasTecnologia";
 
@@ -30,7 +31,8 @@ const conFocoEnCodigo = (ruta) =>
  * recoger es de Tecnología: lleva a donde se recibe (En revisión, sección de respaldo abierta).
  * Lo que el chofer dejó en la sede (por recibir o sin confirmar): a la bandeja, con el cursor en el
  * código (el problema al recibirlo, al detalle).
- * Lo que el chofer dejó en la filial: a Recepciones de la filial, donde se recibe.
+ * Lo que el chofer dejó en la filial: a "Recibir envíos" de la filial, con el envío y el cursor
+ * en el código.
  * Lo que Tecnología despachó hacia la filial: a "Asignar chofer a envíos", con el envío marcado.
  * Los avisos de TIPOS_A_PANTALLA_TRAMITE: Trámite y Archivo a su pantalla (no puede abrir el
  * detalle); Global, al detalle del envío.
@@ -44,7 +46,8 @@ export function destinoNotificacion(item, perfilNombre) {
     return conFocoEnCodigo(rutaRecibirDeTramite(item.envioId));
   if (item.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return RUTA_RESPALDO_TRAMITE;
   if (TIPOS_A_RECEPCION_CHOFER.includes(item.tipo)) return RUTA_RECEPCION_CHOFER;
-  if (item.tipo === TIPO_POR_RECIBIR_EN_FILIAL) return RUTA_RECEPCIONES_FILIAL;
+  if (item.tipo === TIPO_POR_RECIBIR_EN_FILIAL)
+    return `${rutaRecibirDelChoferEnFilial(item.envioId)}${item.envioId ? "&" : "?"}foco=codigo`;
   if (item.tipo === TIPO_POR_ASIGNAR_CHOFER)
     return item.envioId ? `${RUTA_ASIGNAR_CHOFER}?envio=${item.envioId}` : RUTA_ASIGNAR_CHOFER;
   if (item.tipo === TIPO_TECNOLOGIA_SIN_CONFIRMAR)
@@ -71,6 +74,8 @@ export function destinoDeVarias(items, perfilNombre) {
   }
   // "Recibir de Trámite" sin un envío pide el código de la entrega, que trae el lote completo.
   if (ruta === RUTA_RECIBIR_TRAMITE) return conFocoEnCodigo(ruta);
+  // Igual "Recibir envíos" de la filial: varios envíos, su bandeja con el cursor en el código.
+  if (ruta === RUTA_RECIBIR_CHOFER_FILIAL) return `${ruta}?foco=codigo`;
   // El detalle de un envío solo sirve para uno: varios distintos van a la lista.
   if (ruta.startsWith("/envios/")) return "/notificaciones";
   return ruta;

@@ -77,6 +77,8 @@ public static class DependencyInjection
         services.AddScoped<ITramiteService, TramiteService>();
         services.Configure<RecepcionSedeOpciones>(configuration.GetSection(RecepcionSedeOpciones.Seccion));
         services.AddScoped<IRecepcionSedeService, RecepcionSedeService>();
+        // La filial confirma la entrega del chofer como la sede (mismas opciones: nadie se confirma a sí mismo).
+        services.AddScoped<IRecepcionFilialService, RecepcionFilialService>();
         services.Configure<RecepcionTramiteOpciones>(configuration.GetSection(RecepcionTramiteOpciones.Seccion));
         services.AddScoped<IRecepcionTramiteService, RecepcionTramiteService>();
         services.AddScoped<IParametrosSistemaService, ParametrosSistemaService>();

@@ -89,7 +89,7 @@ const tarjetas = computed(() => [
     value: porRecibir.value,
     icon: PackageCheck,
     tone: "green",
-    ruta: "/filial/recepciones",
+    ruta: "/filial/recibir-chofer",
   },
 ]);
 

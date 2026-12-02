@@ -130,7 +130,7 @@ public sealed class ParametrosSistemaServiceTests
     }
 
     [Fact]
-    public async Task ListarCodigosQr_LosTresEnMinutosEnElOrdenDelFlujo()
+    public async Task ListarCodigosQr_LosCuatroEnMinutosEnElOrdenDelFlujo()
     {
         await using var db = await ContextoAsync();
         db.UsuariosReferencia.Add(new UsuarioReferencia
@@ -148,7 +148,7 @@ public sealed class ParametrosSistemaServiceTests
         Assert.All(r.Value!, x => Assert.Equal(("minutos", 5, 10080), (x.Unidad, x.Minimo, x.Maximo)));
         var sede = r.Value.Single(x => x.Codigo == ParametrosSistemaCodigos.MinVencimientoCodigoSede);
         Assert.Equal((30, "Ana Pérez"), (sede.Valor, sede.ModificadoPor));
-        // Cambiar uno no toca a los otros dos.
+        // Cambiar uno no toca a los otros.
         Assert.All(r.Value.Where(x => x != sede), x => Assert.Equal(1440, x.Valor));
     }
 
@@ -193,6 +193,8 @@ public sealed class ParametrosSistemaServiceTests
             // Sección Códigos QR (20261202_CodigosQrConfigurables.sql): 24 h cada uno, en minutos.
             Parametro(ParametrosSistemaCodigos.MinVencimientoQrChofer, 1440, "minutos", 5, 10080),
             Parametro(ParametrosSistemaCodigos.MinVencimientoCodigoSede, 1440, "minutos", 5, 10080),
+            // La filial confirma la entrega del chofer (20261205_EntregaFilialConQr.sql).
+            Parametro(ParametrosSistemaCodigos.MinVencimientoCodigoFilial, 1440, "minutos", 5, 10080),
             Parametro(ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia, 1440, "minutos", 5, 10080),
             Parametro(ParametrosSistemaCodigos.HorasAlertaRecepcionFilial, 4, "horas", 1, 72),
             Parametro(ParametrosSistemaCodigos.MinIntervaloRevisionAlertas, 5, "minutos", 1, 30),

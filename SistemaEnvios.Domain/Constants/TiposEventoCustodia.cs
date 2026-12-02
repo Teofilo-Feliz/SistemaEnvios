@@ -70,6 +70,14 @@ public static class TiposEventoCustodia
     /// </summary>
     public const string EscaneoLiberado = "ESCANEO_LIBERADO";
 
+    // Confirmación de la entrega del chofer en la filial (como la de la sede). El token, el código y
+    // la toma viven en las mismas columnas de AsignacionesChofer que la sede: una asignación es de un
+    // solo tramo, y la dirección del envío dice cuál es.
+    /// <summary>Alguien de la filial de destino tomó el QR (o el código) del lote que el chofer le entregó.</summary>
+    public const string EscaneoFilial = "ESCANEO_FILIAL";
+    /// <summary>La filial verificó y confirmó lo que el chofer le entregó (con QR, código o, sin ellos, con motivo).</summary>
+    public const string RecepcionFilial = "RECEPCION_FILIAL";
+
     /// <summary>Cada tipo en palabras, para el monitor, la línea de tiempo y el CSV.</summary>
     public static readonly IReadOnlyDictionary<string, string> Titulos = new Dictionary<string, string>
     {
@@ -102,7 +110,9 @@ public static class TiposEventoCustodia
         [CodigoRegenerado] = "Código de entrega mostrado por el superadministrador",
         [EscaneoSede] = "Escaneado en la sede",
         [EscaneoTecnologia] = "Escaneado en Tecnología",
-        [EscaneoLiberado] = "Código liberado"
+        [EscaneoLiberado] = "Código liberado",
+        [EscaneoFilial] = "Escaneado en la filial",
+        [RecepcionFilial] = "Recibido por la filial"
     };
 
     /// <summary>El título del tipo, o el código tal cual si es uno que no está en la lista.</summary>

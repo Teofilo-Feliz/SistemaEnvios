@@ -38,6 +38,8 @@ internal sealed class EscenarioCustodia
         (EstadoEnvioCodigos.EnPreparacionTecnologia, EstadoEnvioCodigos.DespachadoPorTecnologia),
         (EstadoEnvioCodigos.DespachadoPorTecnologia, EstadoEnvioCodigos.EnTransportacion),
         (EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.RecibidoEnFilial),
+        // La filial recibe con motivo lo que el chofer no marcó, con un equipo con problema.
+        (EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.RecibidoEnFilialConIncidencia),
         (EstadoEnvioCodigos.EnTransito, EstadoEnvioCodigos.IncidenciaEnTransportacion),
         (EstadoEnvioCodigos.IncidenciaEnTransportacion, EstadoEnvioCodigos.EnTransito),
         (EstadoEnvioCodigos.EnFilial, EstadoEnvioCodigos.DespachadoTransportePrivado),

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using SistemaEnvios.Application.DTOs.Recepciones;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Validators.Recepciones;
@@ -10,6 +11,7 @@ using SistemaEnvios.Infrastructure.Security;
 using SistemaEnvios.Infrastructure.Services.Casos;
 using SistemaEnvios.Infrastructure.Services.Recepciones;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Custodia;
 
 namespace SistemaEnvios.Tests.Services;
 
@@ -87,13 +89,7 @@ public sealed class RecepcionConIncidenciaTests
         foreach (var t in db.TransicionesEstadoEnvio) t.Activo = false;
         await db.SaveChangesAsync();
 
-        var servicio = Servicio(db);
-        var recepcionId = (await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = e.EnvioId })).Value;
-        await servicio.VerificarEquipoAsync(new VerificarEquipoRequest
-        {
-            RecepcionId = recepcionId, EnvioEquipoId = e.EnvioEquipoId, Estado = EstadoRecepcionEquipoEnum.Verificado
-        });
-        var resultado = await servicio.CompletarAsync(recepcionId);
+        var resultado = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, e.EnvioId, usuario: FakeUserContext.Global(UsuarioId));
 
         Assert.True(resultado.IsFailure);
         Assert.Contains("En tránsito", resultado.Error);
@@ -110,35 +106,20 @@ public sealed class RecepcionConIncidenciaTests
         db.EnvioEquipos.First().EnvioEquipoId,
         db.EstadosEnvio.ToDictionary(x => x.Codigo));
 
+    /// <summary>La filial lo recibe en «Recibir envíos»: con incidencia es un equipo dañado.</summary>
     private static async Task CompletarAsync(SistemaEnviosDbContext db, Contexto e, EstadoRecepcionEquipoEnum estado)
     {
-        var servicio = Servicio(db);
-        var recepcionId = (await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = e.EnvioId })).Value;
-        await servicio.VerificarEquipoAsync(new VerificarEquipoRequest
-        {
-            RecepcionId = recepcionId,
-            EnvioEquipoId = e.EnvioEquipoId,
-            Estado = estado,
-            Observaciones = estado == EstadoRecepcionEquipoEnum.VerificadoConIncidencia ? "Llegó con la pantalla partida." : null,
-        });
-        var resultado = await servicio.CompletarAsync(recepcionId);
+        var resultado = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, e.EnvioId,
+            estado == EstadoRecepcionEquipoEnum.VerificadoConIncidencia ? ResultadoRecogidaEquipoEnum.Danado : ResultadoRecogidaEquipoEnum.Recibido,
+            "Llegó con la pantalla partida.", FakeUserContext.Global(UsuarioId));
         Assert.True(resultado.IsSuccess, resultado.Error);
-    }
-
-    private static RecepcionService Servicio(SistemaEnviosDbContext db)
-    {
-        IUserContext u = FakeUserContext.Global(UsuarioId);
-        var alcance = AlcanceDePrueba.Crear(db, u);
-        return new RecepcionService(db, new UnitOfWork(db),
-            new CrearRecepcionRequestValidator(), new VerificarEquipoRequestValidator(),
-            new AsignarTecnicoRequestValidator(), u, alcance,
-            new CasoEquipoService(db, new UnitOfWork(db), u, alcance));
     }
 
     private static async Task<SistemaEnviosDbContext> SembrarAsync()
     {
         var db = new SistemaEnviosDbContext(new DbContextOptionsBuilder<SistemaEnviosDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
         var tecnologia = new Ubicacion { Nombre = "Tecnología", CodigoCentro = "TEC", Tipo = TipoUbicacionEnum.Tecnologia, Activo = true };
         var filial = new Ubicacion { Nombre = "Azua", CodigoCentro = "F01", FilialExternaId = 1, Tipo = TipoUbicacionEnum.Filial, Activo = true };

@@ -17,14 +17,15 @@ public sealed class VigenciaCodigoTests
     private static readonly DateTime Desde = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void Constantes_TresCodigosEnSuSeccion()
+    public void Constantes_CuatroCodigosEnSuSeccion()
     {
         Assert.Equal("MIN_VENCIMIENTO_QR_CHOFER", ParametrosSistemaCodigos.MinVencimientoQrChofer);
         Assert.Equal("MIN_VENCIMIENTO_CODIGO_SEDE", ParametrosSistemaCodigos.MinVencimientoCodigoSede);
+        Assert.Equal("MIN_VENCIMIENTO_CODIGO_FILIAL", ParametrosSistemaCodigos.MinVencimientoCodigoFilial);
         Assert.Equal("MIN_VENCIMIENTO_CODIGO_TECNOLOGIA", ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia);
         Assert.Equal(
             [ParametrosSistemaCodigos.MinVencimientoQrChofer, ParametrosSistemaCodigos.MinVencimientoCodigoSede,
-                ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia],
+                ParametrosSistemaCodigos.MinVencimientoCodigoFilial, ParametrosSistemaCodigos.MinVencimientoCodigoTecnologia],
             ParametrosSistemaCodigos.DeCodigosQr);
         Assert.Empty(ParametrosSistemaCodigos.DeCodigosQr.Intersect(ParametrosSistemaCodigos.DeGlpi));
         Assert.Equal("CODIGOS_QR", SeccionesConfiguracion.CodigosQr);

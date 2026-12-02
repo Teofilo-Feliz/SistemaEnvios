@@ -221,7 +221,7 @@ public static class AvisosDeCustodia
         EnvioId = envio.EnvioId,
         Tipo = TipoPorRecibirEnFilial,
         Titulo = "Entrega del chofer por recibir",
-        Mensaje = Recortar($"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en {filial}. Revisa los equipos y recíbelos en Recepciones."),
+        Mensaje = Recortar($"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en {filial}. Revisa los equipos y recíbelos con el código de su teléfono."),
         DestinatarioRol = DestinoFilial,
         FechaCreacion = fecha
     };
@@ -232,10 +232,16 @@ public static class AvisosDeCustodia
     /// vista por tiempo (HORAS_AVISO_PROBLEMA_TECNOLOGIA), como el problema al recibir en Tecnología.
     /// </summary>
     /// <param name="conIncidencia">Cuántos equipos se marcaron con incidencia.</param>
-    public static IEnumerable<Notificacion> ProblemaEnRecepcionFilial(Envio envio, string filial, int conIncidencia, DateTime fecha)
+    /// <param name="chofer">Al recibir del chofer: quién lo trajo (el tramo donde se rompió la cadena).</param>
+    /// <param name="resumen">Lo encontrado, ya contado ("1 faltante y 1 dañado"). Sin él, se cuentan equipos.</param>
+    public static IEnumerable<Notificacion> ProblemaEnRecepcionFilial(
+        Envio envio, string filial, int conIncidencia, DateTime fecha, string? chofer = null, string? resumen = null)
     {
         var equipos = conIncidencia == 1 ? "1 equipo con incidencia" : $"{conIncidencia} equipos con incidencia";
-        var mensaje = Recortar($"{filial} recibió el envío {envio.NumeroEnvio} con {equipos}. Revisa el detalle de la recepción.");
+        var delChofer = chofer is null ? "" : $" del chofer {chofer}";
+        var mensaje = Recortar(resumen is null
+            ? $"{filial} recibió el envío {envio.NumeroEnvio}{delChofer} con {equipos}. Revisa el detalle de la recepción."
+            : $"{filial} recibió el envío {envio.NumeroEnvio}{delChofer}. Equipos con problema: {resumen}.");
         return new[] { DestinoTransportacion, DestinoTecnologia }.Select(destino => new Notificacion
         {
             EnvioId = envio.EnvioId,

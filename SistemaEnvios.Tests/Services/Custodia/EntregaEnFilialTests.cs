@@ -31,7 +31,7 @@ public sealed class EntregaEnFilialTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
 
-        var r = await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        var r = await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(EstadoEnvioCodigos.PendienteRecepcionFilial, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
@@ -44,7 +44,7 @@ public sealed class EntregaEnFilialTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
 
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         var asignacion = await db.AsignacionesChofer.SingleAsync();
         Assert.True(asignacion.Activa);
@@ -62,7 +62,7 @@ public sealed class EntregaEnFilialTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
 
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest { Latitud = 18.45m, Longitud = -70.73m }, Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId], Latitud = 18.45m, Longitud = -70.73m }, Flota);
 
         var evento = await db.EventosCustodia.SingleAsync(x => x.Tipo == TiposEventoCustodia.EntregaEnDestino);
         Assert.Equal(18.45m, evento.Latitud);
@@ -76,10 +76,10 @@ public sealed class EntregaEnFilialTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e, DireccionEnvioEnum.HaciaTecnologia);
 
-        var r = await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        var r = await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
-        Assert.Equal("El envío no está en camino hacia una filial a tu cargo.", r.Error);
+        Assert.Equal($"El envío {envio.NumeroEnvio} no puede entregarse en la filial: va hacia la sede, no hacia una filial.", r.Error);
     }
 
     [Fact]
@@ -88,9 +88,9 @@ public sealed class EntregaEnFilialTests
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
-        var r = await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        var r = await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
     }
@@ -102,7 +102,7 @@ public sealed class EntregaEnFilialTests
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e, chofer: e.OtroChofer);
 
-        var r = await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        var r = await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
         Assert.Equal(EstadoEnvioCodigos.EnTransito, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
@@ -114,7 +114,7 @@ public sealed class EntregaEnFilialTests
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
         var envio = await EnCaminoAFilialAsync(e);
-        await Chofer(db).EntregarEnFilialAsync(envio.EnvioId, new UbicacionChoferRequest(), Flota);
+        await Chofer(db).EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         var r = await RecibirTodoAsync(db, envio);
 
@@ -154,24 +154,14 @@ public sealed class EntregaEnFilialTests
         return envio;
     }
 
+    /// <summary>La filial lo recibe en «Recibir envíos»: con su código si el chofer marcó la entrega; si no, con motivo.</summary>
     private static async Task<Result> RecibirTodoAsync(SistemaEnviosDbContext db, Envio envio)
     {
-        var u = FakeUserContext.Global(EscenarioCustodia.UsuarioFilial);
-        var servicio = new RecepcionService(db, new UnitOfWork(db),
-            new CrearRecepcionRequestValidator(), new VerificarEquipoRequestValidator(),
-            new AsignarTecnicoRequestValidator(), u, AlcanceDePrueba.Crear(db, u),
-            new CasoEquipoService(db, new UnitOfWork(db), u, AlcanceDePrueba.Crear(db, u)));
-        var creada = await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = envio.EnvioId });
-        Assert.True(creada.IsSuccess, creada.Error);
-        foreach (var id in await db.EnvioEquipos.Where(x => x.EnvioId == envio.EnvioId).Select(x => x.EnvioEquipoId).ToListAsync())
-        {
-            var v = await servicio.VerificarEquipoAsync(new VerificarEquipoRequest
-            {
-                RecepcionId = creada.Value, EnvioEquipoId = id, Estado = EstadoRecepcionEquipoEnum.Verificado
-            });
-            Assert.True(v.IsSuccess, v.Error);
-        }
-        return await servicio.CompletarAsync(creada.Value);
+        var conCodigo = await db.AsignacionesChofer.AnyAsync(x => x.EnvioId == envio.EnvioId && x.Activa && x.TokenEntregaSede != null);
+        var r = conCodigo
+            ? await RecepcionFilialDePrueba.RecibirConCodigoAsync(db, envio.EnvioId)
+            : await RecepcionFilialDePrueba.RecibirSinQrAsync(db, envio.EnvioId);
+        return r.IsSuccess ? Result.Success() : Result.Failure(r.Error!, r.ErrorType);
     }
 
     private static ChoferService Chofer(SistemaEnviosDbContext db) =>

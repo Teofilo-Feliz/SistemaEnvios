@@ -18,6 +18,10 @@ internal static class CierreRecepcion
 {
     /// <param name="recepcion">Con <c>Envio</c> y <c>Envio.EstadoEnvio</c> cargados y rastreados.</param>
     /// <param name="observacionHistorial">Texto del historial del paso final; null usa el de siempre.</param>
+    /// <param name="problemas">
+    /// Al recibir del chofer en la filial: quién lo trajo y lo encontrado ya contado ("1 faltante y
+    /// 1 dañado"), para el aviso de problema. Null en la recepción de siempre: el aviso cuenta equipos.
+    /// </param>
     public static async Task<Result> AplicarAsync(
         SistemaEnviosDbContext db,
         Recepcion recepcion,
@@ -25,7 +29,8 @@ internal static class CierreRecepcion
         DateTime fecha,
         string? observacionHistorial,
         ICasoEquipoService casos,
-        CancellationToken ct)
+        CancellationToken ct,
+        ProblemasAlRecibir? problemas = null)
     {
         var recepcionId = recepcion.RecepcionId;
         var conIncidencia = await db.RecepcionEquipos.AnyAsync(
@@ -110,7 +115,8 @@ internal static class CierreRecepcion
             var filial = await db.Ubicaciones.AsNoTracking()
                 .Where(x => x.UbicacionId == recepcion.Envio.UbicacionDestinoId)
                 .Select(x => x.Nombre).SingleAsync(ct);
-            db.Notificaciones.AddRange(Custodia.AvisosDeCustodia.ProblemaEnRecepcionFilial(recepcion.Envio, filial, conProblema, fecha));
+            db.Notificaciones.AddRange(Custodia.AvisosDeCustodia.ProblemaEnRecepcionFilial(
+                recepcion.Envio, filial, conProblema, fecha, problemas?.Chofer, problemas?.Resumen));
         }
 
         db.HistorialEstadosEnvio.Add(new HistorialEstadoEnvio
@@ -151,3 +157,8 @@ internal static class CierreRecepcion
         return Result.Success();
     }
 }
+
+/// <summary>Lo que se encontró al recibir del chofer en la filial, para el aviso de problema.</summary>
+/// <param name="Chofer">Quién lo trajo; null si no venía con chofer.</param>
+/// <param name="Resumen">Lo encontrado, ya contado ("1 faltante y 1 dañado"); null si no hubo nada nuevo.</param>
+internal sealed record ProblemasAlRecibir(string? Chofer, string? Resumen);

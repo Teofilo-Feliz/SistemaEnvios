@@ -59,7 +59,7 @@ public sealed class ChoferServiceTests
         Assert.Equal("Transportación", transportacion.Destino);
         Assert.Equal(ida.EnvioId, Assert.Single(transportacion.Envios).EnvioId);
         var filial = r.Value.Grupos.Single(x => x.Clave != "TRANSPORTACION");
-        Assert.False(filial.PermiteLote);
+        Assert.True(filial.PermiteLote);
         Assert.Equal("Filial La Vega", filial.Destino);
         Assert.Equal(vuelta.EnvioId, Assert.Single(filial.Envios).EnvioId);
     }

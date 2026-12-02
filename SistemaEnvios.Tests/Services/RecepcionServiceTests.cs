@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using SistemaEnvios.Application.Validators.Recepciones;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
@@ -7,12 +8,20 @@ using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Casos;
 using SistemaEnvios.Infrastructure.Security;
 using SistemaEnvios.Infrastructure.Services.Recepciones;
+using SistemaEnvios.Application.DTOs.Tramite;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Custodia;
 
 namespace SistemaEnvios.Tests.Services;
 
 public sealed class RecepcionServiceTests
 {
+    /// <summary>
+    /// Una recepción empezada en la pantalla de siempre (antes de «Recibir envíos») se termina
+    /// allí: lo ya verificado no se vuelve a pedir, y al cerrar los equipos pasan al destino y se
+    /// liberan sus reservas. La pantalla de siempre ya no la completa.
+    /// </summary>
     [Fact]
     public async Task CompletarRecepcion_MueveEquiposAlDestinoYLiberaReservas()
     {
@@ -82,9 +91,14 @@ public sealed class RecepcionServiceTests
             });
         await db.SaveChangesAsync();
 
-        var resultado = await CrearServicio(db, usuarioId).CompletarAsync(recepcion.RecepcionId);
+        var enLaPantallaDeSiempre = await CrearServicio(db, usuarioId).CompletarAsync(recepcion.RecepcionId);
+        var resultado = await RecepcionFilialDePrueba.Servicio(db, FakeUserContext.Global(usuarioId)).RecibirAsync(
+            RecepcionFilialDePrueba.Pedido(ViaRecepcionFilialEnum.SinQr, null, RecepcionFilialDePrueba.Motivo,
+                new RecogerEnvioRequest { EnvioId = envio.EnvioId, Equipos = [] }),
+            RecepcionFilialDePrueba.Telefono);
 
-        Assert.True(resultado.IsSuccess);
+        Assert.Equal(RecepcionFilialService.RecibirloDelChofer, enLaPantallaDeSiempre.Error);
+        Assert.True(resultado.IsSuccess, resultado.Error);
         Assert.Equal(destino.UbicacionId, equipo.UbicacionActualId);
         Assert.Empty(await db.ReservasEquipoEnvio.ToListAsync());
         Assert.Equal(estadoFinal.EstadoEnvioId, envio.EstadoEnvioId);
@@ -103,5 +117,6 @@ public sealed class RecepcionServiceTests
     private static SistemaEnviosDbContext CrearContexto() => new(
         new DbContextOptionsBuilder<SistemaEnviosDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
 }

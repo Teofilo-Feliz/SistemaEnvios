@@ -15,7 +15,9 @@ using SistemaEnvios.Infrastructure.Security;
 using SistemaEnvios.Infrastructure.Services.Estados;
 using SistemaEnvios.Infrastructure.Services.Recepciones;
 using SistemaEnvios.Infrastructure.Services.Transportes;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Tests.Security;
+using SistemaEnvios.Tests.Services.Custodia;
 
 namespace SistemaEnvios.Tests.Services;
 
@@ -98,14 +100,22 @@ public sealed class FlujoHaciaFilialTests
         Assert.Empty(await db.Notificaciones.Where(x => x.EnvioId == e.Envio.EnvioId).ToListAsync());
     }
 
+    /// <summary>
+    /// Lo que viene hacia una filial lo trae un chofer: la pantalla de recepciones de siempre ya no lo
+    /// recibe (lo manda a «Recibir envíos»), y allí la filial lo recibe aunque el chofer no haya
+    /// marcado la entrega, indicando el motivo.
+    /// </summary>
     [Fact]
-    public async Task LaFilialRecibeDirectamenteDesdeEnTransito()
+    public async Task LaFilialRecibeDirectamenteDesdeEnTransito_EnRecibirDelChofer()
     {
         await using var db = CrearContexto();
         var e = await SembrarAsync(db, EstadoEnvioCodigos.EnTransito);
 
-        var resultado = await Recepciones(db).CrearAsync(new CrearRecepcionRequest { EnvioId = e.Envio.EnvioId });
+        var viejo = await Recepciones(db).CrearAsync(new CrearRecepcionRequest { EnvioId = e.Envio.EnvioId });
+        var resultado = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, e.Envio.EnvioId, usuario: FakeUserContext.Global(UsuarioId));
 
+        Assert.Equal(ErrorType.Conflict, viejo.ErrorType);
+        Assert.Equal(RecepcionFilialService.RecibirloDelChofer, viejo.Error);
         Assert.True(resultado.IsSuccess, resultado.Error);
     }
 
@@ -114,16 +124,8 @@ public sealed class FlujoHaciaFilialTests
     {
         await using var db = CrearContexto();
         var e = await SembrarAsync(db, EstadoEnvioCodigos.EnTransito);
-        var servicio = Recepciones(db);
-        var recepcionId = (await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = e.Envio.EnvioId })).Value;
-        await servicio.VerificarEquipoAsync(new VerificarEquipoRequest
-        {
-            RecepcionId = recepcionId,
-            EnvioEquipoId = e.EnvioEquipoId,
-            Estado = EstadoRecepcionEquipoEnum.Verificado,
-        });
 
-        var resultado = await servicio.CompletarAsync(recepcionId);
+        var resultado = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, e.Envio.EnvioId, usuario: FakeUserContext.Global(UsuarioId));
 
         Assert.True(resultado.IsSuccess, resultado.Error);
         Assert.Equal(e.Estados[EstadoEnvioCodigos.RecibidoEnFilial].EstadoEnvioId, e.Envio.EstadoEnvioId);
@@ -134,22 +136,14 @@ public sealed class FlujoHaciaFilialTests
     {
         await using var db = CrearContexto();
         var e = await SembrarAsync(db, EstadoEnvioCodigos.EnTransito);
-        var servicio = Recepciones(db);
-        var recepcionId = (await servicio.CrearAsync(new CrearRecepcionRequest { EnvioId = e.Envio.EnvioId })).Value;
-        await servicio.VerificarEquipoAsync(new VerificarEquipoRequest
-        {
-            RecepcionId = recepcionId,
-            EnvioEquipoId = e.EnvioEquipoId,
-            Estado = EstadoRecepcionEquipoEnum.VerificadoConIncidencia,
-            Observaciones = "Llegó con la pantalla rota.",
-        });
 
-        var resultado = await servicio.CompletarAsync(recepcionId);
+        var resultado = await RecepcionFilialDePrueba.RecibirSinQrAsync(db, e.Envio.EnvioId,
+            ResultadoRecogidaEquipoEnum.Danado, "Llegó con la pantalla rota.", FakeUserContext.Global(UsuarioId));
 
         Assert.True(resultado.IsSuccess, resultado.Error);
         // El estado lo dice: quien mira la lista no debe abrir la recepción para enterarse.
         Assert.Equal(e.Estados[EstadoEnvioCodigos.RecibidoEnFilialConIncidencia].EstadoEnvioId, e.Envio.EstadoEnvioId);
-        var recepcion = await db.Recepciones.FirstAsync(x => x.RecepcionId == recepcionId);
+        var recepcion = await db.Recepciones.FirstAsync(x => x.EnvioId == e.Envio.EnvioId);
         Assert.Equal(EstadoRecepcionEnum.CompletadaConIncidencia, recepcion.EstadoRecepcion);
     }
 

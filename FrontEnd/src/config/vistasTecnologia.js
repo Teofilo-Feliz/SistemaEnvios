@@ -34,11 +34,20 @@ export const RUTA_RECEPCION_CHOFER = "/transportacion/recepcion-chofer?foco=codi
 export const TIPOS_A_RECEPCION_CHOFER = ["SEDE_POR_RECIBIR", "SEDE_SIN_CONFIRMAR"];
 
 /**
- * Aviso a la filial de que el chofer marcó la entrega (FILIAL_POR_RECIBIR): lleva a Recepciones,
- * donde se verifican los equipos y se recibe.
+ * Lo que el chofer trae a la filial se recibe en "Recibir envíos" de la filial, con su QR o su
+ * código; sin ellos, con motivo. El aviso de que el chofer marcó la entrega (FILIAL_POR_RECIBIR)
+ * lleva ahí con el envío y el cursor en el código. Recepciones y la recepción individual también
+ * mandan ahí lo que viene hacia la filial (EN_TRANSITO o PENDIENTE_RECEPCION_FILIAL): el servidor
+ * ya no lo recibe por la recepción de siempre (RecepcionService.EsDelChofer).
  */
-export const RUTA_RECEPCIONES_FILIAL = "/filial/recepciones";
+export const RUTA_RECIBIR_CHOFER_FILIAL = "/filial/recibir-chofer";
 export const TIPO_POR_RECIBIR_EN_FILIAL = "FILIAL_POR_RECIBIR";
+export const rutaRecibirDelChoferEnFilial = (envioId) =>
+  envioId ? `${RUTA_RECIBIR_CHOFER_FILIAL}?envio=${envioId}` : RUTA_RECIBIR_CHOFER_FILIAL;
+export const ESTADOS_RECIBIR_DEL_CHOFER = ["EN_TRANSITO", "PENDIENTE_RECEPCION_FILIAL"];
+export const esRecepcionDelChoferEnFilial = (codigoEstado, { direccion } = {}) =>
+  ESTADOS_RECIBIR_DEL_CHOFER.includes(codigoEstado) &&
+  (direccion === 2 || String(direccion).toLowerCase() === "haciafilial");
 
 /**
  * Aviso a Transportación de que Tecnología despachó un envío hacia la filial: lleva a "Asignar

@@ -23,6 +23,11 @@ const CODIGOS = {
     ayuda:
       "El QR o código que el chofer muestra en la sede para que Transportación confirme la entrega. Si vence, el chofer genera uno nuevo.",
   },
+  MIN_VENCIMIENTO_CODIGO_FILIAL: {
+    titulo: "Código del chofer en la filial",
+    ayuda:
+      "El QR o código que el chofer muestra en la filial para que la filial confirme la entrega. Si vence, el chofer genera uno nuevo.",
+  },
   MIN_VENCIMIENTO_CODIGO_TECNOLOGIA: {
     titulo: "Código de Trámite en Tecnología",
     ayuda:

@@ -97,10 +97,11 @@ const routes = [
         meta: { permission: "envios.consultar", title: "Equipos fuera de la filial" },
       },
       {
+        // La lista de antes: ahora se recibe todo en "Recibir envíos". Se deja la ruta para los
+        // enlaces y marcadores que la usaban.
         path: "filial/recepciones",
         name: "filial-receptions",
-        component: () => import("@/views/filial/FilialRecepciones.vue"),
-        meta: { permission: "recepciones.gestionar" },
+        redirect: "/filial/recibir-chofer",
       },
       {
         path: "envios/:id/editar",
@@ -211,6 +212,15 @@ const routes = [
         name: "filial",
         component: () => import("@/views/filial/FilialDashboard.vue"),
         meta: { permission: "envios.consultar", title: "Dashboard" },
+      },
+      {
+        // La filial confirma lo que el chofer le dejó: con el QR de su teléfono (?token=), con el
+        // código corto (?codigo= o escrito aquí) o sin ellos (?envios=1,2, con motivo). Sin nada,
+        // la bandeja. El QR lo abre la cámara del teléfono sin pasar por el menú.
+        path: "filial/recibir-chofer",
+        name: "filial-recibir-chofer",
+        component: () => import("@/views/filial/FilialRecibirChofer.vue"),
+        meta: { permission: "recepciones.gestionar", title: "Recibir envíos" },
       },
       {
         path: "filial/recepciones/:envioId",
@@ -456,14 +466,16 @@ router.beforeEach(async (to) => {
   if (to.name === "inicio" || to.name === "no-encontrado") return { path: auth.moduloInicio };
 
   // QR de un solo uso: abrir el QR o su código sin permiso lo rechaza el servidor, que registra el
-  // intento (ESCANEO_NO_AUTORIZADO). Por eso estas dos pantallas, solo cuando traen el QR o el
+  // intento (ESCANEO_NO_AUTORIZADO). Por eso estas pantallas, solo cuando traen el QR o el
   // código, pasan con cualquier sesión: la vista muestra el 403 del servidor con "Volver" y no ve
   // nada del lote. Sin ?token=/?codigo= (bandeja, ?envios=) siguen el perfil y el permiso de siempre.
   // La sede solo admite ?token=: su código se escribe en la bandeja.
   const conValor = (k) => typeof to.query[k] === "string" && to.query[k].trim() !== "";
+  const conQrOCodigo = conValor("token") || conValor("codigo");
   const abreQr =
     (to.path === "/transportacion/recibir" && conValor("token")) ||
-    (to.path === "/tecnologia/recibir-tramite" && (conValor("token") || conValor("codigo")));
+    (to.path === "/tecnologia/recibir-tramite" && conQrOCodigo) ||
+    (to.path === "/filial/recibir-chofer" && conQrOCodigo);
   if (abreQr) return true;
 
   // Cada perfil trabaja dentro de su módulo. Ocultarlo del menú no basta: la URL escrita a

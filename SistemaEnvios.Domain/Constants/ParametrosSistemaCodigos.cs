@@ -24,6 +24,13 @@ public static class ParametrosSistemaCodigos
     /// </summary>
     public const string MinVencimientoCodigoTecnologia = "MIN_VENCIMIENTO_CODIGO_TECNOLOGIA";
 
+    /// <summary>
+    /// Minutos que sirven el QR y el código corto que el chofer muestra en la filial para que la
+    /// filial confirme lo que le entregó. Vencidos, el chofer los renueva o la filial recibe con
+    /// motivo. Sección Códigos QR.
+    /// </summary>
+    public const string MinVencimientoCodigoFilial = "MIN_VENCIMIENTO_CODIGO_FILIAL";
+
     /// <summary>Horas desde que el chofer entregó en la filial sin que la filial reciba.</summary>
     public const string HorasAlertaRecepcionFilial = "HORAS_ALERTA_RECEPCION_FILIAL";
 
@@ -124,7 +131,8 @@ public static class ParametrosSistemaCodigos
     /// Los vencimientos de los códigos, cada uno con su tiempo: sección Códigos QR de Configuración,
     /// no las alertas. En este orden se muestran.
     /// </summary>
-    public static readonly string[] DeCodigosQr = [MinVencimientoQrChofer, MinVencimientoCodigoSede, MinVencimientoCodigoTecnologia];
+    public static readonly string[] DeCodigosQr =
+        [MinVencimientoQrChofer, MinVencimientoCodigoSede, MinVencimientoCodigoFilial, MinVencimientoCodigoTecnologia];
 
     /// <summary>Los tiempos de la sección GLPI que se editan como número (el interruptor no). En este orden se muestran.</summary>
     public static readonly string[] TiemposGlpi =

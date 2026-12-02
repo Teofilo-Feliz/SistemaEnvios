@@ -98,7 +98,7 @@ public sealed class RecepcionSedeConsultaTests
         await EnCaminoAsync(e, e.Chofer, DireccionEnvioEnum.HaciaFilial);
         var enFilial = await EnCaminoAsync(e, e.Chofer, DireccionEnvioEnum.HaciaFilial);
         Assert.True((await CambioDeChoferEnRutaTests.Choferes(db, CambioDeChoferEnRutaTests.ChoferRamon())
-            .EntregarEnFilialAsync(enFilial.EnvioId, new UbicacionChoferRequest(), Flota)).IsSuccess);
+            .EntregarEnFilialAsync(new EntregaLoteRequest { EnvioIds = [enFilial.EnvioId] }, Flota)).IsSuccess);
 
         var r = await Servicio(db).ObtenerPendientesAsync();
 
