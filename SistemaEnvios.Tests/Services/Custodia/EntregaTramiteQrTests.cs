@@ -116,7 +116,7 @@ public sealed class EntregaTramiteQrTests
         db.ChangeTracker.Clear();
         reloj.Avanzar(TimeSpan.FromMinutes(90));
 
-        var r = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value!.Token);
+        var r = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value!.Token, liberar: false);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(entrega.Value.Token, r.Value!.Token);
@@ -142,7 +142,7 @@ public sealed class EntregaTramiteQrTests
         // En el instante exacto del vencimiento ya no vale.
         reloj.Avanzar(TimeSpan.FromHours(2));
 
-        var r = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value!.Token);
+        var r = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value!.Token, liberar: false);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.NotEqual(entrega.Value.Token, r.Value!.Token);
@@ -161,7 +161,7 @@ public sealed class EntregaTramiteQrTests
             Assert.Equal(Inicio, x.FechaEntrega);
         });
         // El token viejo ya no sirve para renovar.
-        var viejo = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value.Token);
+        var viejo = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value.Token, liberar: false);
         Assert.Equal(ErrorType.NotFound, viejo.ErrorType);
     }
 
@@ -175,7 +175,7 @@ public sealed class EntregaTramiteQrTests
         var entrega = await Servicio(db).EntregarAsync(Entrega(envio), Telefono);
         db.ChangeTracker.Clear();
 
-        var r = await Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis).RenovarEntregaAsync(entrega.Value!.Token);
+        var r = await Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis).RenovarEntregaAsync(entrega.Value!.Token, liberar: false);
         var porEnvio = await Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis).RenovarEntregaPorEnvioAsync(envio.EnvioId);
 
         Assert.Equal(ErrorType.Forbidden, r.ErrorType);
@@ -197,8 +197,8 @@ public sealed class EntregaTramiteQrTests
         db.ChangeTracker.Clear();
 
         // Luis (el dueño del traslado) y Ana (quien entregó en su nombre) pueden volver a mostrarlo.
-        var dueno = await Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis).RenovarEntregaAsync(entrega.Value!.Token);
-        var quienEntrego = await Servicio(db).RenovarEntregaAsync(entrega.Value.Token);
+        var dueno = await Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis).RenovarEntregaAsync(entrega.Value!.Token, liberar: false);
+        var quienEntrego = await Servicio(db).RenovarEntregaAsync(entrega.Value.Token, liberar: false);
 
         Assert.True(dueno.IsSuccess, dueno.Error);
         Assert.Equal(entrega.Value.Token, dueno.Value!.Token);
@@ -226,7 +226,7 @@ public sealed class EntregaTramiteQrTests
         reloj.Avanzar(TimeSpan.FromHours(25));
         TramiteService Global() => Servicio(db, SuperAdmin, "Super Admin", rol: RolGlobal, reloj: reloj);
 
-        var porToken = await Global().RenovarEntregaAsync(entrega.Value!.Token);
+        var porToken = await Global().RenovarEntregaAsync(entrega.Value!.Token, liberar: false);
         db.ChangeTracker.Clear();
         var porEnvio = await Global().RenovarEntregaPorEnvioAsync(otro.EnvioId);
 
@@ -260,9 +260,9 @@ public sealed class EntregaTramiteQrTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var r = await Servicio(db).RenovarEntregaAsync(entrega.Value!.Token);
+        var r = await Servicio(db).RenovarEntregaAsync(entrega.Value!.Token, liberar: false);
         var porEnvio = await Servicio(db).RenovarEntregaPorEnvioAsync(envio.EnvioId);
-        var inexistente = await Servicio(db).RenovarEntregaAsync(Guid.NewGuid());
+        var inexistente = await Servicio(db).RenovarEntregaAsync(Guid.NewGuid(), liberar: false);
 
         Assert.Equal(ErrorType.NotFound, r.ErrorType);
         Assert.Equal("Esta entrega ya no está por confirmar.", r.Error);
@@ -503,7 +503,7 @@ public sealed class EntregaTramiteQrTests
         var antes = Assert.Single((await Servicio(db, reloj: reloj).ObtenerPendientesAsync()).Value!.PorConfirmar);
         reloj.Avanzar(TimeSpan.FromMinutes(30));
         db.ChangeTracker.Clear();
-        var renovado = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value!.Token);
+        var renovado = await Servicio(db, reloj: reloj).RenovarEntregaAsync(entrega.Value!.Token, liberar: false);
 
         Assert.Equal((Inicio.AddHours(2), false), (antes.VenceEn, antes.Vencido));
         Assert.True(renovado.IsSuccess, renovado.Error);

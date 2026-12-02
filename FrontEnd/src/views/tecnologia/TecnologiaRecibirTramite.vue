@@ -22,6 +22,10 @@
  * problema escrito; si soporte lo deja tal cual, no se reporta de nuevo a Trámite (sinCambios).
  * Los equipos ya reportados faltantes no se piden: entran con incidencia.
  *
+ * El QR es de un solo uso: abrirlo (o escribir su código) lo toma para quien lo abre. Si ya lo
+ * tomó otra persona, el servidor responde 409 "Ya lo está recibiendo {nombre}." y la pantalla
+ * solo muestra ese mensaje con "Volver"; igual con un 403 (sin permiso o su propia entrega).
+ *
  * Si Trámite marcó un envío que no trajo, "No llegó, dejar pendiente" lo saca de esta recepción:
  * sigue por confirmar, a cargo de Trámite. Tiene que quedar al menos un envío incluido.
  */
@@ -43,6 +47,7 @@ import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { fechaHora, haceCuanto } from "@/utils/fechas";
 import { useUiStore } from "@/stores/uiStore";
+import { useAuthStore } from "@/stores/authStore";
 import { MAX_CARACTERES_MOTIVO, useReglasStore } from "@/stores/reglasStore";
 import "@/assets/styles/verificacion-columnas.css";
 
@@ -57,6 +62,10 @@ const CODIGO_MAXIMO = 8;
 const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
+const auth = useAuthStore();
+// El QR o el código abren esta pantalla con cualquier sesión (el servidor registra el intento y
+// responde 403): sin el permiso no se ofrece la bandeja, a la que no podría entrar.
+const puedeRecibir = computed(() => auth.can("recepciones.gestionar"));
 
 const token = computed(() => String(route.query.token ?? "").trim());
 const codigo = computed(() =>
@@ -101,6 +110,10 @@ const enviando = ref(false);
 const error = ref("");
 const fallaCarga = ref(false);
 const vencido = ref(false);
+// QR de un solo uso: el lote lo tomó otra persona (409 "Ya lo está recibiendo {nombre}.") o este
+// usuario no puede recibirlo (403: sin permiso o su propia entrega). Es el mensaje del servidor,
+// tal cual; no se ofrece otro código, ni motivo, ni otra vía: solo volver. Vacío si no aplica.
+const bloqueo = ref("");
 const envios = ref([]);
 const motivo = ref("");
 const motivoTocado = ref(false);
@@ -316,6 +329,7 @@ async function cargar({ conservarError = false } = {}) {
   const id = ++cargaActual;
   fallaCarga.value = false;
   vencido.value = false;
+  bloqueo.value = "";
   avisoCodigo.value = "";
   avisoLleva.value = "";
   if (sinNada.value) {
@@ -333,6 +347,15 @@ async function cargar({ conservarError = false } = {}) {
   } catch (e) {
     if (id !== cargaActual) return;
     envios.value = [];
+    const status = e.response?.status;
+    // Tomado por otro o sin permiso: el mensaje del servidor, sin más opciones. Tras un Recibir
+    // fallido se conserva el mensaje de ese Recibir.
+    if (status === 409 || status === 403) {
+      bloqueo.value =
+        (conservarError && error.value) || e.userMessage || "No puedes recibir esta entrega.";
+      error.value = "";
+      return;
+    }
     if (!conservarError || !error.value)
       error.value = e.userMessage || "No fue posible cargar la entrega de Trámite y Archivo.";
     // Un 404 o 409 es una respuesta (el código no existe, ya se confirmó): no se ofrece
@@ -443,10 +466,24 @@ async function confirmar() {
     // no se toca. Un 409 o un 400 es que algo cambió: se recarga para ver lo que queda.
     error.value = e.userMessage || "No fue posible registrar la recepción.";
     const status = e.response?.status;
-    if (status === 409 || status === 400) await cargar({ conservarError: true });
+    // 403: no puede recibirla (sin permiso o su propia entrega): no hay nada que reintentar.
+    if (status === 403) {
+      bloqueo.value = error.value;
+      error.value = "";
+      envios.value = [];
+    } else if (status === 409 || status === 400) await cargar({ conservarError: true });
   } finally {
     enviando.value = false;
   }
+}
+
+/**
+ * A la pantalla de la que se vino; si se abrió directo (la cámara leyó el QR), a la bandeja, o al
+ * inicio de su módulo si no tiene el permiso de recibir.
+ */
+function volver() {
+  if (window.history.state?.back) router.back();
+  else router.push(puedeRecibir.value ? BANDEJA : auth.moduloInicio);
 }
 
 // La misma pantalla puede abrirse con otro QR, otro código u otros envíos sin desmontarse.
@@ -474,12 +511,23 @@ watch(
       title="Recibir de Trámite"
       subtitle="Revisa lo que Trámite y Archivo dejó en Tecnología y confirma que lo recibiste"
     >
-      <router-link :to="BANDEJA" class="btn btn-ghost">
+      <router-link v-if="puedeRecibir" :to="BANDEJA" class="btn btn-ghost">
         <ArrowLeft :size="15" /> Volver a la bandeja
       </router-link>
     </PageHeader>
 
     <div v-if="cargando" class="page-loading">Cargando la entrega de Trámite y Archivo…</div>
+
+    <!-- QR de un solo uso: lo está recibiendo otra persona, o este usuario no puede recibirlo.
+         El mensaje del servidor tal cual; ni otro código, ni motivo, ni otra vía. -->
+    <BaseCard v-else-if="bloqueo">
+      <p class="aviso" role="alert">
+        <AlertTriangle :size="18" aria-hidden="true" /> {{ bloqueo }}
+      </p>
+      <button type="button" class="btn btn-primary boton-grande" @click="volver">
+        <ArrowLeft :size="18" /> Volver
+      </button>
+    </BaseCard>
 
     <!-- El QR o el código venció: solo Trámite puede generar uno nuevo. Sin código no se recibe. -->
     <BaseCard v-else-if="vencido">

@@ -10,11 +10,16 @@
  * Arriba, "Por confirmar en la sede": lo que los choferes dicen haber dejado aquí. No cuenta como
  * recibido hasta que Transportación lo verifica en "Recibir del chofer", sea escaneando el QR del
  * chofer, con el código corto que muestra su teléfono o desde esta lista.
+ *
+ * El QR es de un solo uso: el primero de Transportación que lo escanea (o escribe el código) lo
+ * toma, y solo esa persona puede confirmarlo (por el QR, el código o desde aquí). Un lote tomado
+ * dice quién lo está recibiendo; si lo intenta otro, el servidor responde "Ya lo está recibiendo
+ * {nombre}.". El superadministrador puede liberarlo si esa persona no va a terminar.
  */
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import Swal from "sweetalert2";
-import { PackageCheck, RefreshCw } from "lucide-vue-next";
+import { LockOpen, PackageCheck, RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
 import BaseTable from "@/components/common/BaseTable.vue";
@@ -25,12 +30,14 @@ import { recepcionSedeService } from "@/services/recepcionSedeService";
 import { aPagina, filas } from "@/services/paginacion";
 import { haceCuanto } from "@/utils/fechas";
 import { useUiStore } from "@/stores/uiStore";
-import { escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
+import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
+import { useAuthStore } from "@/stores/authStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
 
 const router = useRouter();
 const ui = useUiStore();
+const auth = useAuthStore();
 const loading = ref(true);
 const rows = ref([]);
 const page = ref(1);
@@ -176,6 +183,37 @@ async function abrirCodigo() {
   }
 }
 
+// Solo el superadministrador suelta un lote tomado (la ruta exige parametros.administrar).
+const puedeLiberar = computed(() => auth.can("parametros.administrar"));
+// El primer envío del lote que se está liberando, para no mandarlo dos veces.
+const liberando = ref(null);
+
+/**
+ * Quien tomó el lote deja de poder confirmarlo; el código no cambia y el chofer lo vuelve a
+ * mostrar. Va por el primer envío del lote: el servidor suelta todo el lote al que pertenece.
+ */
+async function liberar(lote) {
+  if (liberando.value) return;
+  const ok = await confirmAction({
+    title: "Liberar la entrega",
+    text: `${lote.escaneadoPor} dejará de poder confirmar. El chofer podrá mostrar su código otra vez.`,
+    confirmText: "Sí, liberar",
+    icon: "warning",
+  });
+  if (!ok) return;
+  liberando.value = lote.envios[0].envioId;
+  try {
+    await recepcionSedeService.liberarPorEnvio(lote.envios[0].envioId);
+    ui.notify("Entrega liberada. Cualquiera de Transportación puede recibirla.", "success");
+  } catch (error) {
+    // 409: ya no estaba tomado (venció, se confirmó o lo liberó otro); la recarga lo muestra.
+    ui.notify(error.userMessage || "No fue posible liberar la entrega.", "error");
+  } finally {
+    liberando.value = null;
+    await cargarSede();
+  }
+}
+
 function cargarTodo() {
   return Promise.all([load(), cargarSede()]);
 }
@@ -235,10 +273,27 @@ watch(page, () => {
           <div class="lote-texto">
             <strong>{{ textoLote(lote) }}</strong>
             <small>{{ lote.envios.map((x) => x.numeroEnvio).join(", ") }}</small>
+            <p v-if="lote.escaneadoPor" class="lote-tomado">
+              Lo está recibiendo <strong>{{ lote.escaneadoPor }}</strong>
+            </p>
           </div>
-          <router-link :to="rutaRecibir(lote)" class="btn btn-primary">
-            <PackageCheck :size="15" /> Recibir
-          </router-link>
+          <!-- Tomado: "Recibir" sigue disponible porque quien lo tomó puede terminar desde aquí;
+               el frontend no sabe si es él. A cualquier otro el servidor le responde 409. -->
+          <div class="lote-acciones">
+            <button
+              v-if="lote.escaneadoPor && puedeLiberar"
+              type="button"
+              class="btn btn-secondary"
+              :disabled="liberando !== null"
+              @click="liberar(lote)"
+            >
+              <LockOpen :size="15" />
+              {{ liberando === lote.envios[0].envioId ? "Liberando…" : "Liberar" }}
+            </button>
+            <router-link :to="rutaRecibir(lote)" class="btn btn-primary">
+              <PackageCheck :size="15" /> Recibir
+            </router-link>
+          </div>
         </li>
       </ul>
     </BaseCard>
@@ -345,5 +400,19 @@ watch(page, () => {
 .lote .btn {
   flex: 0 0 auto;
   min-height: 40px;
+}
+/* Alguien de Transportación ya escaneó el QR: se dice quién, sin color propio. */
+.lote-tomado {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.lote-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lote-acciones .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 </style>

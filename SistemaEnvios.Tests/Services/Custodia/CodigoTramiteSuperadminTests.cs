@@ -124,7 +124,7 @@ public sealed class CodigoTramiteSuperadminTests
         var entrega = await EntregarAsync(db, Tramite(db, reloj: reloj), envio);
         reloj.Avanzar(TimeSpan.FromHours(25));
 
-        var nuevo = await Super(db, reloj).RenovarEntregaAsync(entrega.Token);
+        var nuevo = await Super(db, reloj).RenovarEntregaAsync(entrega.Token, liberar: false);
         db.ChangeTracker.Clear();
 
         Assert.True(nuevo.IsSuccess, nuevo.Error);
@@ -139,7 +139,7 @@ public sealed class CodigoTramiteSuperadminTests
 
         // Ese código vence y Trámite genera otro que el superadministrador no vio: ya puede confirmarlo.
         reloj.Avanzar(TimeSpan.FromHours(25));
-        var deTramite = await Tramite(db, reloj: reloj).RenovarEntregaAsync(nuevo.Value.Token);
+        var deTramite = await Tramite(db, reloj: reloj).RenovarEntregaAsync(nuevo.Value.Token, liberar: false);
         Assert.True(deTramite.IsSuccess, deTramite.Error);
         db.ChangeTracker.Clear();
         var ahora = await SuperTecnologia(db, reloj).RecibirAsync(await TodoAsync(db, ViaRecepcionTramiteEnum.Qr, [envio], token: deTramite.Value!.Token), Celular);
@@ -156,7 +156,7 @@ public sealed class CodigoTramiteSuperadminTests
         await RecogerAsync(db, Tramite(db, reloj: reloj), envio);
         var entrega = await EntregarAsync(db, Tramite(db, reloj: reloj), envio);
 
-        var vigente = await Tramite(db, reloj: reloj).RenovarEntregaAsync(entrega.Token);
+        var vigente = await Tramite(db, reloj: reloj).RenovarEntregaAsync(entrega.Token, liberar: false);
         db.ChangeTracker.Clear();
         reloj.Avanzar(TimeSpan.FromHours(25));
         var vencido = await Tramite(db, reloj: reloj).RenovarEntregaPorEnvioAsync(envio.EnvioId);

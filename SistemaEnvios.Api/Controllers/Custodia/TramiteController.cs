@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SistemaEnvios.Api.Extensions;
+using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Custodia;
 using SistemaEnvios.Application.DTOs.Tramite;
 using SistemaEnvios.Application.Interfaces.Services;
@@ -44,16 +45,53 @@ public sealed class TramiteController(ITramiteService service) : ControllerBase
         (await service.EntregarEnNombreAsync(request, Dispositivo(), ct)).ToActionResult(this);
 
     /// <summary>Vuelve a mostrar el QR y el código de un lote por confirmar; si vencieron, los renueva.</summary>
+    /// <param name="liberar">
+    /// Solo desde "Generar otro código" con el lote tomado por Tecnología: genera uno nuevo aunque
+    /// el anterior siga vigente y suelta la toma. Sin él, con toma, responde 409.
+    /// </param>
     [HttpPost("entrega/{token:guid}/renovar")]
     [Authorize(Policy = PoliticasCompuestas.TramiteRenovar)]
-    public async Task<IActionResult> RenovarEntrega(Guid token, CancellationToken ct) =>
-        (await service.RenovarEntregaAsync(token, ct)).ToActionResult(this);
+    public async Task<IActionResult> RenovarEntrega(Guid token, [FromQuery] bool liberar = false, CancellationToken ct = default) =>
+        (await service.RenovarEntregaAsync(token, liberar, ct)).ToActionResult(this);
 
-    /// <summary>Lo mismo por envío: genera el token de los entregados antes de que existiera el QR.</summary>
+    /// <summary>
+    /// En qué va el QR que Trámite muestra en Tecnología (la pantalla lo consulta cada pocos
+    /// segundos): Esperando, Escaneado, Confirmado o Vencido. Por envíos: envios=1,2. Los mismos
+    /// que pueden renovar el código.
+    /// </summary>
+    /// <param name="token">El del código que muestra la pantalla: si el lote ya tiene otro, codigoReemplazado.</param>
+    [HttpGet("entrega/estado")]
+    [Authorize(Policy = PoliticasCompuestas.TramiteRenovar)]
+    public async Task<IActionResult> EstadoEntrega([FromQuery] string? envios, [FromQuery] Guid? token = null, CancellationToken ct = default)
+    {
+        var ids = Ids(envios);
+        if (ids is null)
+            return Result<EstadoEntregaQrResponse>.Failure("La lista de envíos no es válida.", ErrorType.Validation).ToActionResult(this);
+        return (await service.EstadoEntregaAsync(ids, token, ct)).ToActionResult(this);
+    }
+
+    /// <summary>"1,2,3" → [1, 2, 3]; null si alguno no es un número (como en ChoferController).</summary>
+    private static List<int>? Ids(string? lista)
+    {
+        var ids = new List<int>();
+        foreach (var parte in (lista ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!int.TryParse(parte, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+                return null;
+            ids.Add(id);
+        }
+        return ids;
+    }
+
+    /// <summary>
+    /// Lo mismo por envío: genera el token de los entregados antes de que existiera el QR, y es la
+    /// vía del superadministrador para los lotes ajenos, que ve sin token.
+    /// </summary>
+    /// <param name="liberar">Como por token: con el lote tomado, genera otro y suelta la toma.</param>
     [HttpPost("entrega/envio/{envioId:int}/renovar")]
     [Authorize(Policy = PoliticasCompuestas.TramiteRenovar)]
-    public async Task<IActionResult> RenovarEntregaPorEnvio(int envioId, CancellationToken ct) =>
-        (await service.RenovarEntregaPorEnvioAsync(envioId, ct)).ToActionResult(this);
+    public async Task<IActionResult> RenovarEntregaPorEnvio(int envioId, [FromQuery] bool liberar = false, CancellationToken ct = default) =>
+        (await service.RenovarEntregaPorEnvioAsync(envioId, liberar, ct)).ToActionResult(this);
 
     /// <param name="desde">Primer día (aaaa-mm-dd, hora de República Dominicana). Seis días antes de <paramref name="hasta"/> si se omite.</param>
     /// <param name="hasta">Último día, incluido. Hoy si se omite.</param>

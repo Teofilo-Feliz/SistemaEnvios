@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Las pruebas usan las clases internas de los servicios (mensajes, reglas comunes). -->
+    <InternalsVisibleTo Include="SistemaEnvios.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="Configurations\" />
     <Folder Include="Services\" />
     <Folder Include="Repositories\" />

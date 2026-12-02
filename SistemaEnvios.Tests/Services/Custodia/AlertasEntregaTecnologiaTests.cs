@@ -100,7 +100,7 @@ public sealed class AlertasEntregaTecnologiaTests
         var segunda = await Procesador(db, reloj).RevisarAsync(default);
         // Renovar el QR vencido no es otra entrega: la alerta no se repite.
         reloj.Avanzar(TimeSpan.FromHours(25));
-        var renovado = await Tramite(db, reloj: reloj).RenovarEntregaAsync(lote.Token);
+        var renovado = await Tramite(db, reloj: reloj).RenovarEntregaAsync(lote.Token, liberar: false);
         Assert.True(renovado.IsSuccess, renovado.Error);
         Assert.NotEqual(lote.Token, renovado.Value!.Token);
         db.ChangeTracker.Clear();

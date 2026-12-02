@@ -599,7 +599,7 @@ public sealed class RecepcionSedeConfirmarTests
         Assert.Null(a.TokenEntregaSede);
         Assert.Null(a.CodigoEntregaSede);
         Assert.Null(a.FechaCodigoEntregaSede);
-        Assert.Equal(ErrorType.NotFound, (await Servicio(db).ObtenerLotePorTokenAsync(lote.Token)).ErrorType);
+        Assert.Equal(ErrorType.NotFound, (await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Flota)).ErrorType);
     }
 
     [Theory]

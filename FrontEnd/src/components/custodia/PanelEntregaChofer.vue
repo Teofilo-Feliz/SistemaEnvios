@@ -100,6 +100,10 @@ async function cambiarChofer() {
 const estado = ref(null);
 const qr = ref("");
 const pendiente = computed(() => estado.value?.resultado === "Pendiente");
+// El QR es de un solo uso a la vista: en cuanto el chofer lo escanea deja de mostrarse (ni imagen,
+// ni hoja impresa, ni enlace de prueba). El servidor ya lo liga al chofer asignado; esto es solo
+// de pantalla.
+const mostrarQr = computed(() => pendiente.value && !estado.value?.fechaPrimerEscaneo);
 
 // Contingencias: el chofer no confirma desde su teléfono. Declara quien entregó, y solo si hay
 // constancia de que el chofer escaneó; en un cambio en ruta entregó Transportación, no la filial.
@@ -291,7 +295,7 @@ onMounted(consultar);
   <BaseCard v-if="estado" title="Entrega al chofer" class="panel-entrega">
     <template v-if="pendiente">
       <div class="panel-entrega-cuerpo">
-        <img v-if="qr" :src="qr" alt="QR de la entrega al chofer" class="panel-entrega-qr" />
+        <img v-if="qr && mostrarQr" :src="qr" alt="QR de la entrega al chofer" class="panel-entrega-qr" />
         <div class="panel-entrega-estado">
           <p>
             Chofer: <strong>{{ estado.nombreChofer }}</strong>
@@ -310,7 +314,7 @@ onMounted(consultar);
           </p>
           <p class="panel-nota">No entregues los equipos hasta ver la confirmación aquí.</p>
           <div class="panel-acciones">
-            <button type="button" class="btn btn-secondary" @click="imprimir">
+            <button v-if="mostrarQr" type="button" class="btn btn-secondary" @click="imprimir">
               <Printer :size="16" /> Imprimir QR
             </button>
             <button
@@ -352,7 +356,7 @@ onMounted(consultar);
           </div>
           <!-- Solo en desarrollo: en local el QR apunta a localhost y un teléfono no puede
                abrirlo. Abrir este enlace en la sesión del chofer equivale a escanearlo. -->
-          <div v-if="esDesarrollo" class="panel-dev">
+          <div v-if="esDesarrollo && mostrarQr" class="panel-dev">
             <small>Prueba local — enlace del QR (ábrelo en la sesión del chofer):</small>
             <code>{{ enlace }}</code>
             <button type="button" class="btn btn-ghost" @click="copiarEnlace">Copiar enlace</button>

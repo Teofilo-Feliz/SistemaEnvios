@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SistemaEnvios.Api.Extensions;
+using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Custodia;
 using SistemaEnvios.Application.DTOs.Configuracion;
 using SistemaEnvios.Application.Interfaces.Services;
@@ -63,9 +64,40 @@ public sealed class ChoferController(IChoferService service, ITipoIncidenciaServ
     /// El QR de la entrega en la sede venció: token y código nuevos para lo que sigue pendiente.
     /// POST porque cambia el lote; si no venció, devuelve los mismos.
     /// </summary>
+    /// <param name="liberar">
+    /// Solo desde "Generar otro código" con el lote tomado por Transportación: genera uno nuevo
+    /// aunque el anterior siga vigente y suelta la toma. Sin él, con toma, responde 409.
+    /// </param>
     [HttpPost("entregas-sede/{token:guid}/renovar")]
-    public async Task<IActionResult> RenovarEntregaSede(Guid token, CancellationToken ct) =>
-        (await service.RenovarEntregaSedeAsync(token, ct)).ToActionResult(this);
+    public async Task<IActionResult> RenovarEntregaSede(Guid token, [FromQuery] bool liberar = false, CancellationToken ct = default) =>
+        (await service.RenovarEntregaSedeAsync(token, liberar, ct)).ToActionResult(this);
+
+    /// <summary>
+    /// En qué va el QR de la entrega en la sede (la pantalla lo consulta cada pocos segundos):
+    /// Esperando, Escaneado, Confirmado o Vencido. Por envíos: envios=1,2.
+    /// </summary>
+    /// <param name="token">El del código que muestra la pantalla: si el lote ya tiene otro, codigoReemplazado.</param>
+    [HttpGet("entregas-sede/estado")]
+    public async Task<IActionResult> EstadoEntregaSede([FromQuery] string? envios, [FromQuery] Guid? token = null, CancellationToken ct = default)
+    {
+        var ids = Ids(envios);
+        if (ids is null)
+            return Result<EstadoEntregaQrResponse>.Failure("La lista de envíos no es válida.", ErrorType.Validation).ToActionResult(this);
+        return (await service.EstadoEntregaSedeAsync(ids, token, ct)).ToActionResult(this);
+    }
+
+    /// <summary>"1,2,3" → [1, 2, 3]; null si alguno no es un número.</summary>
+    private static List<int>? Ids(string? lista)
+    {
+        var ids = new List<int>();
+        foreach (var parte in (lista ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!int.TryParse(parte, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+                return null;
+            ids.Add(id);
+        }
+        return ids;
+    }
 
     /// <summary>El chofer dejó el envío en la filial; la filial todavía tiene que verificarlo.</summary>
     [HttpPost("envios/{envioId:int}/entrega-filial")]

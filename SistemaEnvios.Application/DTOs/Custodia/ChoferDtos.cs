@@ -46,11 +46,17 @@ public sealed record GrupoDestinoChofer(
 /// Solo si el chofer ya lo entregó en la sede y Transportación aún no confirma
 /// (PENDIENTE_RECEPCION_TRANSPORTACION): el token del QR que muestra su teléfono.
 /// </param>
-/// <param name="CodigoEntregaSede">El código corto de ese mismo lote, en el mismo caso.</param>
+/// <param name="CodigoEntregaSede">
+/// El código corto de ese mismo lote, en el mismo caso. Null si alguien de Transportación ya lo
+/// tomó (QR de un solo uso): el token se conserva, pero el QR ya no se muestra.
+/// </param>
 /// <param name="VenceEntregaSede">Cuándo vence ese QR, en el mismo caso.</param>
+/// <param name="EscaneadoSedePor">Quién de Transportación tomó el lote; null mientras nadie lo ha tomado.</param>
+/// <param name="FechaEscaneoSede">Cuándo lo tomó; null mientras nadie lo ha tomado.</param>
 public sealed record EnvioChoferItem(
     int EnvioId, string NumeroEnvio, string Origen, string Destino, int CantidadEquipos, string EstadoCodigo,
-    Guid? TokenEntregaSede = null, string? CodigoEntregaSede = null, DateTime? VenceEntregaSede = null);
+    Guid? TokenEntregaSede = null, string? CodigoEntregaSede = null, DateTime? VenceEntregaSede = null,
+    string? EscaneadoSedePor = null, DateTime? FechaEscaneoSede = null);
 
 /// <summary>Lo que ve el chofer al escanear el QR.</summary>
 /// <param name="ChoferAnterior">

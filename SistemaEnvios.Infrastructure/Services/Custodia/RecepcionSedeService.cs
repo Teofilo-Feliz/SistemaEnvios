@@ -45,6 +45,8 @@ public sealed class RecepcionSedeService(
     private const string FaltanEquipos = "faltan equipos por verificar";
     private const string EquiposNoCoinciden = "los equipos indicados no son los del envío";
     private const string CambioAlGuardar = "Los envíos cambiaron mientras guardabas. Actualiza para ver cómo quedaron e intenta de nuevo.";
+    private const string SinLoteDelEnvio = "No hay una entrega pendiente en la sede para ese envío.";
+    private const string NoTomada = "Esta entrega no está tomada.";
     private const string PrefijoObservacion = "Recibido en Transportación por ";
     private const int LargoNombre = 200;
 
@@ -79,28 +81,36 @@ public sealed class RecepcionSedeService(
         return Result<PendientesSedeResponse>.Success(new PendientesSedeResponse(porConfirmar, enTransito));
     }
 
-    public async Task<Result<LoteSedeResponse>> ObtenerLotePorTokenAsync(Guid token, CancellationToken ct = default)
+    public async Task<Result<LoteSedeResponse>> ObtenerLotePorTokenAsync(
+        Guid token, DatosDispositivo dispositivo, CancellationToken ct = default)
     {
         var permitido = await VerificarPerfilAsync(ct);
-        if (permitido.IsFailure) return Result<LoteSedeResponse>.Failure(permitido.Error!, permitido.ErrorType);
+        if (permitido.IsFailure)
+        {
+            // Con el permiso pero sin el perfil: el intento queda en el historial del lote (si existe).
+            if (permitido.ErrorType == ErrorType.Forbidden)
+                await RegistrarSinPerfilAsync(PorConfirmar().Where(x => x.TokenEntregaSede == token), dispositivo, ct);
+            return Result<LoteSedeResponse>.Failure(permitido.Error!, permitido.ErrorType);
+        }
 
         // Un QR vencido se muestra igual (Vencido = true): la pantalla le dice que lo reciba desde
         // la bandeja. Uno ya confirmado o que nunca existió no tiene nada que mostrar.
         var lotes = await LotesAsync(PorConfirmar().Where(x => x.TokenEntregaSede == token), conCodigo: true, ct);
-        return lotes.Count == 0
-            ? Result<LoteSedeResponse>.Failure(SinLoteConToken, ErrorType.NotFound)
-            : Result<LoteSedeResponse>.Success(lotes[0]);
+        if (lotes.Count == 0) return Result<LoteSedeResponse>.Failure(SinLoteConToken, ErrorType.NotFound);
+        return await TomarAsync(lotes[0], SinLoteConToken, dispositivo, ct);
     }
 
-    public async Task<Result<LoteSedeResponse>> ObtenerLotePorCodigoAsync(string codigo, CancellationToken ct = default)
+    public async Task<Result<LoteSedeResponse>> ObtenerLotePorCodigoAsync(
+        string codigo, DatosDispositivo dispositivo, CancellationToken ct = default)
     {
+        var normalizado = Normalizar(codigo);
         var permitido = await VerificarPerfilAsync(ct);
-        if (permitido.IsFailure) return Result<LoteSedeResponse>.Failure(permitido.Error!, permitido.ErrorType);
-
-        // Se escribe a mano: el teléfono del chofer lo muestra en dos grupos ("USJ 9EY") y se copia
-        // con ese espacio, o con un guion, o en minúsculas. Ninguno de esos caracteres está en el alfabeto.
-        var normalizado = new string([.. (codigo ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && c != '-')])
-            .ToUpperInvariant();
+        if (permitido.IsFailure)
+        {
+            if (permitido.ErrorType == ErrorType.Forbidden && normalizado.Length > 0)
+                await RegistrarSinPerfilAsync(PorConfirmar().Where(x => x.CodigoEntregaSede == normalizado), dispositivo, ct);
+            return Result<LoteSedeResponse>.Failure(permitido.Error!, permitido.ErrorType);
+        }
         if (normalizado.Length == 0) return Result<LoteSedeResponse>.Failure(SinLoteConCodigo, ErrorType.NotFound);
 
         var lotes = await LotesAsync(PorConfirmar().Where(x => x.CodigoEntregaSede == normalizado), conCodigo: true, ct);
@@ -108,8 +118,172 @@ public sealed class RecepcionSedeService(
         // El generador no repite códigos entre lotes vivos; si aun así pasara, no se adivina cuál era.
         if (lotes.Select(x => x.Token).Distinct().Count() > 1)
             return Result<LoteSedeResponse>.Failure(CodigoAmbiguo, ErrorType.Conflict);
-        return Result<LoteSedeResponse>.Success(lotes[0]);
+        return await TomarAsync(lotes[0], SinLoteConCodigo, dispositivo, ct);
     }
+
+    public async Task<Result> RegistrarIntentoNoAutorizadoAsync(
+        Guid? token, string? codigo, DatosDispositivo dispositivo, CancellationToken ct = default)
+    {
+        var normalizado = Normalizar(codigo);
+        if (token is Guid t)
+            await RegistrarSinPerfilAsync(PorConfirmar().Where(x => x.TokenEntregaSede == t), dispositivo, ct);
+        else if (normalizado.Length > 0)
+            await RegistrarSinPerfilAsync(PorConfirmar().Where(x => x.CodigoEntregaSede == normalizado), dispositivo, ct);
+        // El mismo mensaje de siempre: no dice si el lote existe.
+        return Result.Failure(SoloTransportacion, ErrorType.Forbidden);
+    }
+
+    public async Task<Result> LiberarPorEnvioAsync(int envioId, CancellationToken ct = default)
+    {
+        if (usuario.UserId is not Guid usuarioId) return Result.Failure(SinUsuario, ErrorType.Unauthorized);
+
+        var token = await PorConfirmar().Where(x => x.EnvioId == envioId && x.TokenEntregaSede != null)
+            .Select(x => x.TokenEntregaSede).FirstOrDefaultAsync(ct);
+        var filas = token is Guid t ? await FilasDelLoteAsync(t, ct) : [];
+        if (filas.Count == 0) return Result.Failure(SinLoteDelEnvio, ErrorType.NotFound);
+        // Una toma de un código ya vencido terminó sola: no hay nada que liberar.
+        var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoSede, ct);
+        var ahora = Ahora();
+        var toma = filas.FirstOrDefault(x => TomaVigente(x, minutos, ahora));
+        if (toma is null) return Result.Failure(NoTomada, ErrorType.Conflict);
+
+        // El código no cambia: el chofer vuelve a mostrar el mismo QR en su siguiente consulta.
+        var observacion = $"Liberado por {NombreUsuario()}; {NombreToma(toma)} ya no puede confirmar.";
+        foreach (var fila in filas)
+        {
+            BorrarToma(fila);
+            registro.Registrar(fila.EnvioId, TiposEventoCustodia.EscaneoLiberado, usuarioId, ahora,
+                fila.AsignacionChoferId, fila.ChoferInternoId, null, observacion);
+        }
+        try
+        {
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Lo confirmaron o lo tomaron otra vez mientras tanto.
+            db.ChangeTracker.Clear();
+            return Result.Failure(CambioAlGuardar, ErrorType.Conflict);
+        }
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// QR de un solo uso: el primer escaneo (o código escrito) de alguien de Transportación toma el
+    /// lote en todas sus filas. Quien lo tomó puede reabrirlo; cualquier otra persona recibe
+    /// "Ya lo está recibiendo {nombre}.". El chofer del lote no lo toma (y queda registrado), y un
+    /// lote vencido se muestra sin tomarlo.
+    /// </summary>
+    private async Task<Result<LoteSedeResponse>> TomarAsync(LoteSedeResponse lote, string sinLote, DatosDispositivo dispositivo, CancellationToken ct)
+    {
+        static Result<LoteSedeResponse> Fallo(string error, ErrorType tipo) => Result<LoteSedeResponse>.Failure(error, tipo);
+        if (usuario.UserId is not Guid usuarioId) return Fallo(SinUsuario, ErrorType.Unauthorized);
+        var token = lote.Token!.Value;
+        var filas = await FilasDelLoteAsync(token, ct);
+        if (filas.Count == 0) return Fallo(sinLote, ErrorType.NotFound);
+
+        // Nadie se confirma a sí mismo (RecepcionSedeOpciones lo apaga solo en Development).
+        if (!opciones.Value.PermitirConfirmarEntregaPropia && filas.Any(x => x.ChoferInterno.UsuarioId == usuarioId))
+        {
+            var cuando = Ahora();
+            foreach (var fila in filas)
+                registro.Registrar(fila.EnvioId, TiposEventoCustodia.EscaneoNoAutorizado, usuarioId, cuando,
+                    fila.AsignacionChoferId, null, dispositivo, "Intentó recibir su propia entrega.");
+            await unitOfWork.SaveChangesAsync(ct);
+            return Fallo(EntregaPropia, ErrorType.Forbidden);
+        }
+        // Vencido no se confirma por QR ni por código: se muestra (para que lo reciba desde la
+        // bandeja) sin tomarlo.
+        if (lote.Vencido) return Result<LoteSedeResponse>.Success(lote);
+
+        for (var intento = 0; ; intento++)
+        {
+            var ajena = filas.FirstOrDefault(x => x.EscaneoSedePorUsuarioId is Guid quien && quien != usuarioId);
+            if (ajena is not null) return Fallo(EscaneoQr.YaLoEstaRecibiendo(NombreToma(ajena)), ErrorType.Conflict);
+
+            // Lo que falte por tomar (todo, la primera vez; nada si quien lo tomó vuelve a abrirlo).
+            var sinTomar = filas.Where(x => x.EscaneoSedePorUsuarioId is null).ToList();
+            if (sinTomar.Count == 0) break;
+            var fecha = Ahora();
+            var nombre = NombreUsuario();
+            foreach (var fila in sinTomar)
+            {
+                fila.EscaneoSedePorUsuarioId = usuarioId;
+                fila.NombreEscaneoSede = nombre;
+                fila.FechaEscaneoSede = fecha;
+                registro.Registrar(fila.EnvioId, TiposEventoCustodia.EscaneoSede, usuarioId, fecha,
+                    fila.AsignacionChoferId, fila.ChoferInternoId, dispositivo, $"Escaneado en la sede por {nombre}.");
+            }
+            try
+            {
+                await unitOfWork.SaveChangesAsync(ct);
+                break;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Otra persona lo tomó (o lo confirmó) a la vez: se relee y se vuelve a mirar una vez.
+                db.ChangeTracker.Clear();
+                if (intento > 0) return Fallo(CambioAlGuardar, ErrorType.Conflict);
+                filas = await FilasDelLoteAsync(token, ct);
+                if (filas.Count == 0) return Fallo(sinLote, ErrorType.NotFound);
+            }
+        }
+
+        var propia = filas.First(x => x.EscaneoSedePorUsuarioId == usuarioId);
+        return Result<LoteSedeResponse>.Success(lote with { EscaneadoPor = propia.NombreEscaneoSede, FechaEscaneo = propia.FechaEscaneoSede });
+    }
+
+    /// <summary>
+    /// Alguien con el permiso de confirmar pero sin el perfil (o sin el permiso, desde el
+    /// controlador) abrió el lote: queda ESCANEO_NO_AUTORIZADO en cada envío. Si no existe, nada.
+    /// </summary>
+    private async Task RegistrarSinPerfilAsync(IQueryable<AsignacionChofer> asignaciones, DatosDispositivo dispositivo, CancellationToken ct)
+    {
+        var filas = await asignaciones
+            .Select(x => new { x.EnvioId, x.AsignacionChoferId, Chofer = x.ChoferInterno.NombreCompleto })
+            .ToListAsync(ct);
+        if (filas.Count == 0) return;
+        var fecha = Ahora();
+        foreach (var fila in filas)
+            registro.Registrar(fila.EnvioId, TiposEventoCustodia.EscaneoNoAutorizado, usuario.UserId, fecha,
+                fila.AsignacionChoferId, null, dispositivo,
+                $"Intentó recibir en la sede la entrega de {fila.Chofer} sin ser de Transportación.");
+        await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Las filas del lote que siguen por confirmar, con seguimiento para tomarlas o soltarlas.</summary>
+    private Task<List<AsignacionChofer>> FilasDelLoteAsync(Guid token, CancellationToken ct) => db.AsignacionesChofer
+        .Include(x => x.ChoferInterno)
+        .Where(x => x.TokenEntregaSede == token && x.Activa && x.Resultado == ResultadoAsignacionChoferEnum.Confirmada
+            && x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion)
+        .ToListAsync(ct);
+
+    /// <summary>La toma se borra en todas las filas del lote a la vez: al confirmar, al renovar con liberar y al liberar.</summary>
+    internal static void BorrarToma(AsignacionChofer fila)
+    {
+        fila.EscaneoSedePorUsuarioId = null;
+        fila.NombreEscaneoSede = null;
+        fila.FechaEscaneoSede = null;
+    }
+
+    /// <summary>
+    /// La toma cuenta solo mientras el código del lote sigue vigente: si nadie la libera, termina
+    /// con la vigencia normal del código. Vencida, las columnas quedan pero se ignoran (la próxima
+    /// renovación las borra).
+    /// </summary>
+    internal static bool TomaVigente(AsignacionChofer fila, int minutos, DateTime ahora) =>
+        fila.EscaneoSedePorUsuarioId is not null
+        && VigenciaCodigo.Vigente(VigenciaCodigo.Vence(fila.VenceCodigoEntregaSede, fila.FechaCodigoEntregaSede, minutos), ahora);
+
+    internal static string NombreToma(AsignacionChofer fila) =>
+        string.IsNullOrWhiteSpace(fila.NombreEscaneoSede) ? "otra persona de Transportación" : fila.NombreEscaneoSede;
+
+    /// <summary>
+    /// Se escribe a mano: el teléfono del chofer lo muestra en dos grupos ("USJ 9EY") y se copia con
+    /// ese espacio, o con un guion, o en minúsculas. Ninguno de esos caracteres está en el alfabeto.
+    /// </summary>
+    private static string Normalizar(string? codigo) =>
+        new string([.. (codigo ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && c != '-')]).ToUpperInvariant();
 
     public async Task<Result<RecibirEnSedeResponse>> RecibirAsync(
         RecibirEnSedeRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
@@ -139,7 +313,8 @@ public sealed class RecepcionSedeService(
         // Con QR, el lote entero de ese token (aunque no se pidan todos sus envíos).
         var loteDelQr = request.Via == ViaRecepcionSedeEnum.Qr
             ? await PorConfirmar().Where(x => x.TokenEntregaSede == request.Token)
-                .Select(x => new LoteQr(x.FechaCodigoEntregaSede, x.VenceCodigoEntregaSede, x.ChoferInterno.UsuarioId))
+                .Select(x => new LoteQr(x.FechaCodigoEntregaSede, x.VenceCodigoEntregaSede, x.ChoferInterno.UsuarioId,
+                    x.EscaneoSedePorUsuarioId, x.NombreEscaneoSede))
                 .ToListAsync(ct)
             : [];
 
@@ -166,13 +341,24 @@ public sealed class RecepcionSedeService(
             }
             return Fallo(SinLoteConToken, ErrorType.NotFound);
         }
-        if (loteDelQr.Count > 0)
-        {
-            // El vencimiento que el código guardó al generarse (las filas de antes, con el valor vigente).
-            var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoSede, ct);
-            if (!VigenciaCodigo.Vigente(loteDelQr.Min(x => VigenciaCodigo.Vence(x.Vence, x.Desde, minutos)), Ahora()))
-                return Fallo(QrVencido, ErrorType.Conflict);
-        }
+        // El vencimiento que el código guardó al generarse (las filas de antes, con el valor vigente).
+        var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoCodigoSede, ct);
+        var ahora = Ahora();
+        // QR de un solo uso: si otra persona tomó el lote (o, desde la PC, alguno de los envíos
+        // pedidos), solo ella lo confirma. Quien lo tomó sí puede terminar por cualquier vía. La toma
+        // termina con la vigencia del código: vencido, cuenta como sin tomar.
+        var tomadoPorOtro = loteDelQr
+            .Where(x => VigenciaCodigo.Vigente(VigenciaCodigo.Vence(x.Vence, x.Desde, minutos), ahora))
+            .Select(x => (Quien: x.TomadoPor, Nombre: x.NombreToma))
+            .Concat(asignaciones.Values.Where(x => TomaVigente(x, minutos, ahora))
+                .Select(x => (Quien: x.EscaneoSedePorUsuarioId, Nombre: x.NombreEscaneoSede)))
+            .FirstOrDefault(x => x.Quien is Guid quien && quien != usuarioId);
+        if (tomadoPorOtro.Quien is not null)
+            return Fallo(EscaneoQr.YaLoEstaRecibiendo(string.IsNullOrWhiteSpace(tomadoPorOtro.Nombre)
+                ? "otra persona de Transportación" : tomadoPorOtro.Nombre), ErrorType.Conflict);
+        if (loteDelQr.Count > 0
+            && !VigenciaCodigo.Vigente(loteDelQr.Min(x => VigenciaCodigo.Vence(x.Vence, x.Desde, minutos)), ahora))
+            return Fallo(QrVencido, ErrorType.Conflict);
 
         var porVerificar = (await PorVerificar(ids).Select(x => new { x.EnvioId, x.EnvioEquipoId }).ToListAsync(ct))
             .ToLookup(x => x.EnvioId, x => x.EnvioEquipoId);
@@ -225,6 +411,12 @@ public sealed class RecepcionSedeService(
         // Recortado, igual que lo mide el validador: cabe en la observación y en el evento.
         var porQue = request.Motivo?.Trim();
         var recibidos = new List<string>();
+        // Los lotes (tokens) de lo que se confirma, antes de borrarlos de las filas confirmadas.
+        var tokensDelLote = request.Envios
+            .Select(x => asignaciones[x.EnvioId].TokenEntregaSede)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
         foreach (var pedido in request.Envios)
         {
             var envio = envios[pedido.EnvioId];
@@ -258,6 +450,7 @@ public sealed class RecepcionSedeService(
             asignacion.CodigoEntregaSede = null;
             asignacion.FechaCodigoEntregaSede = null;
             asignacion.VenceCodigoEntregaSede = null;
+            BorrarToma(asignacion);
             registro.Registrar(envio.EnvioId, TiposEventoCustodia.RecepcionTransportacion, usuarioId, fecha,
                 asignacion.AsignacionChoferId, asignacion.ChoferInternoId, ubicacion, observacion);
 
@@ -271,6 +464,17 @@ public sealed class RecepcionSedeService(
             db.Notificaciones.Add(AvisosDeCustodia.DisponibleParaTramite(envio, fecha));
             recibidos.Add(envio.NumeroEnvio);
         }
+
+        // La toma se borra en todo el lote, también en lo que queda pendiente ("No llegó, dejar
+        // pendiente"): quien lo tomó ya terminó, y lo que queda vuelve a Esperando con el mismo
+        // código. Arriba ya se rechazó si otra persona lo tenía tomado; aquí solo queda la toma
+        // propia o una vencida.
+        var confirmados = ids.ToHashSet();
+        foreach (var token in tokensDelLote)
+            foreach (var fila in await FilasDelLoteAsync(token, ct))
+                if (!confirmados.Contains(fila.EnvioId)
+                    && (fila.EscaneoSedePorUsuarioId == usuarioId || !TomaVigente(fila, minutos, ahora)))
+                    BorrarToma(fila);
 
         try
         {
@@ -291,14 +495,21 @@ public sealed class RecepcionSedeService(
     /// Quién confirmó, según el último evento RECEPCION_TRANSPORTACION: su nombre en
     /// UsuariosReferencia o, si no está, el que quedó escrito en la observación.
     /// </summary>
-    private async Task<string> QuienConfirmoAsync(Confirmacion confirmacion, CancellationToken ct)
+    private Task<string> QuienConfirmoAsync(Confirmacion confirmacion, CancellationToken ct) =>
+        QuienConfirmoAsync(db, confirmacion.UsuarioId, confirmacion.Observaciones, ct);
+
+    /// <summary>
+    /// Lo mismo, para quien no tiene el servicio a mano (el estado del QR que consulta el chofer).
+    /// </summary>
+    internal static async Task<string> QuienConfirmoAsync(
+        SistemaEnviosDbContext db, Guid? usuarioId, string? observaciones, CancellationToken ct)
     {
-        var nombre = confirmacion.UsuarioId is Guid id
+        var nombre = usuarioId is Guid id
             ? await db.UsuariosReferencia.AsNoTracking().Where(x => x.UsuarioExternoId == id)
                 .Select(x => x.NombreCompleto).FirstOrDefaultAsync(ct)
             : null;
         if (!string.IsNullOrWhiteSpace(nombre)) return nombre.Trim();
-        var observacion = confirmacion.Observaciones ?? "";
+        var observacion = observaciones ?? "";
         var fin = observacion.IndexOf(" (", StringComparison.Ordinal);
         return observacion.StartsWith(PrefijoObservacion, StringComparison.Ordinal) && fin > PrefijoObservacion.Length
             ? observacion[PrefijoObservacion.Length..fin]
@@ -350,7 +561,7 @@ public sealed class RecepcionSedeService(
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
 
-    private sealed record LoteQr(DateTime? Desde, DateTime? Vence, Guid? UsuarioChofer);
+    private sealed record LoteQr(DateTime? Desde, DateTime? Vence, Guid? UsuarioChofer, Guid? TomadoPor, string? NombreToma);
 
     private sealed record Confirmacion(int EnvioId, Guid? UsuarioId, string? Observaciones, DateTime Fecha);
 
@@ -395,6 +606,9 @@ public sealed class RecepcionSedeService(
                 x.FechaCodigoEntregaSede,
                 x.VenceCodigoEntregaSede,
                 x.ChoferInternoId,
+                x.EscaneoSedePorUsuarioId,
+                x.NombreEscaneoSede,
+                x.FechaEscaneoSede,
                 Chofer = x.ChoferInterno.NombreCompleto,
                 x.EnvioId,
                 x.Envio.NumeroEnvio,
@@ -418,11 +632,15 @@ public sealed class RecepcionSedeService(
                 var envios = g.OrderBy(x => x.NumeroEnvio)
                     .Select(x => new EnvioSedeResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.EntregadoEn, [.. equipos[x.EnvioId]]))
                     .ToList();
+                // Quién lo tomó (QR de un solo uso): todas las filas del lote lo dicen a la vez.
+                // Vencido el código, la toma terminó: se ignora.
+                var toma = vencido ? null : g.FirstOrDefault(x => x.EscaneoSedePorUsuarioId is not null);
                 return new LoteSedeResponse(
                     conCodigo ? g.Key.TokenEntregaSede : null,
                     conCodigo ? g.Select(x => x.CodigoEntregaSede).FirstOrDefault(x => x is not null) : null,
                     g.First().Chofer, g.Min(x => x.EntregadoEn), vencido, envios,
-                    g.Key.TokenEntregaSede is not null);
+                    g.Key.TokenEntregaSede is not null,
+                    toma?.NombreEscaneoSede, toma?.FechaEscaneoSede);
             })
             .OrderBy(x => x.EntregadoEn).ThenBy(x => x.Chofer)
             .ToList();

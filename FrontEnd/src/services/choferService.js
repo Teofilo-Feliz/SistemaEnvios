@@ -20,9 +20,24 @@ export const choferService = {
   entregarEnTransportacion: (payload) => api.post("/chofer/entregas-transportacion", payload),
   /**
    * Otro QR y código para una entrega en la sede que Transportación aún no confirma. Si el
-   * vigente no ha vencido, el backend devuelve ese mismo.
+   * vigente no ha vencido, el backend devuelve ese mismo. Si alguien de Transportación ya lo
+   * escaneó (lo tomó), responde 409 "Ya lo está recibiendo {nombre}." salvo con `liberar`:
+   * entonces genera otro código y quien lo tomó deja de poder confirmar.
    */
-  renovarEntregaSede: (token) => api.post(`/chofer/entregas-sede/${token}/renovar`),
+  renovarEntregaSede: (token, { liberar = false } = {}) =>
+    api.post(`/chofer/entregas-sede/${token}/renovar`, null, {
+      params: liberar ? { liberar: true } : {},
+    }),
+  /**
+   * Cómo va la entrega en la sede de esos envíos (un lote): { estado: "Esperando" | "Escaneado" |
+   * "Confirmado" | "Vencido", escaneadoPor, fechaEscaneo, confirmadoPor, fechaConfirmacion }.
+   * El panel del QR lo consulta cada pocos segundos mientras está abierto. Con `token` (el del
+   * código que muestra), `codigoReemplazado` dice si el lote ya tiene otro código.
+   */
+  estadoEntregaSede: (envioIds, token) =>
+    api.get("/chofer/entregas-sede/estado", {
+      params: token ? { envios: envioIds.join(","), token } : { envios: envioIds.join(",") },
+    }),
   /** Lo dejó en la filial; la filial todavía tiene que verificar los equipos. */
   entregarEnFilial: (envioId, payload) =>
     api.post(`/chofer/envios/${envioId}/entrega-filial`, payload),

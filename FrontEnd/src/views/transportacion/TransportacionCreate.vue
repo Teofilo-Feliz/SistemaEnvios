@@ -247,6 +247,17 @@ const entregasSalida = computed(() => salida.value?.entregas ?? []);
 const pendientesSalida = computed(
   () => entregasSalida.value.filter((x) => x.entrega.resultado === "Pendiente").length,
 );
+// En cuanto el chofer escanea la salida, el QR deja de mostrarse: queda solo la lista de estados.
+// Cuentan solo las entregas pendientes: una reemplazada (cambio de chofer), vencida o ya resuelta
+// nunca se marca como escaneada al escanear la salida y dejaría el QR visible para siempre.
+// Es solo de pantalla; el servidor ya liga la salida al chofer.
+const salidaEscaneada = computed(
+  () =>
+    entregasSalida.value.some((x) => Boolean(x.entrega.fechaPrimerEscaneo)) &&
+    entregasSalida.value
+      .filter((x) => x.entrega.resultado === "Pendiente")
+      .every((x) => Boolean(x.entrega.fechaPrimerEscaneo)),
+);
 
 async function mostrarSalida(data) {
   salida.value = data;
@@ -512,15 +523,23 @@ onMounted(load);
     <!-- QR de la salida: el chofer lo escanea una vez y confirma cada envío. -->
     <ModalCard
       :open="Boolean(salida)"
-      eyebrow="Muéstrale este QR al chofer"
+      :eyebrow="salidaEscaneada ? 'Salida escaneada' : 'Muéstrale este QR al chofer'"
       :title="salida ? salida.nombreChofer : ''"
       width="560px"
       @close="cerrarSalida"
     >
       <template v-if="salida">
         <div class="salida-qr">
-          <img v-if="qrSalida" :src="qrSalida" alt="QR de la salida para el chofer" />
-          <p>
+          <img
+            v-if="qrSalida && !salidaEscaneada"
+            :src="qrSalida"
+            alt="QR de la salida para el chofer"
+          />
+          <p v-if="salidaEscaneada && pendientesSalida">
+            <ScanLine :size="16" />
+            <span>El chofer ya escaneó la salida. Esperando que confirme cada envío.</span>
+          </p>
+          <p v-else-if="!salidaEscaneada">
             <ScanLine :size="16" />
             <span
               >Al escanearlo verá

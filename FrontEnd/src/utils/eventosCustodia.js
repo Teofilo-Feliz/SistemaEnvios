@@ -35,6 +35,10 @@ export const EVENTOS_CUSTODIA = {
   ALERTA_TECNOLOGIA_SIN_CONFIRMAR: "Entrega en Tecnología sin confirmar",
   // Quien no recogió ni entregó el lote (el superadministrador) vio su código: no puede confirmarlo.
   CODIGO_REGENERADO: "Código de entrega mostrado por el superadministrador",
+  // QR de un solo uso: quien escanea primero toma el lote; renovar con liberar lo suelta.
+  ESCANEO_SEDE: "Escaneado en la sede",
+  ESCANEO_TECNOLOGIA: "Escaneado en Tecnología",
+  ESCANEO_LIBERADO: "Código liberado",
 };
 
 // Trámite: el faltante pesa como un retiro; el recibo sin Trámite y sus alertas, como las demás
@@ -57,6 +61,8 @@ const AMBAR = [
   "ALERTA_SEDE_SIN_CONFIRMAR",
   "ALERTA_TECNOLOGIA_SIN_CONFIRMAR",
   "CODIGO_REGENERADO",
+  // Liberar suelta un lote ya tomado: se mira como el código mostrado por el superadministrador.
+  "ESCANEO_LIBERADO",
 ];
 const VERDES = [
   "CONFIRMACION",

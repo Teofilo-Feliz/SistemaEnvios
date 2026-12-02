@@ -455,6 +455,17 @@ router.beforeEach(async (to) => {
   // clasificar aterriza en /unauthorized, no en el tablero general.
   if (to.name === "inicio" || to.name === "no-encontrado") return { path: auth.moduloInicio };
 
+  // QR de un solo uso: abrir el QR o su código sin permiso lo rechaza el servidor, que registra el
+  // intento (ESCANEO_NO_AUTORIZADO). Por eso estas dos pantallas, solo cuando traen el QR o el
+  // código, pasan con cualquier sesión: la vista muestra el 403 del servidor con "Volver" y no ve
+  // nada del lote. Sin ?token=/?codigo= (bandeja, ?envios=) siguen el perfil y el permiso de siempre.
+  // La sede solo admite ?token=: su código se escribe en la bandeja.
+  const conValor = (k) => typeof to.query[k] === "string" && to.query[k].trim() !== "";
+  const abreQr =
+    (to.path === "/transportacion/recibir" && conValor("token")) ||
+    (to.path === "/tecnologia/recibir-tramite" && (conValor("token") || conValor("codigo")));
+  if (abreQr) return true;
+
   // Cada perfil trabaja dentro de su módulo. Ocultarlo del menú no basta: la URL escrita a
   // mano o un enlace viejo llegarían igual.
   // La pantalla del chofer va por permiso, no por perfil: alguien con rol de Transportación (o de

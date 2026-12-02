@@ -31,6 +31,7 @@ public sealed class TramiteControllerTests
         "POST api/tramite/entregar-en-nombre",
         "POST api/tramite/entrega/{token:guid}/renovar",
         "POST api/tramite/entrega/envio/{envioId:int}/renovar",
+        "GET api/tramite/entrega/estado",
         "GET api/tramite/historial"
     ];
 
@@ -59,8 +60,10 @@ public sealed class TramiteControllerTests
             // fuera a los demás perfiles). Renovar el código admite también parametros.administrar
             // (el superadministrador refresca el de cualquiera). Recoger y entregar exigen
             // tramite.traslado. Ninguna AllowAnonymous.
-            var esConsulta = ruta.StartsWith("GET ", StringComparison.Ordinal);
-            var esRenovar = ruta.EndsWith("/renovar", StringComparison.Ordinal);
+            // El estado del QR (sondeo de quien entrega) va con renovar: lo usan los mismos.
+            var esEstado = ruta == "GET api/tramite/entrega/estado";
+            var esConsulta = ruta.StartsWith("GET ", StringComparison.Ordinal) && !esEstado;
+            var esRenovar = ruta.EndsWith("/renovar", StringComparison.Ordinal) || esEstado;
             var esperada = esConsulta ? PoliticasCompuestas.TramiteConsulta
                 : esRenovar ? PoliticasCompuestas.TramiteRenovar
                 : PermissionNames.TramiteTraslado;
@@ -127,13 +130,61 @@ public sealed class TramiteControllerTests
         var controlador = Controlador(espia);
         var token = Guid.NewGuid();
 
-        var porToken = await controlador.RenovarEntrega(token, CancellationToken.None);
-        var porEnvio = await controlador.RenovarEntregaPorEnvio(42, CancellationToken.None);
+        var porToken = await controlador.RenovarEntrega(token, ct: CancellationToken.None);
+        var porEnvio = await controlador.RenovarEntregaPorEnvio(42, ct: CancellationToken.None);
 
         Assert.Equal(token, espia.TokenRenovado);
         Assert.Equal(42, espia.EnvioRenovado);
         Assert.Equal(StatusCodes.Status404NotFound, Assert.IsType<ObjectResult>(porToken).StatusCode);
         Assert.IsType<OkObjectResult>(porEnvio);
+    }
+
+    [Fact]
+    public async Task Estado_RutaConPoliticaTramiteRenovar()
+    {
+        var metodo = typeof(TramiteController).GetMethod(nameof(TramiteController.EstadoEntrega))!;
+        Assert.Equal("entrega/estado", Assert.IsType<HttpGetAttribute>(metodo.GetCustomAttribute<HttpMethodAttribute>()).Template);
+        Assert.Equal(PoliticasCompuestas.TramiteRenovar, Assert.Single(metodo.GetCustomAttributes<AuthorizeAttribute>()).Policy);
+
+        var espia = new ServicioEspia();
+        var controlador = Controlador(espia);
+        var token = Guid.NewGuid();
+        var ok = await controlador.EstadoEntrega("3, 1,2", token, CancellationToken.None);
+        var invalida = await controlador.EstadoEntrega("1,x", ct: CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(ok);
+        Assert.Equal([3, 1, 2], espia.EstadoPedido);
+        // El token del panel llega al servicio, para saber si su código fue reemplazado.
+        Assert.Equal(token, espia.TokenEstado);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsType<ObjectResult>(invalida).StatusCode);
+    }
+
+    [Fact]
+    public async Task Controller_Renovar_PasaLiberar()
+    {
+        var espia = new ServicioEspia();
+        var controlador = Controlador(espia);
+        var token = Guid.NewGuid();
+
+        await controlador.RenovarEntrega(token, liberar: true, CancellationToken.None);
+        Assert.True(espia.Liberar);
+        await controlador.RenovarEntrega(token, ct: CancellationToken.None);
+        Assert.False(espia.Liberar);
+    }
+
+    [Fact]
+    public async Task Controller_RenovarPorEnvio_PasaLiberarYMantieneLaPolitica()
+    {
+        // El superadministrador libera por envío el lote ajeno que ve sin token.
+        var metodo = typeof(TramiteController).GetMethod(nameof(TramiteController.RenovarEntregaPorEnvio))!;
+        Assert.Equal(PoliticasCompuestas.TramiteRenovar, Assert.Single(metodo.GetCustomAttributes<AuthorizeAttribute>()).Policy);
+        var espia = new ServicioEspia();
+        var controlador = Controlador(espia);
+
+        await controlador.RenovarEntregaPorEnvio(7, liberar: true, CancellationToken.None);
+        Assert.Equal((7, true), (espia.EnvioRenovado, espia.Liberar));
+        await controlador.RenovarEntregaPorEnvio(8, ct: CancellationToken.None);
+        Assert.Equal((8, false), (espia.EnvioRenovado, espia.Liberar));
     }
 
     [Fact]
@@ -187,6 +238,9 @@ public sealed class TramiteControllerTests
         public (DateOnly? Desde, DateOnly? Hasta) Rango { get; private set; }
         public Guid? TokenRenovado { get; private set; }
         public int? EnvioRenovado { get; private set; }
+        public bool? Liberar { get; private set; }
+        public IReadOnlyList<int>? EstadoPedido { get; private set; }
+        public Guid? TokenEstado { get; private set; }
 
         private static EntregaTramiteResponse Respuesta() => new(1, ["ENV-1"], Guid.NewGuid(), "ABC234", DateTime.UtcNow);
 
@@ -205,16 +259,26 @@ public sealed class TramiteControllerTests
         public Task<Result<EntregaTramiteResponse>> EntregarEnNombreAsync(EntregarEnNombreRequest request, DatosDispositivo dispositivo, CancellationToken ct = default) =>
             Task.FromResult(Result<EntregaTramiteResponse>.Success(Respuesta()));
 
-        public Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default)
+        public Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, bool liberar, CancellationToken ct = default)
         {
             TokenRenovado = token;
+            Liberar = liberar;
             return Task.FromResult(Result<EntregaTramiteResponse>.Failure("Esta entrega ya no está por confirmar.", ErrorType.NotFound));
         }
 
-        public Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, CancellationToken ct = default)
+        public Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, bool liberar = false, CancellationToken ct = default)
         {
             EnvioRenovado = envioId;
+            Liberar = liberar;
             return Task.FromResult(Result<EntregaTramiteResponse>.Success(Respuesta()));
+        }
+
+        public Task<Result<EstadoEntregaQrResponse>> EstadoEntregaAsync(IReadOnlyList<int> envioIds, Guid? token = null, CancellationToken ct = default)
+        {
+            EstadoPedido = envioIds;
+            TokenEstado = token;
+            return Task.FromResult(Result<EstadoEntregaQrResponse>.Success(
+                new EstadoEntregaQrResponse(SistemaEnvios.Domain.Enums.EstadoEntregaQrEnum.Esperando, null, null, null, null)));
         }
 
         public Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(DateOnly? desde, DateOnly? hasta, CancellationToken ct = default)

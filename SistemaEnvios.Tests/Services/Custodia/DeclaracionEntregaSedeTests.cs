@@ -184,7 +184,7 @@ public sealed class DeclaracionEntregaSedeTests
         var original = (await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(envios), Flota)).Value!;
         reloj.Avanzar(TimeSpan.FromHours(3));
 
-        var r = await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token);
+        var r = await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token, liberar: false);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.NotEqual(original.Token, r.Value!.Token);
@@ -197,7 +197,7 @@ public sealed class DeclaracionEntregaSedeTests
         Assert.All(asignaciones, x => Assert.Equal(r.Value.Codigo, x.CodigoEntregaSede));
         Assert.All(asignaciones, x => Assert.True(x.Activa));
         // El QR viejo ya no sirve.
-        Assert.Equal(ErrorType.NotFound, (await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token)).ErrorType);
+        Assert.Equal(ErrorType.NotFound, (await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token, liberar: false)).ErrorType);
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public sealed class DeclaracionEntregaSedeTests
         reloj.Avanzar(TimeSpan.FromHours(3));
         var renovado = reloj.Ahora;
 
-        var r = await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token);
+        var r = await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token, liberar: false);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(renovado.AddHours(2), r.Value!.VenceEn);
@@ -228,7 +228,7 @@ public sealed class DeclaracionEntregaSedeTests
         Assert.Equal(renovado, asignacion.FechaCodigoEntregaSede);
         // El código nuevo vale: renovarlo otra vez enseguida devuelve el mismo.
         reloj.Avanzar(TimeSpan.FromMinutes(10));
-        var otraVez = (await Servicio(db, reloj).RenovarEntregaSedeAsync(r.Value.Token)).Value!;
+        var otraVez = (await Servicio(db, reloj).RenovarEntregaSedeAsync(r.Value.Token, liberar: false)).Value!;
         Assert.Equal(r.Value.Token, otraVez.Token);
         Assert.Equal(r.Value.VenceEn, otraVez.VenceEn);
         // Y la lista del chofer muestra el vencimiento del código nuevo.
@@ -247,7 +247,7 @@ public sealed class DeclaracionEntregaSedeTests
         var original = (await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(envio), Flota)).Value!;
         reloj.Avanzar(TimeSpan.FromMinutes(30));
 
-        var r = await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token);
+        var r = await Servicio(db, reloj).RenovarEntregaSedeAsync(original.Token, liberar: false);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(original.Token, r.Value!.Token);
@@ -265,7 +265,7 @@ public sealed class DeclaracionEntregaSedeTests
         var original = (await Servicio(db, reloj).EntregarEnTransportacionAsync(Lote(envio), Flota)).Value!;
         reloj.Avanzar(TimeSpan.FromDays(3));
 
-        var r = await Servicio(db, reloj, CambioDeChoferEnRutaTests.ChoferJose()).RenovarEntregaSedeAsync(original.Token);
+        var r = await Servicio(db, reloj, CambioDeChoferEnRutaTests.ChoferJose()).RenovarEntregaSedeAsync(original.Token, liberar: false);
 
         Assert.Equal(ErrorType.NotFound, r.ErrorType);
         // Nada del envío ajeno en el mensaje, y el lote queda como estaba.
@@ -283,7 +283,7 @@ public sealed class DeclaracionEntregaSedeTests
         await using var db = EscenarioCustodia.CrearContexto();
         await EscenarioCustodia.CrearAsync(db);
 
-        var r = await Servicio(db).RenovarEntregaSedeAsync(Guid.NewGuid());
+        var r = await Servicio(db).RenovarEntregaSedeAsync(Guid.NewGuid(), liberar: false);
 
         Assert.Equal(ErrorType.NotFound, r.ErrorType);
     }

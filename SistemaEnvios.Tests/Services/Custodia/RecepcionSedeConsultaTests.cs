@@ -118,7 +118,7 @@ public sealed class RecepcionSedeConsultaTests
         var lote = await EntregarAsync(db, reloj, CambioDeChoferEnRutaTests.ChoferRamon(), envios);
         await EntregarAsync(db, reloj, CambioDeChoferEnRutaTests.ChoferJose(), otro);
 
-        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Flota);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(lote.Token, r.Value!.Token);
@@ -144,7 +144,7 @@ public sealed class RecepcionSedeConsultaTests
         var envio = await EnCaminoAsync(e, e.Chofer);
         var lote = await EntregarAsync(db, TimeProvider.System, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
 
-        var r = await Servicio(db).ObtenerLotePorCodigoAsync($"  {lote.Codigo.ToLowerInvariant()} ");
+        var r = await Servicio(db).ObtenerLotePorCodigoAsync($"  {lote.Codigo.ToLowerInvariant()} ", Flota);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(lote.Token, r.Value!.Token);
@@ -164,7 +164,7 @@ public sealed class RecepcionSedeConsultaTests
         var envio = await EnCaminoAsync(e, e.Chofer);
         var lote = await EntregarAsync(db, TimeProvider.System, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
 
-        var r = await Servicio(db).ObtenerLotePorCodigoAsync($"{lote.Codigo[..3]}{separador}{lote.Codigo[3..].ToLowerInvariant()}");
+        var r = await Servicio(db).ObtenerLotePorCodigoAsync($"{lote.Codigo[..3]}{separador}{lote.Codigo[3..].ToLowerInvariant()}", Flota);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(lote.Token, r.Value!.Token);
@@ -176,7 +176,7 @@ public sealed class RecepcionSedeConsultaTests
         await using var db = EscenarioCustodia.CrearContexto();
         await EscenarioCustodia.CrearAsync(db);
 
-        var r = await Servicio(db).ObtenerLotePorCodigoAsync("ZZZZZZ");
+        var r = await Servicio(db).ObtenerLotePorCodigoAsync("ZZZZZZ", Flota);
 
         Assert.Equal(ErrorType.NotFound, r.ErrorType);
         Assert.Equal("No hay una entrega pendiente con ese código.", r.Error);
@@ -197,7 +197,7 @@ public sealed class RecepcionSedeConsultaTests
         await db.SaveChangesAsync();
         var codigo = (await db.AsignacionesChofer.FirstAsync(x => x.EnvioId == uno.EnvioId)).CodigoEntregaSede!;
 
-        var r = await Servicio(db).ObtenerLotePorCodigoAsync(codigo);
+        var r = await Servicio(db).ObtenerLotePorCodigoAsync(codigo, Flota);
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
         Assert.Equal("Ese código coincide con más de una entrega: recíbela desde la bandeja.", r.Error);
@@ -218,7 +218,7 @@ public sealed class RecepcionSedeConsultaTests
         db.ChangeTracker.Clear();
         reloj.Avanzar(TimeSpan.FromMinutes(90));
 
-        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Flota);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.False(r.Value!.Vencido);
@@ -241,7 +241,7 @@ public sealed class RecepcionSedeConsultaTests
         db.ChangeTracker.Clear();
         reloj.Avanzar(TimeSpan.FromMinutes(60));
 
-        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Flota);
 
         Assert.True(r.Value!.Vencido);
     }
@@ -257,10 +257,10 @@ public sealed class RecepcionSedeConsultaTests
         var lote = await EntregarAsync(db, reloj, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
 
         reloj.Avanzar(TimeSpan.FromHours(2).Subtract(TimeSpan.FromSeconds(1)));
-        var vigente = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+        var vigente = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Flota);
         // Mismo borde que el chofer: a las 2 horas exactas ya no vale.
         reloj.Avanzar(TimeSpan.FromSeconds(1));
-        var vencido = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+        var vencido = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Flota);
         var enBandeja = await Servicio(db, reloj).ObtenerPendientesAsync();
 
         Assert.True(vigente.IsSuccess, vigente.Error);
@@ -281,9 +281,9 @@ public sealed class RecepcionSedeConsultaTests
         var lote = await EntregarAsync(db, reloj, CambioDeChoferEnRutaTests.ChoferRamon(), await EnCaminoAsync(e, e.Chofer));
 
         reloj.Avanzar(TimeSpan.FromHours(23));
-        Assert.False((await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token)).Value!.Vencido);
+        Assert.False((await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Flota)).Value!.Vencido);
         reloj.Avanzar(TimeSpan.FromHours(1));
-        Assert.True((await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token)).Value!.Vencido);
+        Assert.True((await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Flota)).Value!.Vencido);
     }
 
     [Fact]
@@ -294,13 +294,13 @@ public sealed class RecepcionSedeConsultaTests
         var envio = await EnCaminoAsync(e, e.Chofer);
         var lote = await EntregarAsync(db, TimeProvider.System, CambioDeChoferEnRutaTests.ChoferRamon(), envio);
 
-        var inexistente = await Servicio(db).ObtenerLotePorTokenAsync(Guid.NewGuid());
+        var inexistente = await Servicio(db).ObtenerLotePorTokenAsync(Guid.NewGuid(), Flota);
         // Ya confirmado (la asignación se cerró): tampoco hay nada que mostrar.
         var asignacion = await db.AsignacionesChofer.SingleAsync();
         asignacion.Activa = false;
         asignacion.Resultado = ResultadoAsignacionChoferEnum.Finalizada;
         await db.SaveChangesAsync();
-        var confirmado = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token);
+        var confirmado = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Flota);
 
         Assert.Equal(ErrorType.NotFound, inexistente.ErrorType);
         Assert.Equal("No hay una entrega pendiente con ese QR.", inexistente.Error);
@@ -319,8 +319,8 @@ public sealed class RecepcionSedeConsultaTests
         {
             var servicio = Servicio(db, rol: rol);
             var pendientes = await servicio.ObtenerPendientesAsync();
-            var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token);
-            var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo);
+            var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token, Flota);
+            var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo, Flota);
 
             Assert.Equal(ErrorType.Forbidden, pendientes.ErrorType);
             Assert.Equal(Mensaje, pendientes.Error);
@@ -341,8 +341,8 @@ public sealed class RecepcionSedeConsultaTests
         var servicio = Servicio(db, rol: "Programador Senior");
 
         var pendientes = await servicio.ObtenerPendientesAsync();
-        var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token);
-        var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo);
+        var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token, Flota);
+        var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo, Flota);
 
         Assert.True(pendientes.IsSuccess, pendientes.Error);
         // Ni Global obtiene el código desde la bandeja; por token o por código, quien ya lo tiene, sí.
@@ -397,7 +397,7 @@ public sealed class RecepcionSedeConsultaTests
         var lote = await EntregarAsync(db, TimeProvider.System, CambioDeChoferEnRutaTests.ChoferRamon(), porConfirmar);
 
         var pendientes = await Servicio(db).ObtenerPendientesAsync();
-        var porToken = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token);
+        var porToken = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Flota);
 
         Assert.True(pendientes.IsSuccess, pendientes.Error);
         Assert.Equal(2, Assert.Single(Assert.Single(pendientes.Value!.PorConfirmar).Envios).Equipos.Count);

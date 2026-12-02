@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
-import { AlertTriangle, History, PackageCheck, QrCode, RefreshCw } from "lucide-vue-next";
+import { AlertTriangle, Eye, History, PackageCheck, QrCode, RefreshCw } from "lucide-vue-next";
 import { choferService } from "@/services/choferService";
 import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
@@ -98,6 +98,9 @@ const lotesEnSede = computed(() => {
         token: envio.tokenEntregaSede || "",
         codigo: envio.codigoEntregaSede || "",
         venceEn: envio.venceEntregaSede || "",
+        // Transportación ya lo escaneó (lo tomó): el servidor no manda el código; se ve quién.
+        escaneadoPor: envio.escaneadoSedePor || "",
+        fechaEscaneo: envio.fechaEscaneoSede || "",
         envios: [],
       });
     lotes.get(clave).envios.push(envio);
@@ -117,22 +120,74 @@ const gruposACargo = computed(() =>
 // El panel muestra siempre un lote concreto. Nunca debe quedar abierto con un QR que ya no sirve.
 const panel = ref(null);
 const panelAbierto = ref(false);
+// El panel ya mostró que Transportación confirmó: queda abierto con ese aviso hasta "Listo",
+// aunque la lista recargada ya no tenga el lote.
+const panelConfirmado = ref(false);
 function abrirPanel(lote) {
   panel.value = {
     token: lote.token,
-    codigo: lote.codigo,
-    venceEn: lote.venceEn,
-    numerosEnvio: lote.numerosEnvio ?? lote.envios.map((x) => x.numeroEnvio),
+    codigo: lote.codigo ?? "",
+    venceEn: lote.venceEn ?? "",
+    // Las respuestas del servidor (entregar, renovar) no traen "envios": quien llama pasa los ids.
+    numerosEnvio: lote.numerosEnvio ?? (lote.envios ?? []).map((x) => x.numeroEnvio),
+    envioIds: lote.envioIds ?? (lote.envios ?? []).map((x) => x.envioId),
+    escaneadoPor: lote.escaneadoPor ?? "",
+    fechaEscaneo: lote.fechaEscaneo ?? "",
   };
   panelAbierto.value = true;
 }
 function cerrarPanel() {
   panelAbierto.value = false;
+  panelConfirmado.value = false;
+}
+
+// Lo que el panel consulta cada 5 s mientras está abierto: cómo va la entrega de ese lote.
+async function estadoDelPanel(token) {
+  const ids = panel.value?.envioIds ?? [];
+  if (!ids.length) return null;
+  const { data } = await choferService.estadoEntregaSede(ids, token);
+  return data;
+}
+
+// El código del panel ya no es el del lote (o no hay ninguno a la vista): la lista fresca lo trae,
+// y revisarPanel vuelve a abrir el panel con el vigente.
+function refrescarPanel() {
+  cargar({ fresca: true });
+}
+
+function alConfirmar() {
+  panelConfirmado.value = true;
+  cargar({ fresca: true });
+}
+
+// "Generar otro código" con el lote tomado: el código nuevo deja fuera a quien lo escaneó.
+async function liberarPanel() {
+  const actual = panel.value;
+  if (!actual?.token) return;
+  marcarAccionPanel();
+  try {
+    const { data } = await choferService.renovarEntregaSede(actual.token, { liberar: true });
+    marcarAccionPanel();
+    abrirPanel({
+      ...data,
+      numerosEnvio: actual.numerosEnvio,
+      envioIds: actual.envioIds,
+      escaneadoPor: "",
+      fechaEscaneo: "",
+    });
+  } catch (e) {
+    marcarAccionPanel();
+    // 404: ya lo confirmaron. Como al mostrar el código: se cierra y la lista dice la verdad.
+    panelAbierto.value = false;
+    ui.notify(e.userMessage || "No fue posible generar un código nuevo.", "error");
+  } finally {
+    await cargar({ fresca: true });
+  }
 }
 
 // Tras cada carga: si el lote del panel ya no está pendiente con ese token, el QR dejó de servir.
 function revisarPanel() {
-  if (!panelAbierto.value || !panel.value) return;
+  if (!panelAbierto.value || !panel.value || panelConfirmado.value) return;
   const numeros = new Set(panel.value.numerosEnvio);
   const mismoLote = lotesEnSede.value.find((l) => l.token === panel.value.token);
   if (mismoLote) {
@@ -156,13 +211,19 @@ const renovando = ref("");
 async function mostrarCodigo(lote) {
   // Se decide con la hora del momento: el código pudo vencer desde la última carga.
   ahora.value = Date.now();
-  if (!vencido(lote)) return abrirPanel(lote);
+  // Ya lo tomaron: renovar respondería 409 (o liberaría sin querer). Se abre en Escaneado y el
+  // panel consulta cómo va.
+  if (lote.escaneadoPor || !vencido(lote)) return abrirPanel(lote);
   renovando.value = lote.token;
   marcarAccionPanel();
   try {
     const { data } = await choferService.renovarEntregaSede(lote.token);
     marcarAccionPanel();
-    abrirPanel({ ...data, numerosEnvio: lote.envios.map((x) => x.numeroEnvio) });
+    abrirPanel({
+      ...data,
+      numerosEnvio: lote.envios.map((x) => x.numeroEnvio),
+      envioIds: lote.envios.map((x) => x.envioId),
+    });
   } catch (e) {
     marcarAccionPanel();
     // 404: ya lo confirmaron (o no es suyo); 409: otro intento lo renovó a la vez. En ambos casos
@@ -242,7 +303,7 @@ async function entregarEnSede(grupo) {
     marcarAccionPanel();
     desmarcados.clear();
     // Antes de recargar: la carga revisa el panel abierto contra la lista nueva.
-    abrirPanel({ ...data, envios: [] });
+    abrirPanel({ ...data, envios: [], envioIds: envios.map((x) => x.envioId) });
     await cargar({ fresca: true });
   } catch (e) {
     marcarAccionPanel();
@@ -340,7 +401,10 @@ useRefrescoAlVolver(cargar);
             <StatusBadge :status="envio.estadoCodigo" />
           </div>
           <template v-if="lote.token">
-            <p v-if="vencido(lote)" class="lote-vence espera">
+            <p v-if="lote.escaneadoPor" class="lote-vence">
+              Escaneado por <strong>{{ lote.escaneadoPor }}</strong>
+            </p>
+            <p v-else-if="vencido(lote)" class="lote-vence espera">
               El código venció. Genera uno nuevo para que Transportación lo escanee.
             </p>
             <p v-else-if="lote.venceEn" class="lote-vence">
@@ -349,11 +413,12 @@ useRefrescoAlVolver(cargar);
             <button
               type="button"
               class="chofer-boton"
-              :class="{ secundario: !vencido(lote) }"
+              :class="{ secundario: lote.escaneadoPor || !vencido(lote) }"
               :disabled="renovando === lote.token"
               @click="mostrarCodigo(lote)"
             >
-              <template v-if="vencido(lote)">
+              <template v-if="lote.escaneadoPor"> <Eye :size="20" /> Ver estado </template>
+              <template v-else-if="vencido(lote)">
                 <RefreshCw :size="20" /> Generar código nuevo
               </template>
               <template v-else> <QrCode :size="20" /> Mostrar código </template>
@@ -478,6 +543,12 @@ useRefrescoAlVolver(cargar);
       :codigo="panel?.codigo ?? ''"
       :vence-en="panel?.venceEn ?? ''"
       :numeros-envio="panel?.numerosEnvio ?? []"
+      :escaneado-por="panel?.escaneadoPor ?? ''"
+      :fecha-escaneo="panel?.fechaEscaneo ?? ''"
+      :consultar-estado="estadoDelPanel"
+      @liberar="liberarPanel"
+      @confirmado="alConfirmar"
+      @refrescar="refrescarPanel"
       @cerrar="cerrarPanel"
     />
   </section>

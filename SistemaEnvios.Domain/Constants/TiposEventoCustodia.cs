@@ -58,6 +58,18 @@ public static class TiposEventoCustodia
     /// </summary>
     public const string CodigoRegenerado = "CODIGO_REGENERADO";
 
+    // QR de un solo uso: el primer escaneo con permiso toma el lote (20261204_QrDeUnSoloUso.sql).
+    // Un intento sin permiso no lo toma y queda como ESCANEO_NO_AUTORIZADO.
+    /// <summary>Alguien de Transportación tomó el QR (o el código) del lote que el chofer entregó en la sede.</summary>
+    public const string EscaneoSede = "ESCANEO_SEDE";
+    /// <summary>Alguien de Tecnología tomó el QR (o el código) del lote que Trámite y Archivo le entregó.</summary>
+    public const string EscaneoTecnologia = "ESCANEO_TECNOLOGIA";
+    /// <summary>
+    /// Se soltó un lote tomado sin confirmarlo: quien entrega generó otro código o el
+    /// superadministrador lo liberó. El QR vuelve a servir para cualquiera con permiso.
+    /// </summary>
+    public const string EscaneoLiberado = "ESCANEO_LIBERADO";
+
     /// <summary>Cada tipo en palabras, para el monitor, la línea de tiempo y el CSV.</summary>
     public static readonly IReadOnlyDictionary<string, string> Titulos = new Dictionary<string, string>
     {
@@ -87,7 +99,10 @@ public static class TiposEventoCustodia
         [AlertaSedeSinConfirmar] = "Alerta: entrega en la sede sin confirmar",
         [RecepcionTecnologiaTramite] = "Recibido por Tecnología de Trámite",
         [AlertaTecnologiaSinConfirmar] = "Alerta: entrega en Tecnología sin confirmar",
-        [CodigoRegenerado] = "Código de entrega mostrado por el superadministrador"
+        [CodigoRegenerado] = "Código de entrega mostrado por el superadministrador",
+        [EscaneoSede] = "Escaneado en la sede",
+        [EscaneoTecnologia] = "Escaneado en Tecnología",
+        [EscaneoLiberado] = "Código liberado"
     };
 
     /// <summary>El título del tipo, o el código tal cual si es uno que no está en la lista.</summary>

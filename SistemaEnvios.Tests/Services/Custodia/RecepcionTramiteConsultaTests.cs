@@ -179,7 +179,7 @@ public sealed class RecepcionTramiteConsultaTests
         var lote = await EntregarAsync(db, Tramite(db, reloj: reloj), envios);
         await EntregarAsync(db, Tramite(db, reloj: reloj), otro);
 
-        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+        var r = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Telefono);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(lote.Token, r.Value!.Token);
@@ -225,7 +225,7 @@ public sealed class RecepcionTramiteConsultaTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var r = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token);
+        var r = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Telefono);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal([lineas[1]], Assert.Single(r.Value!.Envios).Equipos.Select(x => x.EnvioEquipoId));
@@ -240,8 +240,8 @@ public sealed class RecepcionTramiteConsultaTests
         await RecogerAsync(db, Tramite(db), envio);
         var lote = await EntregarAsync(db, Tramite(db), envio);
 
-        var r = await Servicio(db).ObtenerLotePorCodigoAsync($"  {lote.Codigo.ToLowerInvariant()} ");
-        var enDosGrupos = await Servicio(db).ObtenerLotePorCodigoAsync($"{lote.Codigo[..3]} {lote.Codigo[3..].ToLowerInvariant()}");
+        var r = await Servicio(db).ObtenerLotePorCodigoAsync($"  {lote.Codigo.ToLowerInvariant()} ", Telefono);
+        var enDosGrupos = await Servicio(db).ObtenerLotePorCodigoAsync($"{lote.Codigo[..3]} {lote.Codigo[3..].ToLowerInvariant()}", Telefono);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(lote.Token, r.Value!.Token);
@@ -264,8 +264,8 @@ public sealed class RecepcionTramiteConsultaTests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var r = await Servicio(db).ObtenerLotePorCodigoAsync(lote.Codigo);
-        var inexistente = await Servicio(db).ObtenerLotePorCodigoAsync("ZZZZZZ");
+        var r = await Servicio(db).ObtenerLotePorCodigoAsync(lote.Codigo, Telefono);
+        var inexistente = await Servicio(db).ObtenerLotePorCodigoAsync("ZZZZZZ", Telefono);
 
         Assert.Equal(ErrorType.NotFound, r.ErrorType);
         Assert.Equal("No hay ninguna entrega por confirmar con ese código.", r.Error);
@@ -285,11 +285,11 @@ public sealed class RecepcionTramiteConsultaTests
         var lote = await EntregarAsync(db, Tramite(db, reloj: reloj), envio);
 
         reloj.Avanzar(TimeSpan.FromHours(2).Subtract(TimeSpan.FromSeconds(1)));
-        var vigente = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
+        var vigente = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Telefono);
         // Mismo borde que la sede: a las 2 horas exactas ya no vale.
         reloj.Avanzar(TimeSpan.FromSeconds(1));
-        var vencido = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token);
-        var porCodigo = await Servicio(db, reloj).ObtenerLotePorCodigoAsync(lote.Codigo);
+        var vencido = await Servicio(db, reloj).ObtenerLotePorTokenAsync(lote.Token, Telefono);
+        var porCodigo = await Servicio(db, reloj).ObtenerLotePorCodigoAsync(lote.Codigo, Telefono);
         var enBandeja = await Servicio(db, reloj).ObtenerPendientesAsync();
 
         Assert.True(vigente.IsSuccess, vigente.Error);
@@ -311,13 +311,13 @@ public sealed class RecepcionTramiteConsultaTests
         await RecogerAsync(db, Tramite(db), envio);
         var lote = await EntregarAsync(db, Tramite(db), envio);
 
-        var inexistente = await Servicio(db).ObtenerLotePorTokenAsync(Guid.NewGuid());
+        var inexistente = await Servicio(db).ObtenerLotePorTokenAsync(Guid.NewGuid(), Telefono);
         // Ya recibido (el envío salió de ENTREGADO_TECNOLOGIA): tampoco hay nada que mostrar.
         var recibido = await db.Envios.SingleAsync(x => x.EnvioId == envio.EnvioId);
         recibido.EstadoEnvioId = e.Estados[EstadoEnvioCodigos.RecibidoPorTecnologia].EstadoEnvioId;
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        var confirmado = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token);
+        var confirmado = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Telefono);
 
         Assert.Equal(ErrorType.NotFound, inexistente.ErrorType);
         Assert.Equal("No hay ninguna entrega por confirmar con ese código.", inexistente.Error);
@@ -339,7 +339,7 @@ public sealed class RecepcionTramiteConsultaTests
         await RecogerAsync(db, Tramite(db), envio);
         var lote = await EntregarAsync(db, Tramite(db), envio);
 
-        var r = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token);
+        var r = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Telefono);
 
         Assert.True(r.IsSuccess, r.Error);
         var equipos = Assert.Single(r.Value!.Envios).Equipos;
@@ -370,7 +370,7 @@ public sealed class RecepcionTramiteConsultaTests
         await RecogerAsync(db, Tramite(db), envio);
         var lote = await EntregarAsync(db, Tramite(db), envio);
 
-        var r = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token);
+        var r = await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Telefono);
 
         Assert.True(r.IsSuccess, r.Error);
         var equipos = Assert.Single(r.Value!.Envios).Equipos;
@@ -394,8 +394,8 @@ public sealed class RecepcionTramiteConsultaTests
         {
             var servicio = Servicio(db, rol: rol);
             var pendientes = await servicio.ObtenerPendientesAsync();
-            var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token);
-            var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo);
+            var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token, Telefono);
+            var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo, Telefono);
 
             Assert.Equal(ErrorType.Forbidden, pendientes.ErrorType);
             Assert.Equal(Mensaje, pendientes.Error);
@@ -417,8 +417,8 @@ public sealed class RecepcionTramiteConsultaTests
         var servicio = Servicio(db, rol: "Programador Senior");
 
         var pendientes = await servicio.ObtenerPendientesAsync();
-        var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token);
-        var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo);
+        var porToken = await servicio.ObtenerLotePorTokenAsync(lote.Token, Telefono);
+        var porCodigo = await servicio.ObtenerLotePorCodigoAsync(lote.Codigo, Telefono);
 
         Assert.True(pendientes.IsSuccess, pendientes.Error);
         // Ni Global obtiene el código desde la bandeja; por token o por código, quien ya lo tiene, sí.

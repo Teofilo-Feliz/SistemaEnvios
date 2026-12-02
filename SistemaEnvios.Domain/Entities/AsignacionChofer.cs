@@ -64,6 +64,24 @@ public sealed class AsignacionChofer
     public DateTime? VenceCodigoEntregaSede { get; set; }
 
     /// <summary>
+    /// Quién tomó el QR (o el código) de este lote en la sede: el primero con permiso de confirmar
+    /// que lo escaneó o lo escribió. Desde ese momento solo esa persona puede confirmarlo y el QR
+    /// desaparece del teléfono del chofer. Se escribe y se borra en todas las asignaciones del lote
+    /// a la vez; se borra al confirmar, al renovar el código con liberar y cuando el
+    /// superadministrador lo libera. Null mientras nadie lo ha tomado.
+    /// </summary>
+    public Guid? EscaneoSedePorUsuarioId { get; set; }
+
+    /// <summary>
+    /// El nombre de quien tomó el lote, al momento de tomarlo: es lo que leen el chofer y quien
+    /// intente escanearlo después ("Ya lo está recibiendo …"). Se borra junto con la toma.
+    /// </summary>
+    public string? NombreEscaneoSede { get; set; }
+
+    /// <summary>Cuándo se tomó el lote (hora del servidor). Se borra junto con la toma.</summary>
+    public DateTime? FechaEscaneoSede { get; set; }
+
+    /// <summary>
     /// Hasta cuándo vale el QR de la entrega (<see cref="TokenQr"/>) si nadie lo escanea: se fija al
     /// crear la asignación con MIN_VENCIMIENTO_QR_CHOFER, y un cambio posterior del parámetro no lo
     /// mueve. Null en las filas de antes de esta columna: se cuenta desde <see cref="FechaEntrega"/>.

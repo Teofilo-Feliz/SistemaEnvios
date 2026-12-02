@@ -13,6 +13,11 @@
  * Lo normal es que todo llegue bien, así que cada equipo empieza en "Recibido" y solo se tocan
  * las excepciones. La confirmación es todo o nada sobre lo que se incluye.
  *
+ * El QR es de un solo uso: abrirlo (o escribir su código) lo toma para quien lo abre. Si ya lo
+ * tomó otra persona, el servidor responde 409 "Ya lo está recibiendo {nombre}." y la pantalla
+ * solo muestra ese mensaje con "Volver"; igual con un 403 (sin permiso o su propia entrega).
+ * Desde la bandeja un lote tomado solo se avisa: quien lo tomó puede terminar aquí.
+ *
  * Si el chofer marcó un envío que no llegó (lo dejó en el camión), "No llegó, dejar pendiente" lo
  * saca de esta recepción: sigue por confirmar, a cargo del chofer, con su alerta corriendo, y se
  * recibe después desde la bandeja. Marcarlo "Falta" lo cerraría con faltantes contra el chofer
@@ -30,6 +35,7 @@ import { obtenerUbicacion } from "@/composables/useUbicacion";
 import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { fechaHora, haceCuanto } from "@/utils/fechas";
 import { useUiStore } from "@/stores/uiStore";
+import { useAuthStore } from "@/stores/authStore";
 import { MAX_CARACTERES_MOTIVO, useReglasStore } from "@/stores/reglasStore";
 import "@/assets/styles/verificacion-columnas.css";
 
@@ -42,6 +48,10 @@ const MOTIVO_MAXIMO = MAX_CARACTERES_MOTIVO;
 const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
+const auth = useAuthStore();
+// El QR o el código abren esta pantalla con cualquier sesión (el servidor registra el intento y
+// responde 403): sin el permiso no se ofrece la bandeja, a la que no podría entrar.
+const puedeRecibir = computed(() => auth.can("transportes.confirmar"));
 
 const token = computed(() => String(route.query.token ?? "").trim());
 const respaldo = computed(() => route.query.respaldo === "1" || route.query.respaldo === "true");
@@ -62,6 +72,12 @@ const enviando = ref(false);
 const error = ref("");
 const fallaCarga = ref(false);
 const vencido = ref(false);
+// QR de un solo uso: el lote lo tomó otra persona (409 "Ya lo está recibiendo {nombre}.") o este
+// usuario no puede recibirlo (403: sin permiso o su propia entrega). Es el mensaje del servidor,
+// tal cual; no se ofrece otra vía ni motivo, solo volver. Vacío si no aplica.
+const bloqueo = ref("");
+// Entrando desde la bandeja: quién escaneó ya el QR de ese lote (informativo). Vacío si nadie.
+const tomadoPor = ref("");
 // Cada envío lleva el chofer que lo trae y cuándo dijo haberlo dejado (si ya lo dijo).
 const envios = ref([]);
 const motivo = ref("");
@@ -142,6 +158,21 @@ async function traer() {
   }
   if (!pedidos.value.length) return [];
   const { data } = await recepcionSedeService.pendientes();
+  // Desde la bandeja: si alguien ya escaneó el QR de ese lote solo se avisa. Quien lo tomó puede
+  // terminar aquí y la pantalla no sabe si es él; a cualquier otro el servidor le responde 409.
+  tomadoPor.value = respaldo.value
+    ? ""
+    : [
+        ...new Set(
+          (data.porConfirmar ?? [])
+            .filter(
+              (lote) =>
+                lote.escaneadoPor &&
+                (lote.envios ?? []).some((x) => pedidos.value.includes(x.envioId)),
+            )
+            .map((lote) => lote.escaneadoPor),
+        ),
+      ].join(", ");
   const quedan = respaldo.value
     ? (data.enTransito ?? []).filter((x) => pedidos.value.includes(x.envioId))
     : (data.porConfirmar ?? []).flatMap((lote) =>
@@ -157,19 +188,45 @@ async function traer() {
  * conservarError: la recarga tras un envío fallido no tapa el mensaje del servidor ("ya lo confirmó
  * {nombre}"). Si además falla (p. ej. 404: el otro usuario confirmó el lote y el QR ya no existe), se
  * sigue viendo ese mensaje con el camino de vuelta a la bandeja.
+ * status: el del Recibir fallido. Solo un 409 "Ya lo está recibiendo…" bloquea la pantalla; otro
+ * rechazo (un 400, o un 409 por otra causa) no le quita a quien tomó el lote lo que ya marcó.
  */
-async function cargar({ conservarError = false } = {}) {
+async function cargar({ conservarError = false, status = 0 } = {}) {
   fallaCarga.value = false;
   vencido.value = false;
+  bloqueo.value = "";
+  tomadoPor.value = "";
   cargando.value = !envios.value.length;
   try {
     const quedan = await traer();
+    // Desde la bandeja, el servidor rechazó el Recibir (409) y el lote sigue tomado: lo está
+    // recibiendo otra persona. Su mensaje, tal cual, con "Volver", como al abrir el QR.
+    if (
+      conservarError &&
+      status === 409 &&
+      error.value.startsWith("Ya lo está recibiendo") &&
+      tomadoPor.value
+    ) {
+      bloqueo.value = error.value;
+      error.value = "";
+      envios.value = [];
+      return;
+    }
     // Todo empieza en "Recibido": lo normal es que llegue bien. Lo ya marcado se conserva.
     for (const equipo of quedan.flatMap((x) => x.equipos ?? []))
       verificacion[equipo.envioEquipoId] ??= { resultado: "Recibido", comentario: "" };
     envios.value = quedan;
   } catch (e) {
     envios.value = [];
+    const status = e.response?.status;
+    // Tomado por otro o sin permiso: el mensaje del servidor, sin más opciones. Tras un Recibir
+    // fallido se conserva el mensaje de ese Recibir.
+    if (status === 409 || status === 403) {
+      bloqueo.value =
+        (conservarError && error.value) || e.userMessage || "No puedes recibir esta entrega.";
+      error.value = "";
+      return;
+    }
     if (!conservarError || !error.value)
       error.value = e.userMessage || "No fue posible cargar la entrega del chofer.";
     // Un 404 o 409 del QR o de la lista es una respuesta (ya se confirmó, no existe): no se
@@ -256,10 +313,24 @@ async function confirmar() {
     // no se toca. Un 409 o un 400 es que algo cambió: se recarga para ver lo que queda.
     error.value = e.userMessage || "No fue posible registrar la recepción.";
     const status = e.response?.status;
-    if (status === 409 || status === 400) await cargar({ conservarError: true });
+    // 403: no puede recibirla (sin permiso o su propia entrega): no hay nada que reintentar.
+    if (status === 403) {
+      bloqueo.value = error.value;
+      error.value = "";
+      envios.value = [];
+    } else if (status === 409 || status === 400) await cargar({ conservarError: true, status });
   } finally {
     enviando.value = false;
   }
+}
+
+/**
+ * A la pantalla de la que se vino; si se abrió directo (la cámara leyó el QR), a la bandeja, o al
+ * inicio de su módulo si no tiene el permiso de recibir.
+ */
+function volver() {
+  if (window.history.state?.back) router.back();
+  else router.push(puedeRecibir.value ? BANDEJA : auth.moduloInicio);
 }
 
 // La misma pantalla puede abrirse con otro QR u otros envíos sin desmontarse.
@@ -285,12 +356,23 @@ watch(
       title="Recibir del chofer"
       subtitle="Revisa lo que el chofer dejó en la sede y confirma que lo recibiste"
     >
-      <router-link :to="BANDEJA" class="btn btn-ghost">
+      <router-link v-if="puedeRecibir" :to="BANDEJA" class="btn btn-ghost">
         <ArrowLeft :size="15" /> Volver a la bandeja
       </router-link>
     </PageHeader>
 
     <div v-if="cargando" class="page-loading">Cargando la entrega del chofer…</div>
+
+    <!-- QR de un solo uso: lo está recibiendo otra persona, o este usuario no puede recibirlo.
+         El mensaje del servidor tal cual; ni motivo ni otra vía. -->
+    <BaseCard v-else-if="bloqueo">
+      <p class="aviso" role="alert">
+        <AlertTriangle :size="18" aria-hidden="true" /> {{ bloqueo }}
+      </p>
+      <button type="button" class="btn btn-primary boton-grande" @click="volver">
+        <ArrowLeft :size="18" /> Volver
+      </button>
+    </BaseCard>
 
     <!-- El QR venció: el lote sigue pendiente, pero se recibe desde la bandeja. -->
     <BaseCard v-else-if="vencido">
@@ -347,6 +429,10 @@ watch(
               </dd>
             </div>
           </dl>
+          <!-- Solo informa: si no es quien lo tomó, el servidor rechazará la confirmación. -->
+          <p v-if="tomadoPor" class="aviso info aviso-tomado">
+            Lo está recibiendo {{ tomadoPor }}.
+          </p>
           <p class="aviso info">
             Todo empieza como Recibido. Cambia solo lo que no llegó bien: Incompleto si le falta
             algo (la fuente, el cargador), Dañado si llegó roto, Falta si no está.
@@ -484,6 +570,10 @@ watch(
   border-color: #c7d9e5;
   background: #eef4f8;
   color: var(--ink);
+}
+.aviso.info.aviso-tomado {
+  margin-bottom: 10px;
+  font-weight: 600;
 }
 .acciones-vacio {
   display: flex;

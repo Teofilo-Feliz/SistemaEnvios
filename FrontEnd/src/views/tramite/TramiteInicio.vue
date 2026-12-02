@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import {
   ClipboardCheck,
+  Eye,
   History,
   PackageCheck,
   QrCode,
@@ -99,7 +100,7 @@ async function entregarEnTecnologia() {
     );
     ui.notify(`Entregado(s) en Tecnología: ${envios.length}. Tecnología fue avisada.`, "success");
     desmarcados.clear();
-    mostrarPanel(data);
+    mostrarPanel(data, { envioIds: envios.map((x) => x.envioId) });
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible registrar la entrega.", "error");
   } finally {
@@ -124,7 +125,7 @@ async function entregarEnNombre(motivo) {
     const { data } = await tramiteService.entregarEnNombre(envio.envioId, motivo);
     ui.notify(`${envio.numeroEnvio} quedó entregado en Tecnología.`, "success");
     enNombreDe.value = null;
-    mostrarPanel(data);
+    mostrarPanel(data, { envioIds: [envio.envioId] });
     await cargar();
   } catch (e) {
     enNombreError.value = e.userMessage || "No fue posible registrar la entrega.";
@@ -136,16 +137,84 @@ async function entregarEnNombre(motivo) {
 // El QR y el código del lote: los escanea (o los escribe) soporte técnico con su propia sesión. La
 // entrega solo cuenta cuando confirma; hasta entonces el lote sigue en "Por confirmar".
 const panel = ref(null);
-function mostrarPanel(entrega, entregadoPor = "") {
-  // Sin token no hay nada que escanear (respuesta inesperada): el aviso de éxito ya salió.
-  if (!entrega?.token) return;
+function mostrarPanel(
+  entrega,
+  { entregadoPor = "", envioIds = [], escaneadoPor = "", fechaEscaneo = "" } = {},
+) {
+  // Sin token no hay nada que escanear (respuesta inesperada): el aviso de éxito ya salió. Un
+  // lote ya tomado se abre igual, para ver cómo va.
+  if (!entrega?.token && !escaneadoPor) return;
   panel.value = {
-    token: String(entrega.token),
+    token: entrega.token ? String(entrega.token) : "",
     codigo: entrega.codigo ?? "",
     venceEn: entrega.venceEn ?? "",
     numerosEnvio: entrega.numerosEnvio ?? [],
+    envioIds,
+    escaneadoPor,
+    fechaEscaneo,
     entregadoPor,
   };
+}
+
+// Lo que el panel consulta cada 5 s mientras está abierto: cómo va la entrega de ese lote.
+async function estadoDelPanel(token) {
+  const ids = panel.value?.envioIds ?? [];
+  if (!ids.length) return null;
+  const { data } = await tramiteService.estadoEntrega(ids, token);
+  return data;
+}
+
+// "Generar otro código" con el lote tomado: el código nuevo deja fuera a quien lo escaneó. Sin
+// token (el superadministrador ve los lotes ajenos sin él), por el envío.
+async function liberarPanel() {
+  const actual = panel.value;
+  if (!actual || (!actual.token && !actual.envioIds.length)) return;
+  try {
+    const { data } = actual.token
+      ? await tramiteService.renovarEntrega(actual.token, { liberar: true })
+      : await tramiteService.renovarEntregaPorEnvio(actual.envioIds[0], { liberar: true });
+    // Si mientras tanto se cerró, no se vuelve a abrir.
+    if (panel.value === actual)
+      mostrarPanel(
+        { ...data, numerosEnvio: data.numerosEnvio ?? actual.numerosEnvio },
+        { entregadoPor: actual.entregadoPor, envioIds: actual.envioIds },
+      );
+  } catch (e) {
+    // 404: ya lo confirmaron. La lista recargada dice la verdad; no se deja el panel a medias.
+    if (panel.value === actual) panel.value = null;
+    ui.notify(e.userMessage || "No fue posible generar un código nuevo.", "error");
+  } finally {
+    await cargar();
+  }
+}
+
+// El código del panel ya no es el del lote (otro generó uno nuevo o liberó la toma), o no hay
+// ninguno a la vista. Se pide el vigente sin liberar, por el envío: el token del panel puede ser
+// el viejo, y por envío se llega al lote tal como está ahora.
+async function refrescarPanel() {
+  const actual = panel.value;
+  if (!actual?.envioIds.length) return;
+  try {
+    const { data } = await tramiteService.renovarEntregaPorEnvio(actual.envioIds[0]);
+    if (panel.value === actual)
+      mostrarPanel(
+        { ...data, numerosEnvio: data.numerosEnvio ?? actual.numerosEnvio },
+        { entregadoPor: actual.entregadoPor, envioIds: actual.envioIds },
+      );
+  } catch (e) {
+    if (panel.value !== actual) return;
+    if (e.response?.status === 409) {
+      // Ya lo volvieron a tomar: se ve en Escaneado; el sondeo trae la hora.
+      const nombre = /Ya lo está recibiendo (.+)\.$/.exec(e.userMessage ?? "")?.[1] ?? "";
+      panel.value = { ...actual, token: "", codigo: "", escaneadoPor: nombre, fechaEscaneo: "" };
+    } else {
+      // 404: ya lo confirmaron (o no se puede): la lista recargada dice la verdad.
+      panel.value = null;
+      ui.notify(e.userMessage || "No fue posible mostrar el código.", "error");
+    }
+  } finally {
+    await cargar();
+  }
 }
 
 // Quien solo consulta (el superadministrador) muestra el código de una entrega ajena: responde
@@ -176,12 +245,31 @@ function claveLote(lote) {
 const renovando = ref(null);
 async function mostrarCodigo(lote) {
   if (renovando.value || !puedeRenovar.value) return;
+  const envioIds = lote.envios.map((x) => x.envioId);
+  // Ya lo tomaron: renovar respondería 409 (o liberaría sin querer). Se abre en Escaneado y el
+  // panel consulta cómo va.
+  if (lote.escaneadoPor) {
+    mostrarPanel(
+      {
+        token: lote.token,
+        venceEn: lote.venceEn,
+        numerosEnvio: lote.envios.map((x) => x.numeroEnvio),
+      },
+      {
+        entregadoPor: lote.entregadoPor ?? "",
+        envioIds,
+        escaneadoPor: lote.escaneadoPor,
+        fechaEscaneo: lote.fechaEscaneo ?? "",
+      },
+    );
+    return;
+  }
   renovando.value = claveLote(lote);
   try {
     const { data } = lote.token
       ? await tramiteService.renovarEntrega(lote.token)
       : await tramiteService.renovarEntregaPorEnvio(lote.envios[0].envioId);
-    mostrarPanel(data, lote.entregadoPor ?? "");
+    mostrarPanel(data, { entregadoPor: lote.entregadoPor ?? "", envioIds });
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible mostrar el código.", "error");
   } finally {
@@ -278,6 +366,9 @@ useRefrescoAlVolver(cargar);
               :envio="envio"
               seccion="porConfirmar"
             />
+            <p v-if="lote.escaneadoPor" class="lote-tomado">
+              Escaneado por <strong>{{ lote.escaneadoPor }}</strong>
+            </p>
             <button
               v-if="puedeRenovar"
               type="button"
@@ -285,8 +376,11 @@ useRefrescoAlVolver(cargar);
               :disabled="Boolean(renovando)"
               @click="mostrarCodigo(lote)"
             >
-              <QrCode :size="18" />
-              {{ lote.tieneCodigo && lote.vencido ? "Generar código nuevo" : "Mostrar código" }}
+              <template v-if="lote.escaneadoPor"> <Eye :size="18" /> Ver estado </template>
+              <template v-else>
+                <QrCode :size="18" />
+                {{ lote.tieneCodigo && lote.vencido ? "Generar código nuevo" : "Mostrar código" }}
+              </template>
             </button>
           </div>
         </div>
@@ -342,6 +436,13 @@ useRefrescoAlVolver(cargar);
       :instruccion="instruccionPanel"
       texto-qr="QR para que soporte técnico confirme la entrega"
       :nota="notaPanel"
+      :escaneado-por="panel?.escaneadoPor ?? ''"
+      :fecha-escaneo="panel?.fechaEscaneo ?? ''"
+      :consultar-estado="estadoDelPanel"
+      :puede-liberar="puedeRenovar"
+      @liberar="liberarPanel"
+      @refrescar="refrescarPanel"
+      @confirmado="cargar"
       @cerrar="panel = null"
     />
   </section>
@@ -370,6 +471,12 @@ useRefrescoAlVolver(cargar);
 }
 .lote-quien strong {
   color: var(--ink);
+}
+/* Soporte técnico ya lo escaneó: en lugar del código se dice quién lo está recibiendo. */
+.lote-tomado {
+  margin: 8px 0 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
 }
 .accion-tarjeta {
   margin-top: 10px;

@@ -41,11 +41,33 @@ export const tramiteService = {
   /**
    * Vuelve a mostrar el código de un lote por confirmar; si venció, el servidor genera otro. Lo
    * puede hacer quien entregó, el dueño del traslado o el superadministrador.
-   * Responde como `entregar`.
+   * Responde como `entregar`. Si soporte técnico ya lo escaneó (lo tomó), responde 409 "Ya lo
+   * está recibiendo {nombre}." salvo con `liberar`: entonces genera otro código y quien lo tomó
+   * deja de poder confirmar.
    */
-  renovarEntrega: (token) => api.post(`/tramite/entrega/${encodeURIComponent(token)}/renovar`),
-  /** Lo mismo para lo entregado antes del QR (lote sin token): genera el código de ese envío. */
-  renovarEntregaPorEnvio: (envioId) => api.post(`/tramite/entrega/envio/${envioId}/renovar`),
+  renovarEntrega: (token, { liberar = false } = {}) =>
+    api.post(`/tramite/entrega/${encodeURIComponent(token)}/renovar`, null, {
+      params: liberar ? { liberar: true } : {},
+    }),
+  /**
+   * Cómo va la entrega en Tecnología de esos envíos (un lote): { estado: "Esperando" |
+   * "Escaneado" | "Confirmado" | "Vencido", escaneadoPor, fechaEscaneo, confirmadoPor,
+   * fechaConfirmacion, codigoReemplazado }. El panel del QR lo consulta cada pocos segundos
+   * mientras está abierto. Con `token` (el del código que muestra), `codigoReemplazado` dice si
+   * el lote ya tiene otro código.
+   */
+  estadoEntrega: (envioIds, token) =>
+    api.get("/tramite/entrega/estado", {
+      params: token ? { envios: envioIds.join(","), token } : { envios: envioIds.join(",") },
+    }),
+  /**
+   * Lo mismo por envío: para lo entregado antes del QR (lote sin token) y para el superadministrador,
+   * que ve los lotes ajenos sin token. Renueva el lote entero de ese envío; `liberar` como arriba.
+   */
+  renovarEntregaPorEnvio: (envioId, { liberar = false } = {}) =>
+    api.post(`/tramite/entrega/envio/${envioId}/renovar`, null, {
+      params: liberar ? { liberar: true } : {},
+    }),
   /**
    * Por día (aaaa-mm-dd, hora local). Sin fechas, el servidor da los últimos
    * DIAS_HISTORIAL_POR_DEFECTO días (Configuración › Límites de operación).

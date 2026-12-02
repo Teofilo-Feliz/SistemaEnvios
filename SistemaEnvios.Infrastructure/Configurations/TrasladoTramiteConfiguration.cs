@@ -16,6 +16,11 @@ public sealed class TrasladoTramiteConfiguration : IEntityTypeConfiguration<Tras
         b.Property(x => x.CodigoEntrega).HasMaxLength(8);
         // DATETIME2(7) NULL, como las demás fechas de la tabla (20261201_EntregaTramiteTecnologiaQr.sql).
         b.Property(x => x.FechaCodigoEntrega);
+        // Quién tomó el QR del lote en Tecnología (20261204_QrDeUnSoloUso.sql): UNIQUEIDENTIFIER
+        // NULL, NVARCHAR(200) NULL y DATETIME2(7) NULL. La RowVersion es para que dos tomas a la vez
+        // no se pisen.
+        b.Property(x => x.NombreEscaneoEntrega).HasMaxLength(200);
+        b.Property(x => x.RowVersion).IsRowVersion();
 
         // Un solo traslado vivo por envío: la base lo garantiza aunque dos personas recojan a la vez.
         b.HasIndex(x => x.EnvioId).IsUnique().HasFilter("[Activo] = 1")

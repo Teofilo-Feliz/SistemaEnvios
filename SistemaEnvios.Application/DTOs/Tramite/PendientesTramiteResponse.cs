@@ -37,6 +37,12 @@ public sealed record PendientesTramiteResponse(
 /// Quien está frente a soporte (quien entregó en nombre de otro, si fue así; si no, quien lo
 /// recogió), con el mismo nombre que ve Tecnología. Sirve a Global, que ve los lotes de todos.
 /// </param>
+/// <param name="EscaneadoPor">
+/// Quién de Tecnología tomó el lote (QR de un solo uso). Mientras haya toma, <paramref name="Codigo"/>
+/// es nulo y la pantalla no dibuja el QR; el token se conserva (es la clave del lote y la ruta de
+/// renovar). Null si nadie lo tomó o si el código ya venció (la toma termina con él).
+/// </param>
+/// <param name="FechaEscaneo">Cuándo lo tomó; null igual que <paramref name="EscaneadoPor"/>.</param>
 public sealed record LoteTramitePorConfirmarResponse(
     Guid? Token,
     string? Codigo,
@@ -44,7 +50,9 @@ public sealed record LoteTramitePorConfirmarResponse(
     bool Vencido,
     IReadOnlyList<EnvioTramiteResponse> Envios,
     string EntregadoPor,
-    bool TieneCodigo);
+    bool TieneCodigo,
+    string? EscaneadoPor = null,
+    DateTime? FechaEscaneo = null);
 
 /// <param name="Desde">Desde cuándo está en la situación actual (en Transportación o recogido).</param>
 /// <param name="EquiposFaltantes">

@@ -59,6 +59,11 @@ public sealed record EnvioTramiteRecepcionResponse(
 /// </param>
 /// <param name="Codigo">El código corto, con la misma regla que <paramref name="Token"/>.</param>
 /// <param name="TieneCodigo">True si el lote tiene QR y código, aunque no vengan en la respuesta.</param>
+/// <param name="EscaneadoPor">
+/// Quién de Tecnología tomó el lote (QR de un solo uso): solo esa persona puede confirmarlo. Null
+/// mientras nadie lo ha tomado, o si el código ya venció (la toma termina con él).
+/// </param>
+/// <param name="FechaEscaneo">Cuándo lo tomó; null igual que <paramref name="EscaneadoPor"/>.</param>
 public sealed record LoteTramiteRecepcionResponse(
     Guid? Token,
     string? Codigo,
@@ -66,7 +71,9 @@ public sealed record LoteTramiteRecepcionResponse(
     DateTime? EntregadoEn,
     bool Vencido,
     IReadOnlyList<EnvioTramiteRecepcionResponse> Envios,
-    bool TieneCodigo);
+    bool TieneCodigo,
+    string? EscaneadoPor = null,
+    DateTime? FechaEscaneo = null);
 
 /// <summary>Bandeja de soporte técnico: lo que Trámite y Archivo trae a Tecnología.</summary>
 /// <param name="PorConfirmar">

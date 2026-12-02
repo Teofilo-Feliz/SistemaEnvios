@@ -35,7 +35,7 @@ defineEmits(["view", "edit", "sort", "confirm"]);
                 class="devuelto-chofer"
                 title="El chofer rechazó la entrega y el envío volvió a quien lo entregó"
                 >Devuelto por chofer</span
-              ></template
+              ><span v-if="row.notaEstado" class="nota-estado">{{ row.notaEstado }}</span></template
             ><span v-else :class="{ 'cell-strong': column.key === 'number' }">{{
               row[column.key] ?? "—"
             }}</span>
@@ -78,20 +78,37 @@ defineEmits(["view", "edit", "sort", "confirm"]);
   font-weight: 600;
   white-space: nowrap;
 }
+/* Una nota corta junto al estado (p. ej. "Lo está recibiendo {nombre}"), con los tonos de los
+   avisos informativos que ya usa la aplicación. */
+.nota-estado {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid #c7d9e5;
+  border-radius: 999px;
+  background: #eef4f8;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 /* Teléfono (la tabla se vuelve tarjetas en main.css): un valor largo (serial, nombre) se parte
    en vez de empujar la tarjeta, y el estado con su etiqueta extra baja a otra línea alineado a
    la derecha. */
 @media (max-width: 720px) {
-  .data-table td > span:not(.status-badge, .devuelto-chofer) {
+  .data-table td > span:not(.status-badge, .devuelto-chofer, .nota-estado) {
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .data-table td:has(.devuelto-chofer) {
+  .data-table td:has(.devuelto-chofer),
+  .data-table td:has(.nota-estado) {
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 4px 0;
   }
-  .data-table td:has(.devuelto-chofer)::before {
+  .data-table td:has(.devuelto-chofer)::before,
+  .data-table td:has(.nota-estado)::before {
     margin-right: auto;
   }
 }

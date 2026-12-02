@@ -31,6 +31,11 @@ public sealed record EnvioSedeResponse(
 /// </param>
 /// <param name="Codigo">El código corto, con la misma regla que <paramref name="Token"/>.</param>
 /// <param name="TieneCodigo">True si el lote tiene QR y código, aunque no vengan en la respuesta.</param>
+/// <param name="EscaneadoPor">
+/// Quién de Transportación tomó el lote (QR de un solo uso): desde entonces solo esa persona lo
+/// confirma. Null mientras nadie lo ha tomado.
+/// </param>
+/// <param name="FechaEscaneo">Cuándo lo tomó; null mientras nadie lo ha tomado.</param>
 public sealed record LoteSedeResponse(
     Guid? Token,
     string? Codigo,
@@ -38,7 +43,9 @@ public sealed record LoteSedeResponse(
     DateTime EntregadoEn,
     bool Vencido,
     IReadOnlyList<EnvioSedeResponse> Envios,
-    bool TieneCodigo);
+    bool TieneCodigo,
+    string? EscaneadoPor = null,
+    DateTime? FechaEscaneo = null);
 
 /// <summary>Un envío que sigue en tránsito hacia la sede, para recibirlo en nombre del chofer.</summary>
 public sealed record EnvioSedeEnRutaResponse(

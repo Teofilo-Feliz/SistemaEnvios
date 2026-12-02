@@ -21,6 +21,9 @@ public sealed class AsignacionChoferConfiguration : IEntityTypeConfiguration<Asi
         b.Property(x => x.CodigoEntregaSede).HasMaxLength(8);
         // DATETIME2(7) NULL, como las demás fechas de la tabla (20261130_ConfirmacionEntregaSede.sql).
         b.Property(x => x.FechaCodigoEntregaSede);
+        // Quién tomó el QR del lote en la sede (20261204_QrDeUnSoloUso.sql): UNIQUEIDENTIFIER NULL,
+        // NVARCHAR(200) NULL y DATETIME2(7) NULL.
+        b.Property(x => x.NombreEscaneoSede).HasMaxLength(200);
 
         // Un token por entrega y un solo tramo vivo por envío: la base lo garantiza aunque el
         // código se equivoque o dos peticiones lleguen a la vez.

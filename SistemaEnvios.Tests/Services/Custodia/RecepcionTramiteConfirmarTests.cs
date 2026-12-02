@@ -135,7 +135,7 @@ public sealed class RecepcionTramiteConfirmarTests
         Assert.Equal(EstadoEnvioCodigos.EntregadoATecnologia, (await e.RecargarAsync(envio)).EstadoEnvio.Codigo);
 
         // Trámite genera uno nuevo y con ese sí.
-        var nuevo = await Tramite(db, reloj: reloj).RenovarEntregaAsync(lote.Token);
+        var nuevo = await Tramite(db, reloj: reloj).RenovarEntregaAsync(lote.Token, liberar: false);
         Assert.True(nuevo.IsSuccess, nuevo.Error);
         db.ChangeTracker.Clear();
         var conNuevo = await Servicio(db, reloj).RecibirAsync(
@@ -836,7 +836,7 @@ public sealed class RecepcionTramiteConfirmarTests
         Assert.Null(traslado.TokenEntrega);
         Assert.Null(traslado.CodigoEntrega);
         Assert.Null(traslado.FechaCodigoEntrega);
-        Assert.Equal(ErrorType.NotFound, (await Servicio(db).ObtenerLotePorTokenAsync(lote.Token)).ErrorType);
+        Assert.Equal(ErrorType.NotFound, (await Servicio(db).ObtenerLotePorTokenAsync(lote.Token, Celular)).ErrorType);
     }
 
     [Theory]
@@ -937,7 +937,7 @@ public sealed class RecepcionTramiteConfirmarTests
         }));
 
     /// <summary>Todos los equipos por verificar de cada envío (sin los ya faltantes), recibidos.</summary>
-    private static async Task<RecibirDeTramiteRequest> TodoRecibidoAsync(
+    internal static async Task<RecibirDeTramiteRequest> TodoRecibidoAsync(
         SistemaEnviosDbContext db, ViaRecepcionTramiteEnum via, Envio[] envios, Guid? token = null, string? codigo = null, string? motivo = null)
     {
         var lista = new List<RecogerEnvioRequest>();

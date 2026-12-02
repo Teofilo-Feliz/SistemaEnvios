@@ -36,13 +36,31 @@ public interface ITramiteService
     /// mismo si sigue vigente, otros (para todo el lote) si venció. Solo quien recogió o entregó, o
     /// Global (superadministrador), que puede refrescar el de cualquiera.
     /// </summary>
-    Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default);
+    /// <param name="liberar">
+    /// Solo desde "Generar otro código" con el lote tomado por Tecnología: genera uno nuevo aunque
+    /// el anterior siga vigente, borra la toma y registra ESCANEO_LIBERADO. Sin él, con el lote
+    /// tomado, responde Conflict "Ya lo está recibiendo {nombre}." (no da el código).
+    /// </param>
+    Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, bool liberar, CancellationToken ct = default);
 
     /// <summary>
     /// Lo mismo, por envío: para los entregados antes de que existiera el QR, que no tienen token,
-    /// lo genera en ese momento.
+    /// lo genera en ese momento. También para el superadministrador, que ve los lotes ajenos sin
+    /// token. Con el lote tomado, las mismas reglas que por token: sin <paramref name="liberar"/>,
+    /// Conflict; con él, código nuevo, toma borrada y ESCANEO_LIBERADO.
     /// </summary>
-    Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, CancellationToken ct = default);
+    Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, bool liberar = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// En qué va el QR que Trámite muestra en Tecnología (la pantalla lo consulta cada pocos
+    /// segundos): Esperando, Escaneado (quién y cuándo), Confirmado (quién y cuándo) o Vencido. Por
+    /// los envíos del lote, porque el token se borra al confirmar. Solo quien recogió o entregó
+    /// (el último traslado de cada envío) o Global; a los demás, NotFound.
+    /// </summary>
+    /// <param name="token">
+    /// El del código que muestra la pantalla. Si el lote ya tiene otro, <c>CodigoReemplazado</c>.
+    /// </param>
+    Task<Result<EstadoEntregaQrResponse>> EstadoEntregaAsync(IReadOnlyList<int> envioIds, Guid? token = null, CancellationToken ct = default);
 
     /// <summary>
     /// Recogidas y entregas del usuario entre dos días incluidos (hora de República Dominicana),

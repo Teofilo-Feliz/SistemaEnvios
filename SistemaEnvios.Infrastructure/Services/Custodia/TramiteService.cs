@@ -89,7 +89,8 @@ public sealed class TramiteService(
             .Select(x => new
             {
                 x.EnvioId, x.TokenEntrega, x.CodigoEntrega, x.FechaCodigoEntrega, x.VenceCodigoEntrega, FechaEntrega = x.FechaEntrega!.Value,
-                x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre, x.NombreUsuario, x.EntregadoPorUsuarioId, x.UsuarioId
+                x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre, x.NombreUsuario, x.EntregadoPorUsuarioId, x.UsuarioId,
+                x.EscaneoEntregaPorUsuarioId, x.NombreEscaneoEntrega, x.FechaEscaneoEntrega
             })
             .ToListAsync(ct);
         // Quien está frente a soporte por cada envío, con el mismo nombre que verá Tecnología.
@@ -153,14 +154,20 @@ public sealed class TramiteService(
                 // su código: si lo leyera aquí podría confirmarlo él mismo como Tecnología sin que
                 // Trámite lo mostrara. Para verlo lo pide al renovar, y eso queda registrado.
                 var propio = g.Any(x => x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId);
+                var vencido = vence is DateTime v && !VigenciaCodigo.Vigente(v, ahora);
+                // QR de un solo uso: tomado por Tecnología, el código ya no se da (la pantalla deja de
+                // dibujar el QR). El token se conserva para el dueño: es la clave del lote y la ruta
+                // de renovar. La toma termina con la vigencia del código: vencido, se ignora.
+                var toma = g.Key.Item1 is null || vencido ? null : g.FirstOrDefault(x => x.EscaneoEntregaPorUsuarioId is not null);
                 return new LoteTramitePorConfirmarResponse(
-                    propio ? g.Key.Item1 : null, propio ? codigo : null,
+                    propio ? g.Key.Item1 : null, propio && toma is null ? codigo : null,
                     vence,
-                    vence is DateTime v && !VigenciaCodigo.Vigente(v, ahora),
+                    vencido,
                     envios,
                     // Si por algo no se pudo resolver, quien lo recogió: nunca se cae la bandeja por el nombre.
                     entregadoPor.GetValueOrDefault(envios[0].EnvioId) ?? g.First(x => x.EnvioId == envios[0].EnvioId).NombreUsuario,
-                    g.Key.Item1 is not null);
+                    g.Key.Item1 is not null,
+                    toma?.NombreEscaneoEntrega, toma?.FechaEscaneoEntrega);
             })
             // El que más lleva esperando a Tecnología, primero.
             .OrderBy(x => x.Envios.Min(e => e.Desde))
@@ -385,15 +392,88 @@ public sealed class TramiteService(
         return Result<EntregaTramiteResponse>.Success(Respuesta([envio!.NumeroEnvio], token, codigo, vence));
     }
 
-    public async Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, CancellationToken ct = default)
+    public async Task<Result<EstadoEntregaQrResponse>> EstadoEntregaAsync(IReadOnlyList<int> envioIds, Guid? token = null, CancellationToken ct = default)
+    {
+        static Result<EstadoEntregaQrResponse> Fallo(string error, ErrorType tipo) => Result<EstadoEntregaQrResponse>.Failure(error, tipo);
+        static Result<EstadoEntregaQrResponse> Estado(EstadoEntregaQrEnum estado, string? escaneadoPor = null, DateTime? fechaEscaneo = null,
+            string? confirmadoPor = null, DateTime? fechaConfirmacion = null, bool reemplazado = false) =>
+            Result<EstadoEntregaQrResponse>.Success(new EstadoEntregaQrResponse(estado, escaneadoPor, fechaEscaneo, confirmadoPor, fechaConfirmacion, reemplazado));
+        if (usuario.UserId is not Guid usuarioId) return Fallo(SinUsuario, ErrorType.Unauthorized);
+        var ids = (envioIds ?? []).Distinct().ToList();
+        if (ids.Count == 0) return Fallo("Indica al menos un envío.", ErrorType.Validation);
+
+        // El último traslado de cada envío dice de quién es: el token se borra al confirmar, así
+        // que se pregunta por los envíos. De lo que no es suyo no se dice nada (salvo a Global, que
+        // puede renovar el código de cualquiera).
+        var ultimos = (await db.TrasladosTramite.AsNoTracking()
+                .Where(x => ids.Contains(x.EnvioId))
+                .Select(x => new
+                {
+                    x.TrasladoTramiteId,
+                    x.EnvioId,
+                    x.UsuarioId,
+                    x.EntregadoPorUsuarioId,
+                    x.Activo,
+                    Estado = x.Envio.EstadoEnvio.Codigo,
+                    x.TokenEntrega,
+                    x.EscaneoEntregaPorUsuarioId,
+                    x.NombreEscaneoEntrega,
+                    x.FechaEscaneoEntrega,
+                    x.FechaCodigoEntrega,
+                    x.VenceCodigoEntrega
+                })
+                .ToListAsync(ct))
+            .GroupBy(x => x.EnvioId)
+            .Select(g => g.MaxBy(x => x.TrasladoTramiteId)!)
+            .ToList();
+        const string NoEsTuya = "La entrega no existe o no está a tu cargo.";
+        if (ultimos.Count != ids.Count) return Fallo(NoEsTuya, ErrorType.NotFound);
+        if (ultimos.Any(x => x.UsuarioId != usuarioId && x.EntregadoPorUsuarioId != usuarioId)
+            && await alcance.ResolverPerfilAsync(ct) != PerfilAlcance.Global)
+            return Fallo(NoEsTuya, ErrorType.NotFound);
+
+        var pendientes = ultimos.Where(x => x.Activo && x.Estado == EstadoEnvioCodigos.EntregadoATecnologia).ToList();
+        if (pendientes.Count == 0)
+        {
+            // Quién confirmó: el último RECEPCION_TECNOLOGIA_TRAMITE de esos envíos.
+            var confirmo = await db.EventosCustodia.AsNoTracking()
+                .Where(x => ids.Contains(x.EnvioId) && x.Tipo == TiposEventoCustodia.RecepcionTecnologiaTramite)
+                .OrderByDescending(x => x.Fecha)
+                .Select(x => new { x.UsuarioId, x.Observaciones, x.Fecha })
+                .FirstOrDefaultAsync(ct);
+            return confirmo is null
+                ? Estado(EstadoEntregaQrEnum.Confirmado)
+                : Estado(EstadoEntregaQrEnum.Confirmado, confirmadoPor:
+                    await RecepcionTramiteService.QuienConfirmoAsync(db, confirmo.UsuarioId, confirmo.Observaciones, ct),
+                    fechaConfirmacion: confirmo.Fecha);
+        }
+
+        // La pantalla preguntó con el token de su código y el lote ya tiene otro: alguien generó otro
+        // código (o liberó la toma). El que muestra ya no sirve; tiene que pedir el vigente.
+        var reemplazado = token is Guid mostrado && pendientes.Any(x => x.TokenEntrega != mostrado);
+
+        // La toma termina con la vigencia del código: vencido (o sin token, de antes del QR), se ve
+        // Vencido aunque alguien lo tomara.
+        var minutos = await MinutosCodigoAsync(ct);
+        var vence = pendientes.Any(x => x.TokenEntrega is null) ? null
+            : pendientes.Min(x => VigenciaCodigo.Vence(x.VenceCodigoEntrega, x.FechaCodigoEntrega, minutos));
+        if (!VigenciaCodigo.Vigente(vence, Ahora())) return Estado(EstadoEntregaQrEnum.Vencido, reemplazado: reemplazado);
+
+        var toma = pendientes.FirstOrDefault(x => x.EscaneoEntregaPorUsuarioId is not null);
+        return toma is null
+            ? Estado(EstadoEntregaQrEnum.Esperando, reemplazado: reemplazado)
+            : Estado(EstadoEntregaQrEnum.Escaneado, toma.NombreEscaneoEntrega, toma.FechaEscaneoEntrega, reemplazado: reemplazado);
+    }
+
+    public async Task<Result<EntregaTramiteResponse>> RenovarEntregaAsync(Guid token, bool liberar, CancellationToken ct = default)
     {
         if (usuario.UserId is not Guid usuarioId)
             return Result<EntregaTramiteResponse>.Failure(SinUsuario, ErrorType.Unauthorized);
         var lote = await PorConfirmarQuery().Where(x => x.TokenEntrega == token).ToListAsync(ct);
-        return await RenovarLoteAsync(lote, usuarioId, ct);
+        return await RenovarLoteAsync(lote, usuarioId, liberar, ct);
     }
 
-    public async Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, CancellationToken ct = default)
+    public async Task<Result<EntregaTramiteResponse>> RenovarEntregaPorEnvioAsync(int envioId, bool liberar = false, CancellationToken ct = default)
     {
         if (usuario.UserId is not Guid usuarioId)
             return Result<EntregaTramiteResponse>.Failure(SinUsuario, ErrorType.Unauthorized);
@@ -402,15 +482,18 @@ public sealed class TramiteService(
         List<TrasladoTramite> lote = traslado?.TokenEntrega is Guid token
             ? await PorConfirmarQuery().Where(x => x.TokenEntrega == token).ToListAsync(ct)
             : traslado is null ? [] : [traslado];
-        return await RenovarLoteAsync(lote, usuarioId, ct);
+        // Las mismas reglas que por token: el superadministrador ve los lotes ajenos sin token y
+        // libera por aquí. Sin liberar, un lote tomado sigue respondiendo Conflict.
+        return await RenovarLoteAsync(lote, usuarioId, liberar, ct);
     }
 
     /// <summary>
     /// Mismas reglas que <c>ChoferService.RenovarEntregaSedeAsync</c>: si el código sigue vigente
     /// se devuelve el mismo (dos toques no invalidan el QR que ya se mostró); si venció o no había,
-    /// se generan otros para todo el lote.
+    /// se generan otros para todo el lote. Tomado por Tecnología (QR de un solo uso): sin
+    /// <paramref name="liberar"/>, Conflict; con él, siempre uno nuevo, la toma borrada y ESCANEO_LIBERADO.
     /// </summary>
-    private async Task<Result<EntregaTramiteResponse>> RenovarLoteAsync(List<TrasladoTramite> lote, Guid usuarioId, CancellationToken ct)
+    private async Task<Result<EntregaTramiteResponse>> RenovarLoteAsync(List<TrasladoTramite> lote, Guid usuarioId, bool liberar, CancellationToken ct)
     {
         static Result<EntregaTramiteResponse> Fallo(string error, ErrorType tipo) => Result<EntregaTramiteResponse>.Failure(error, tipo);
         if (lote.Count == 0) return Fallo("Esta entrega ya no está por confirmar.", ErrorType.NotFound);
@@ -424,8 +507,16 @@ public sealed class TramiteService(
         var numeros = lote.Select(x => x.Envio.NumeroEnvio).Order().ToList();
         var minutos = await MinutosCodigoAsync(ct);
         var ahora = Ahora();
+        // Tomado por Tecnología: solo se suelta pidiéndolo (el botón "Generar otro código", tras
+        // confirmar). Un "Mostrar código" que llegue justo después del escaneo no la suelta ni da
+        // el código. Una toma de un código ya vencido terminó sola: se renueva como cualquier lote vencido.
+        var toma = lote.FirstOrDefault(x => RecepcionTramiteService.TomaVigente(x, minutos, ahora));
+        if (toma is not null && !liberar)
+            return Fallo(EscaneoQr.YaLoEstaRecibiendo(RecepcionTramiteService.NombreToma(toma)), ErrorType.Conflict);
         // El vencimiento guardado más próximo del lote (los de antes de guardarlo, con el valor vigente).
-        if (lote[0].TokenEntrega is Guid actual && lote[0].CodigoEntrega is string vigente
+        // Si todavía sirve y nadie lo tomó, el mismo. Con toma, siempre uno nuevo: el que vio quien
+        // lo tomó deja de servirle.
+        if (toma is null && lote[0].TokenEntrega is Guid actual && lote[0].CodigoEntrega is string vigente
             && lote.Min(x => VigenciaCodigo.Vence(x.VenceCodigoEntrega, x.FechaCodigoEntrega, minutos)) is DateTime vence
             && VigenciaCodigo.Vigente(vence, ahora))
         {
@@ -447,13 +538,21 @@ public sealed class TramiteService(
         var nuevoCodigo = await CodigoLibreAsync(ct);
         // El nuevo vale lo que diga el parámetro hoy.
         var nuevoVence = VigenciaCodigo.VenceEn(ahora, minutos);
+        // El nombre antes de borrar la toma (es uno de los traslados del lote).
+        var liberado = toma is null ? null
+            : $"{NombreUsuario()} generó otro código; {RecepcionTramiteService.NombreToma(toma)} ya no puede confirmar.";
         foreach (var traslado in lote)
         {
             traslado.TokenEntrega = nuevoToken;
             traslado.CodigoEntrega = nuevoCodigo;
             traslado.FechaCodigoEntrega = ahora;
             traslado.VenceCodigoEntrega = nuevoVence;
+            // También la toma vencida que hubiera quedado: con el código nuevo volvería a contar.
+            RecepcionTramiteService.BorrarToma(traslado);
+            if (liberado is not null)
+                registro.Registrar(traslado.EnvioId, TiposEventoCustodia.EscaneoLiberado, usuarioId, ahora, observaciones: liberado);
         }
+        // El superadministrador que genera uno ajeno (también al liberar) lo vio: queda a su nombre.
         if (!propio) RegistrarCodigoMostrado(lote, usuarioId, ahora, "generado");
         var guardado = await GuardarEntregaAsync(ct);
         if (guardado.IsFailure) return Fallo(guardado.Error!, guardado.ErrorType);

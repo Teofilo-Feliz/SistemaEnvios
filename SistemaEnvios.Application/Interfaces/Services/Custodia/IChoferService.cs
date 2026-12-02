@@ -47,8 +47,23 @@ public interface IChoferService
     /// El QR de la entrega en la sede venció y Transportación aún no confirma: genera token y código
     /// nuevos para lo que sigue pendiente de ese lote. Si no venció, devuelve los mismos. Si el lote
     /// no es del chofer, responde NotFound sin decir nada del envío.
+    /// Si alguien de Transportación ya lo tomó: sin <paramref name="liberar"/> responde Conflict
+    /// "Ya lo está recibiendo {nombre}." (un toque a destiempo no suelta la toma); con
+    /// <paramref name="liberar"/> genera token y código nuevos aunque el anterior siga vigente,
+    /// borra la toma y registra ESCANEO_LIBERADO.
     /// </summary>
-    Task<Result<EntregaSedeResponse>> RenovarEntregaSedeAsync(Guid token, CancellationToken ct = default);
+    Task<Result<EntregaSedeResponse>> RenovarEntregaSedeAsync(Guid token, bool liberar, CancellationToken ct = default);
+
+    /// <summary>
+    /// En qué va el QR de la entrega en la sede que el chofer está mostrando (la pantalla lo consulta
+    /// cada pocos segundos): Confirmado si Transportación ya recibió todo; si no, Escaneado si
+    /// alguien lo tomó; si no, Vencido o Esperando. Se pide por envíos (el token se borra al
+    /// confirmar). Solo envíos cuya última asignación es del chofer; si no, NotFound.
+    /// </summary>
+    /// <param name="token">
+    /// El del código que muestra la pantalla. Si el lote ya tiene otro, <c>CodigoReemplazado</c>.
+    /// </param>
+    Task<Result<EstadoEntregaQrResponse>> EstadoEntregaSedeAsync(IReadOnlyList<int> envioIds, Guid? token = null, CancellationToken ct = default);
 
     /// <summary>
     /// El chofer dejó el envío en la filial: pasa a PENDIENTE_RECEPCION_FILIAL. El chofer sigue

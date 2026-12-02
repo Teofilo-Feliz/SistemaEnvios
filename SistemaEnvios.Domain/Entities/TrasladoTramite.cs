@@ -54,7 +54,31 @@ public sealed class TrasladoTramite
     /// </summary>
     public DateTime? VenceCodigoEntrega { get; set; }
 
+    /// <summary>
+    /// Quién tomó el QR (o el código) de este lote en Tecnología: el primero con permiso de
+    /// confirmar que lo escaneó o lo escribió. Desde ese momento solo esa persona puede confirmarlo
+    /// y el QR desaparece del teléfono de Trámite. Se escribe y se borra en todos los traslados del
+    /// lote a la vez; se borra al confirmar y al renovar el código con liberar. Null mientras nadie
+    /// lo ha tomado.
+    /// </summary>
+    public Guid? EscaneoEntregaPorUsuarioId { get; set; }
+
+    /// <summary>
+    /// El nombre de quien tomó el lote, al momento de tomarlo: es lo que leen Trámite y quien
+    /// intente escanearlo después ("Ya lo está recibiendo …"). Se borra junto con la toma.
+    /// </summary>
+    public string? NombreEscaneoEntrega { get; set; }
+
+    /// <summary>Cuándo se tomó el lote (hora del servidor). Se borra junto con la toma.</summary>
+    public DateTime? FechaEscaneoEntrega { get; set; }
+
     public bool Activo { get; set; }
+
+    /// <summary>
+    /// Para que dos tomas del mismo lote a la vez no se pisen: la que llega segunda choca, recarga
+    /// y ve quién lo tomó (20261204_QrDeUnSoloUso.sql).
+    /// </summary>
+    public byte[] RowVersion { get; set; } = [];
 
     public Envio Envio { get; set; } = null!;
 }

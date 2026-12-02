@@ -57,6 +57,9 @@ const respaldoTotal = ref(0);
 // Tecnología»: no hay nada que recibir aún y no se ofrece la acción. null si no se pudo saber (o la
 // pantalla no recibe de Trámite): entonces se ofrece y "Recibir de Trámite" explica qué pasa.
 const huerfanos = ref(null);
+// QR de un solo uso: quién de soporte ya escaneó la entrega de Trámite de cada envío (por envioId),
+// según los lotes por confirmar del servidor. Sin toma (o vencida) no está.
+const tomas = ref(new Map());
 
 function aFilas(lista, { estados, textoAccion, textoAccionTramite }) {
   return lista.map((x) => {
@@ -85,6 +88,11 @@ function aFilas(lista, { estados, textoAccion, textoAccionTramite }) {
       canConfirm: accionable && !loLlevaTramite,
       confirmTitle: deTramite && textoAccionTramite ? textoAccionTramite : textoAccion,
       deTramite,
+      // Lo termina quien escaneó el QR; los demás lo ven para no ir a buscar el mismo código.
+      notaEstado:
+        deTramite && tomas.value.has(x.envioId)
+          ? `Lo está recibiendo ${tomas.value.get(x.envioId)}`
+          : null,
     };
   });
 }
@@ -135,6 +143,11 @@ async function load() {
     huerfanos.value = pendientesTramite
       ? new Set((pendientesTramite.data?.sinDeclarar ?? []).map((x) => x.envioId))
       : null;
+    tomas.value = new Map(
+      (pendientesTramite?.data?.porConfirmar ?? [])
+        .filter((lote) => lote.escaneadoPor)
+        .flatMap((lote) => (lote.envios ?? []).map((x) => [x.envioId, lote.escaneadoPor])),
+    );
     // Se abre sola si viene del aviso (?respaldo=1).
     if (respaldoTotal.value > 0 && route.query.respaldo) {
       respaldoAbierto.value = true;
