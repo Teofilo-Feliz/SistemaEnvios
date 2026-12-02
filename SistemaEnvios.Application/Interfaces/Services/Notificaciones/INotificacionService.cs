@@ -14,4 +14,10 @@ public interface INotificacionService
     /// criterio que <see cref="ListarMiasAsync"/>, en una sola consulta en vez de una por tipo.
     /// </summary>
     Task<int> ContarMiasPendientesAsync(IReadOnlyCollection<string> tipos, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marca de lo último que llegó al perfil del usuario, para el chequeo rápido de la campana.
+    /// Una sola lectura de índice: se pide cada pocos segundos.
+    /// </summary>
+    Task<UltimaNotificacionResponse> UltimaMiaAsync(CancellationToken ct = default);
 }

@@ -18,4 +18,12 @@ public sealed class NotificacionesController(INotificacionService service):Contr
     [HttpGet("mias")][Authorize(Policy=PoliticasCompuestas.NotificacionesPropias)]
     public async Task<IActionResult> Mias([FromQuery] ConsultarMisNotificacionesRequest request, CancellationToken ct = default) =>
         (await service.ListarMiasAsync(request, ct)).ToActionResult(this);
+
+    /// <summary>
+    /// Chequeo rápido de la campana: una marca de lo último que llegó al perfil. El navegador la
+    /// pide cada pocos segundos y solo carga la campana completa cuando cambia.
+    /// </summary>
+    [HttpGet("ultima")][Authorize(Policy=PoliticasCompuestas.NotificacionesPropias)]
+    public async Task<IActionResult> Ultima(CancellationToken ct = default) =>
+        Ok(await service.UltimaMiaAsync(ct));
 }

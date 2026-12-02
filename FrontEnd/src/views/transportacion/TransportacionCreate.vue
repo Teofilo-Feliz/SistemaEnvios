@@ -10,8 +10,8 @@
  * El tipo de transporte no se pregunta: desde aquí siempre sale en el transporte de la
  * institución, y el servidor usa el tipo interno.
  */
-import { computed, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import QRCode from "qrcode";
 import {
   ArrowLeft,
@@ -46,6 +46,7 @@ const reglas = useReglasStore().reglas;
 const maximoPorSalida = computed(() => reglas.maxEnviosPorSalida);
 
 const router = useRouter();
+const route = useRoute();
 const ui = useUiStore();
 const loading = ref(true);
 const saving = ref(false);
@@ -299,7 +300,65 @@ function textoPendiente(entrega) {
   return entrega.fechaPrimerEscaneo ? "Escaneado, verificando equipos" : "Esperando al chofer";
 }
 
-onMounted(load);
+// ---- Desde el aviso "Envío por asignar chofer" ----
+
+/** Los envíos que trae la URL: ?envio=5 (un aviso) o ?envios=5,6,7 (varios avisos juntos). */
+function idsDelAviso() {
+  return String(route.query.envios ?? route.query.envio ?? "")
+    .split(",")
+    .map((x) => Number.parseInt(x, 10))
+    .filter((x) => Number.isInteger(x) && x > 0);
+}
+
+/**
+ * Marca lo que pide el aviso (hasta el tope por salida), dice lo que ya no espera chofer y lleva la
+ * vista a la primera fila marcada. Luego quita los envíos de la URL: otro clic en un aviso vuelve a
+ * marcar aunque ya se esté aquí.
+ */
+async function marcarDesdeAviso() {
+  const ids = idsDelAviso();
+  if (!ids.length) return;
+  const vigentes = new Set(shipments.value.map((x) => x.envioId));
+  const esperan = ids.filter((id) => vigentes.has(id));
+  const nuevos = esperan.filter((id) => !seleccion.value.includes(id));
+  const caben = Math.max(0, maximoPorSalida.value - seleccion.value.length);
+  seleccion.value = [...seleccion.value, ...nuevos.slice(0, caben)];
+
+  const yaNo = ids.length - esperan.length;
+  if (yaNo)
+    ui.notify(
+      yaNo === 1
+        ? "Uno de los envíos del aviso ya no espera chofer."
+        : `${yaNo} envíos del aviso ya no esperan chofer.`,
+      "info",
+    );
+  if (nuevos.length > caben)
+    ui.notify(
+      `Se marcaron ${caben} de ${nuevos.length}: el tope por salida es ${maximoPorSalida.value}.`,
+      "info",
+    );
+
+  const { envio: _envio, envios: _envios, ...resto } = route.query;
+  router.replace({ query: resto });
+  await nextTick();
+  document
+    .querySelector(".asignar-envio.marcado")
+    ?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+watch(
+  () => [route.query.envio, route.query.envios],
+  async () => {
+    if (!idsDelAviso().length) return;
+    await load();
+    await marcarDesdeAviso();
+  },
+);
+
+onMounted(async () => {
+  await load();
+  await marcarDesdeAviso();
+});
 </script>
 <template>
   <div class="shipment-create-page" :class="{ 'con-seleccion': seleccion.length }">

@@ -60,6 +60,19 @@ public static class AvisosDeCustodia
     public const string TipoSedeSinConfirmar = "SEDE_SIN_CONFIRMAR";
 
     /// <summary>
+    /// El chofer acaba de marcar la entrega en la sede: Transportación debe revisar los equipos y
+    /// recibirlos con el código (o el QR) de su teléfono. Sale al momento; si nadie lo confirma a
+    /// tiempo, además sale <see cref="TipoSedeSinConfirmar"/>.
+    /// </summary>
+    public const string TipoPorRecibirEnSede = "SEDE_POR_RECIBIR";
+
+    /// <summary>
+    /// Tecnología despachó el envío hacia la filial: Transportación debe asignarle chofer. Sale al
+    /// momento y queda pendiente hasta que el envío cambia de estado.
+    /// </summary>
+    public const string TipoPorAsignarChofer = "TRANSPORTACION_POR_ASIGNAR";
+
+    /// <summary>
     /// Tecnología encontró equipos faltantes o con problema al recibir de Trámite y Archivo: la
     /// cadena se rompió en su tramo.
     /// </summary>
@@ -175,6 +188,23 @@ public static class AvisosDeCustodia
     public static Notificacion SedeSinConfirmar(Envio envio, string chofer, int minutos, DateTime fecha) =>
         ATransportacion(envio.EnvioId, TipoSedeSinConfirmar, "Entrega del chofer sin confirmar",
             $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede hace más de {minutos} min y Transportación no lo ha confirmado.", fecha);
+
+    /// <summary>
+    /// A Transportación (Global lo ve sin otra fila), al momento: el chofer marcó la entrega del
+    /// envío en la sede. Sigue pendiente mientras el envío esté en PENDIENTE_RECEPCION_TRANSPORTACION.
+    /// </summary>
+    public static Notificacion PorRecibirEnSede(Envio envio, string chofer, DateTime fecha) =>
+        ATransportacion(envio.EnvioId, TipoPorRecibirEnSede, "Entrega del chofer por recibir",
+            $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede. Revisa los equipos y recíbelos con el código de su teléfono.", fecha);
+
+    /// <summary>
+    /// A Transportación (Global lo ve sin otra fila), al momento: Tecnología despachó el envío hacia
+    /// la filial y espera chofer. Pendiente mientras siga en EN_TRANSPORTACION sin otro cambio de
+    /// estado después del aviso (así no revive si un chofer lo devuelve más tarde).
+    /// </summary>
+    public static Notificacion PorAsignarChofer(Envio envio, DateTime fecha) =>
+        ATransportacion(envio.EnvioId, TipoPorAsignarChofer, "Envío por asignar chofer",
+            $"Tecnología entregó el envío {envio.NumeroEnvio} a Transportación. Asígnale un chofer para llevarlo a la filial.", fecha);
 
     /// <summary>
     /// Trámite y Archivo entregó el envío en Tecnología hace más de <paramref name="minutos"/> min y

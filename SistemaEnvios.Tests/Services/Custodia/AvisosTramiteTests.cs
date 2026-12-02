@@ -40,7 +40,7 @@ public sealed class AvisosTramiteTests
             .EntregarEnTransportacionAsync(new EntregaLoteRequest { EnvioIds = [envio.EnvioId] }, Flota);
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Empty(await db.Notificaciones.ToListAsync());
+        Assert.Empty(await db.Notificaciones.Where(x => x.Tipo != AvisosDeCustodia.TipoPorRecibirEnSede).ToListAsync());
         Assert.Empty((await Campana(db, Tramite(db))).Items);
     }
 
@@ -74,7 +74,7 @@ public sealed class AvisosTramiteTests
             await RecepcionSedeConfirmarTests.TodoRecibidoAsync(db, ViaRecepcionSedeEnum.Bandeja, [envio]), Flota);
 
         Assert.True(r.IsSuccess, r.Error);
-        var aviso = Assert.Single(await db.Notificaciones.ToListAsync());
+        var aviso = Assert.Single(await db.Notificaciones.Where(x => x.Tipo != AvisosDeCustodia.TipoPorRecibirEnSede).ToListAsync());
         Assert.Equal("ENVIO_DISPONIBLE_TRAMITE", aviso.Tipo);
         Assert.Equal("TRAMITE", aviso.DestinatarioRol);
         Assert.Equal("Equipos por recoger en Transportación", aviso.Titulo);

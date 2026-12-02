@@ -1,12 +1,15 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { Bell, Menu, PanelLeftClose, Search } from "lucide-vue-next";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
 import { notificacionService } from "@/services/notificacionService";
-import { filas } from "@/services/paginacion";
+import { aPagina, filas } from "@/services/paginacion";
 import { useAvisoDeNuevas } from "@/composables/useAvisoDeNuevas";
+import { useChequeoDeCampana } from "@/composables/useChequeoDeCampana";
+import { destinoDeVarias, destinoNotificacion } from "@/utils/destinoNotificacion";
+import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
 import AppBreadcrumb from "./AppBreadcrumb.vue";
 import NotificationDropdown from "./NotificationDropdown.vue";
 import UserMenu from "./UserMenu.vue";
@@ -20,11 +23,30 @@ const notifications = ref([]);
 const notificationsWrap = ref(null);
 const userWrap = ref(null);
 const route = useRoute();
+const router = useRouter();
 const desktopIcon = computed(() => (ui.collapsed ? Menu : PanelLeftClose));
-const notificationCount = computed(() => notifications.value.length);
-// Lo nuevo entre una consulta y otra: suena (si está permitido), mueve la campana y se resalta.
+// El número de la campana es el total de pendientes del servidor, no solo las 10 que se piden.
+const totalNotificaciones = ref(0);
+const notificationCount = computed(() => totalNotificaciones.value);
+// Lo nuevo entre una consulta y otra: suena (si está permitido), mueve la campana, se resalta y,
+// con el desplegable cerrado, sale un toast arriba a la derecha con "Ver".
 const { registrar, nuevas, apagando, campanaAnimada, marcarVistas } = useAvisoDeNuevas({
   visible: () => showNotifications.value,
+  // Varias que se atienden en la misma pantalla (5 por asignar chofer…): "Ver todas" va a esa
+  // pantalla; si son de pantallas distintas, a la lista de notificaciones.
+  alLlegar: (llegadas, cantidad) =>
+    toastDeLlegadas(
+      ui,
+      llegadas,
+      {
+        ver: (item) => router.push(destinoNotificacion(item, auth.perfilNombre)),
+        verTodas: (items) =>
+          router.push(
+            cantidad > items.length ? "/notificaciones" : destinoDeVarias(items, auth.perfilNombre),
+          ),
+      },
+      cantidad,
+    ),
 });
 
 function toggleMenu() {
@@ -39,10 +61,13 @@ async function loadNotifications() {
     // La campana muestra un puñado: se pide una página, no el historial completo.
     // Cada perfil ve lo suyo: el Global, todo; Tecnología, los envíos por retirar; la filial y
     // Transportación, las alertas de custodia (chofer sin confirmar, QR vencido, recepción pendiente).
-    notifications.value = filas(await notificacionService.mias({ pageSize: 10 }));
-    registrar(notifications.value);
+    const respuesta = await notificacionService.mias({ pageSize: 10 });
+    notifications.value = filas(respuesta);
+    totalNotificaciones.value = aPagina(respuesta).totalItems || notifications.value.length;
+    registrar(notifications.value, totalNotificaciones.value);
   } catch {
     notifications.value = [];
+    totalNotificaciones.value = 0;
   }
 }
 async function toggleNotifications() {
@@ -74,6 +99,11 @@ watch(
     showUser.value = false;
   },
 );
+
+// Lo que llega se ve en 3 s (10 s en teléfono): un chequeo liviano que solo carga la campana
+// completa cuando hay algo nuevo. La carga completa de cada 30 s sigue: baja el contador cuando
+// un aviso se atiende.
+useChequeoDeCampana(loadNotifications);
 
 let notificationTimer;
 onMounted(() => {
@@ -113,7 +143,9 @@ onBeforeUnmount(() => {
           aria-label="Notificaciones"
           @click="toggleNotifications"
         >
-          <Bell :size="20" /><span v-if="notificationCount">{{ notificationCount }}</span></button
+          <Bell :size="20" /><span v-if="notificationCount">{{
+            notificationCount > 99 ? "99+" : notificationCount
+          }}</span></button
         ><NotificationDropdown
           v-if="showNotifications"
           :items="notifications"

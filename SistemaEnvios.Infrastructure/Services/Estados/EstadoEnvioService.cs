@@ -210,6 +210,9 @@ public sealed class EstadoEnvioService(
         if (!await db.TransicionesEstadoEnvio.AnyAsync(x => x.EstadoOrigenId == envio.EstadoEnvioId && x.EstadoDestinoId == enTransportacion.EstadoEnvioId && x.Activo, cancellationToken))
             return Result.Failure("La transición de recepción en Transportación no está configurada.", ErrorType.Conflict);
         AplicarCambio(envio, enTransportacion, usuarioId, "Transportación recibió el envío y debe asignarle chofer.");
+        // Transportación se entera al momento (campana y toast). La fecha va después de la del
+        // historial: el aviso se cierra con el primer cambio de estado posterior a él.
+        db.Notificaciones.Add(Custodia.AvisosDeCustodia.PorAsignarChofer(envio, DateTime.UtcNow));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();

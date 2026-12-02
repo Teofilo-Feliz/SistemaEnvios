@@ -72,7 +72,7 @@ public sealed class RecepcionSedeConfirmarTests
         var r = await Servicio(db).RecibirAsync(await TodoRecibidoAsync(db, ViaRecepcionSedeEnum.Bandeja, envio), Oficina);
 
         Assert.True(r.IsSuccess, r.Error);
-        var aviso = Assert.Single(await db.Notificaciones.ToListAsync());
+        var aviso = Assert.Single(await db.Notificaciones.Where(x => x.Tipo != AvisosDeCustodia.TipoPorRecibirEnSede).ToListAsync());
         Assert.Equal((AvisosDeCustodia.TipoDisponibleParaTramite, AvisosDeCustodia.DestinoTramite), (aviso.Tipo, aviso.DestinatarioRol));
         Assert.Equal(envio.EnvioId, aviso.EnvioId);
     }
@@ -580,7 +580,7 @@ public sealed class RecepcionSedeConfirmarTests
         Assert.Equal(EstadoEnvioCodigos.PendienteRecepcionTransportacion, (await e.RecargarAsync(bueno)).EstadoEnvio.Codigo);
         Assert.True((await db.AsignacionesChofer.SingleAsync(x => x.EnvioId == bueno.EnvioId)).Activa);
         Assert.False(await db.EventosCustodia.AnyAsync(x => x.Tipo == TiposEventoCustodia.RecepcionTransportacion));
-        Assert.Empty(await db.Notificaciones.ToListAsync());
+        Assert.Empty(await db.Notificaciones.Where(x => x.Tipo != AvisosDeCustodia.TipoPorRecibirEnSede).ToListAsync());
     }
 
     [Fact]
@@ -649,7 +649,7 @@ public sealed class RecepcionSedeConfirmarTests
         Assert.Equal(ErrorType.Conflict, segunda.ErrorType);
         Assert.Equal($"El envío {envio.NumeroEnvio} ya lo confirmó Carmen Rosario.", segunda.Error);
         Assert.Single(await db.EventosCustodia.Where(x => x.Tipo == TiposEventoCustodia.RecepcionTransportacion).ToListAsync());
-        Assert.Single(await db.Notificaciones.ToListAsync());
+        Assert.Single(await db.Notificaciones.Where(x => x.Tipo != AvisosDeCustodia.TipoPorRecibirEnSede).ToListAsync());
     }
 
     [Fact]

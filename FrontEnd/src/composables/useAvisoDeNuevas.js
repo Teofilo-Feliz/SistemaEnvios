@@ -188,10 +188,14 @@ function registrarParaPruebas(evento) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * @param {{ visible?: () => boolean }} [opciones] `visible` dice si la lista está a la vista
- *   (desplegable o panel abierto): el resaltado empieza a contar desde que se ve.
+ * @param {{ visible?: () => boolean,
+ *   alLlegar?: (llegadas: object[], cantidad: number) => void }} [opciones]
+ *   `visible` dice si la lista está a la vista (desplegable o panel abierto): el resaltado empieza
+ *   a contar desde que se ve. `alLlegar` recibe lo que llegó cuando la lista NO está a la vista
+ *   (quien la tiene abierta ya lo ve llegar): ahí se muestra el toast. `cantidad` es cuántas
+ *   llegaron, aunque no todas quepan en la página pedida.
  */
-export function useAvisoDeNuevas({ visible = () => false } = {}) {
+export function useAvisoDeNuevas({ visible = () => false, alLlegar = null } = {}) {
   const reglas = useReglasStore();
   // Ids ya vistos en esta pantalla. null = aún no hubo una consulta buena (la primera no avisa).
   let conocidos = null;
@@ -233,13 +237,23 @@ export function useAvisoDeNuevas({ visible = () => false } = {}) {
     }, MS_RESALTADA);
   }
 
+  // El total de pendientes de la consulta anterior (totalItems del servidor), para contar bien
+  // cuando llegan más de las que caben en la página que se pide.
+  let totalAnterior = null;
+
   /**
    * Pasarle la lista después de cada consulta que respondió bien (no tras un error: una lista
    * vacía por falla haría que todo pareciera nuevo en la siguiente).
+   *
+   * @param {object[]} items La página pedida (las más recientes).
+   * @param {number|null} [total] Cuántas pendientes hay en total, según el servidor.
    */
-  function registrar(items) {
+  function registrar(items, total = null) {
     const lista = Array.isArray(items) ? items : [];
     const ids = lista.map((n) => n.notificacionId);
+    const subio =
+      Number.isFinite(total) && Number.isFinite(totalAnterior) ? total - totalAnterior : 0;
+    if (Number.isFinite(total)) totalAnterior = total;
     if (conocidos === null) {
       conocidos = new Set(ids);
       mayorId = Math.max(mayorId, ...ids.filter(Number.isFinite));
@@ -259,6 +273,13 @@ export function useAvisoDeNuevas({ visible = () => false } = {}) {
     llegadas.forEach((n) => nuevas.add(n.notificacionId));
     animarCampana();
     if (visible()) marcarVistas();
+    else {
+      // Si toda la página es nueva, pudieron llegar más de las que caben: se cuentan por lo que
+      // subió el total. Si no, la página ya las trae todas (el total puede bajar por las atendidas).
+      const cantidad =
+        llegadas.length === lista.length && subio > llegadas.length ? subio : llegadas.length;
+      alLlegar?.(llegadas, cantidad);
+    }
 
     const urgente = llegadas.some((n) => esUrgente(n.tipo));
     const permitido = reglas.reglas.sonidoNotificacionesActivo && sonidoPersonal.value;

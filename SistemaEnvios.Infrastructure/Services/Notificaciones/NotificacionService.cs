@@ -97,6 +97,42 @@ public sealed class NotificacionService(
             .CountAsync(ct);
     }
 
+    /// <summary>
+    /// El chequeo rápido de la campana (cada 3 s con la pestaña a la vista): solo dice si llegó
+    /// algo, no qué. Por eso no filtra por filial ni por pendientes: una marca que cambia por un
+    /// aviso que al final no es del usuario solo cuesta una carga completa de la campana de más.
+    /// - Por rol: la fecha del aviso más reciente de ese rol, leída del índice
+    ///   IX_Notificaciones_Rol_Fecha (una fila). Es la fecha y no el id porque los avisos de un lote
+    ///   comparten fecha: con TOP 1 por fecha el id podría alternar y parecer siempre nuevo.
+    /// - Global: el id más alto (la clave primaria), que cubre todos los roles.
+    /// </summary>
+    public async Task<UltimaNotificacionResponse> UltimaMiaAsync(CancellationToken ct = default)
+    {
+        var perfil = await alcance.ResolverPerfilAsync(ct);
+        var q = db.Notificaciones.AsNoTracking();
+        if (perfil == PerfilAlcance.Global)
+        {
+            var id = await q.MaxAsync(x => (long?)x.NotificacionId, ct);
+            return new UltimaNotificacionResponse(id is null ? null : $"id:{id}");
+        }
+
+        var rol = perfil switch
+        {
+            PerfilAlcance.Tecnologia => AvisosDeCustodia.DestinoTecnologia,
+            PerfilAlcance.Transportacion => AvisosDeCustodia.DestinoTransportacion,
+            PerfilAlcance.TramiteArchivo => AvisosDeCustodia.DestinoTramite,
+            PerfilAlcance.Filial when users.AffiliateId.HasValue => AvisosDeCustodia.DestinoFilial,
+            _ => null
+        };
+        if (rol is null) return new UltimaNotificacionResponse(null);
+
+        var fecha = await q.Where(x => x.DestinatarioRol == rol)
+            .OrderByDescending(x => x.FechaCreacion)
+            .Select(x => (DateTime?)x.FechaCreacion)
+            .FirstOrDefaultAsync(ct);
+        return new UltimaNotificacionResponse(fecha is null ? null : $"f:{fecha.Value.Ticks}");
+    }
+
     /// <summary>Los avisos que le tocan a cada perfil (ver <see cref="ListarMiasAsync"/>).</summary>
     private IQueryable<Notificacion> DelPerfil(PerfilAlcance perfil)
     {
@@ -199,9 +235,14 @@ public sealed class NotificacionService(
                 || x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionSede)
             && x.Envio!.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologia
             && x.Envio!.EstadoEnvio.Codigo != EstadoEnvioCodigos.RecibidoPorTecnologiaConIncidencia)
-        // Entrega del chofer en la sede sin confirmar: hasta que Transportación la confirma.
-        || (x.Tipo == AvisosDeCustodia.TipoSedeSinConfirmar
+        // Entrega del chofer en la sede por recibir o sin confirmar: hasta que Transportación la confirma.
+        || ((x.Tipo == AvisosDeCustodia.TipoPorRecibirEnSede || x.Tipo == AvisosDeCustodia.TipoSedeSinConfirmar)
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.PendienteRecepcionTransportacion)
+        // Por asignar chofer: hasta que el envío sale de EN_TRANSPORTACION. Si un chofer lo devuelve
+        // después, este aviso no revive (hubo un cambio de estado posterior).
+        || (x.Tipo == AvisosDeCustodia.TipoPorAsignarChofer
+            && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransportacion
+            && !x.Envio!.HistorialEstados.Any(h => h.Fecha > x.FechaCreacion))
         || (x.Tipo == AvisosDeCustodia.TipoEscaneoSinConfirmar
             && x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer
             && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion))

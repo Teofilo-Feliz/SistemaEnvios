@@ -16,8 +16,8 @@
  * dice quién lo está recibiendo; si lo intenta otro, el servidor responde "Ya lo está recibiendo
  * {nombre}.". El superadministrador puede liberarlo si esa persona no va a terminar.
  */
-import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import Swal from "sweetalert2";
 import { LockOpen, PackageCheck, RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -36,6 +36,7 @@ import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
 
 const router = useRouter();
+const route = useRoute();
 const ui = useUiStore();
 const auth = useAuthStore();
 const loading = ref(true);
@@ -126,6 +127,22 @@ const cargandoSede = ref(true);
 const codigo = ref("");
 const abriendo = ref(false);
 const errorCodigo = ref("");
+const campoCodigo = ref(null);
+
+/**
+ * Desde el aviso "Entrega del chofer por recibir" (campana o toast) se llega con ?foco=codigo: el
+ * cursor queda en "Código del chofer", listo para escribir el del teléfono. Luego se quita de la
+ * URL, para que otro clic en un aviso vuelva a llevar el cursor aunque ya se esté aquí.
+ */
+async function enfocarCodigoSiSePide() {
+  if (route.query.foco !== "codigo") return;
+  await nextTick();
+  campoCodigo.value?.focus();
+  campoCodigo.value?.scrollIntoView({ block: "center", behavior: "smooth" });
+  const { foco: _foco, ...resto } = route.query;
+  router.replace({ query: resto });
+}
+watch(() => route.query.foco, enfocarCodigoSiSePide);
 let consultaSede = 0;
 let errorSedeAvisado = false;
 
@@ -218,7 +235,10 @@ function cargarTodo() {
   return Promise.all([load(), cargarSede()]);
 }
 
-onMounted(cargarTodo);
+onMounted(() => {
+  enfocarCodigoSiSePide();
+  cargarTodo();
+});
 // Al volver a esta pestaña los datos pueden haber cambiado en otra máquina.
 useRefrescoAlVolver(cargarTodo);
 // Los choferes confirman y entregan desde su teléfono: las listas cambian solas mientras se mira.
@@ -246,6 +266,7 @@ watch(page, () => {
         <div class="codigo-fila">
           <input
             id="codigo-chofer"
+            ref="campoCodigo"
             v-model="codigo"
             class="form-control"
             maxlength="8"

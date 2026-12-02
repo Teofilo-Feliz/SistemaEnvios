@@ -150,6 +150,30 @@ public sealed class AlertasSedeTests
     }
 
     [Fact]
+    public async Task PorRecibir_AlEntregarElChofer_AvisaATransportacionHastaQueConfirma()
+    {
+        var (e, reloj) = await EscenarioAsync();
+        var envio = await EntregadoEnSedeAsync(e, reloj.Ahora);
+
+        // Al momento, sin esperar la alerta: un aviso a Transportación por envío.
+        var aviso = await e.Db.Notificaciones.SingleAsync(x => x.Tipo == AvisosDeCustodia.TipoPorRecibirEnSede);
+        Assert.Equal("SEDE_POR_RECIBIR", aviso.Tipo);
+        Assert.Equal((AvisosDeCustodia.DestinoTransportacion, envio.EnvioId, reloj.Ahora), (aviso.DestinatarioRol, aviso.EnvioId, aviso.FechaCreacion));
+        Assert.Equal("Entrega del chofer por recibir", aviso.Titulo);
+        Assert.Equal($"El chofer {Ramon} entregó el envío {envio.NumeroEnvio} en la sede. Revisa los equipos y recíbelos con el código de su teléfono.",
+            aviso.Mensaje);
+        Assert.False(await e.Db.Notificaciones.AnyAsync(x => x.Tipo == AvisosDeCustodia.TipoSedeSinConfirmar));
+        Assert.True(Assert.Single((await Campana(e.Db, Transportacion())).Items, x => x.Tipo == AvisosDeCustodia.TipoPorRecibirEnSede).Pendiente);
+
+        e.Db.ChangeTracker.Clear();
+        var r = await RecepcionSedeConfirmarTests.Servicio(e.Db, reloj)
+            .RecibirAsync(await RecepcionSedeConfirmarTests.TodoRecibidoAsync(e.Db, ViaRecepcionSedeEnum.Bandeja, [envio]), Oficina);
+        Assert.True(r.IsSuccess, r.Error);
+
+        Assert.DoesNotContain((await Campana(e.Db, Transportacion())).Items, x => x.Tipo == AvisosDeCustodia.TipoPorRecibirEnSede);
+    }
+
+    [Fact]
     public async Task ProblemaEnRecepcion_PendienteHastaQueTecnologiaRecibe()
     {
         var (e, reloj) = await EscenarioAsync();

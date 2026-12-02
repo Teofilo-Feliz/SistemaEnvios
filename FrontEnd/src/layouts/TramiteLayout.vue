@@ -8,6 +8,9 @@ import { useAuthStore } from "@/stores/authStore";
 import { notificacionService } from "@/services/notificacionService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useAvisoDeNuevas } from "@/composables/useAvisoDeNuevas";
+import { CHEQUEO_TELEFONO_MS, useChequeoDeCampana } from "@/composables/useChequeoDeCampana";
+import { useUiStore } from "@/stores/uiStore";
+import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
 import PanelAvisos from "@/components/tramite/PanelAvisos.vue";
 import ToastContainer from "@/components/common/ToastContainer.vue";
 import "@/assets/styles/pantalla-movil.css";
@@ -26,17 +29,26 @@ const total = ref(0);
 const cargandoAvisos = ref(false);
 const errorAvisos = ref("");
 const panelAbierto = ref(false);
-// Lo nuevo entre una consulta y otra, igual que en la campana del sistema.
+// Lo nuevo entre una consulta y otra, igual que en la campana del sistema. El "Ver" del toast
+// abre el panel de avisos: Trámite y Archivo trabaja desde ahí, no desde el detalle del envío.
+const ui = useUiStore();
 const { registrar, nuevas, campanaAnimada, marcarVistas } = useAvisoDeNuevas({
   visible: () => panelAbierto.value,
+  alLlegar: (llegadas, cantidad) =>
+    toastDeLlegadas(
+      ui,
+      llegadas,
+      { ver: () => abrirPanel(), verTodas: () => abrirPanel() },
+      cantidad,
+    ),
 });
 async function contarAvisos() {
   cargandoAvisos.value = true;
   try {
     const respuesta = await notificacionService.mias({ pageSize: 20 });
     lista.value = filas(respuesta);
-    registrar(lista.value);
     total.value = aPagina(respuesta).totalItems || lista.value.length;
+    registrar(lista.value, total.value);
     errorAvisos.value = "";
   } catch (e) {
     errorAvisos.value = e.userMessage || "No fue posible cargar las notificaciones.";
@@ -62,6 +74,10 @@ watch(
     contarAvisos();
   },
 );
+
+// Trámite y Archivo trabaja desde el teléfono, caminando entre áreas: cada 10 s basta y ahorra
+// datos móviles. Solo carga los avisos completos cuando llegó algo.
+useChequeoDeCampana(contarAvisos, CHEQUEO_TELEFONO_MS);
 
 let temporizador;
 onMounted(() => {

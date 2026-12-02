@@ -29,7 +29,7 @@
  * Si Trámite marcó un envío que no trajo, "No llegó, dejar pendiente" lo saca de esta recepción:
  * sigue por confirmar, a cargo de Trámite. Tiene que quedar al menos un envío incluido.
  */
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { AlertTriangle, ArrowLeft, CheckCircle2, QrCode, RefreshCw, Search } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
@@ -98,6 +98,22 @@ const sinNada = computed(
 // es, y si su código venció. Vacío si no aplica.
 const avisoCodigo = ref("");
 const pideCodigo = computed(() => sinNada.value || Boolean(avisoCodigo.value));
+
+// Desde un aviso (campana, toast o lista) se llega con ?foco=codigo: cuando aparece "Código de la
+// entrega", el cursor queda ahí. Una vez por URL, para no robar el foco en cada recarga.
+let enfocadoEn = "";
+watch(
+  [pideCodigo, () => route.fullPath],
+  async ([pide]) => {
+    if (!pide || route.query.foco !== "codigo" || enfocadoEn === route.fullPath) return;
+    enfocadoEn = route.fullPath;
+    await nextTick();
+    const campo = document.getElementById("codigo-entrega");
+    campo?.focus();
+    campo?.scrollIntoView({ block: "center", behavior: "smooth" });
+  },
+  { immediate: true },
+);
 // Se llegó con un envío que Trámite y Archivo recogió y todavía lleva (RECIBIDO_TRAMITE_ARCHIVO con
 // traslado activo): no está en ninguna lista de pendientes porque aún no marcó la entrega, y no se
 // recibe hasta que la marque. Vacío si no aplica.

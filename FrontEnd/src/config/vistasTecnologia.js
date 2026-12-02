@@ -24,13 +24,21 @@ export const RUTA_RESPALDO_TRAMITE = "/tecnologia/revision?respaldo=1";
 export const TIPO_SIN_EQUIPOS_PARA_RECOGER = "TRAMITE_SIN_EQUIPOS_PARA_RECOGER";
 
 /**
- * Aviso de Transportación de una entrega del chofer en la sede que nadie confirma: lleva a la
- * bandeja "Recepción del chofer", donde se recibe. El de equipos con problema al recibir
- * (SEDE_PROBLEMA_EN_RECEPCION) nace ya confirmado, cuando el envío salió de la bandeja: abre el
- * detalle del envío, como cualquier otro aviso.
+ * Avisos de Transportación de una entrega del chofer en la sede: la que acaba de marcar
+ * (SEDE_POR_RECIBIR) y la que nadie confirma a tiempo (SEDE_SIN_CONFIRMAR). Llevan a la bandeja
+ * "Recepción del chofer" con el cursor en "Código del chofer" (?foco=codigo), donde se recibe. El
+ * de equipos con problema al recibir (SEDE_PROBLEMA_EN_RECEPCION) nace ya confirmado, cuando el
+ * envío salió de la bandeja: abre el detalle del envío, como cualquier otro aviso.
  */
-export const RUTA_RECEPCION_CHOFER = "/transportacion/recepcion-chofer";
-export const TIPOS_A_RECEPCION_CHOFER = ["SEDE_SIN_CONFIRMAR"];
+export const RUTA_RECEPCION_CHOFER = "/transportacion/recepcion-chofer?foco=codigo";
+export const TIPOS_A_RECEPCION_CHOFER = ["SEDE_POR_RECIBIR", "SEDE_SIN_CONFIRMAR"];
+
+/**
+ * Aviso a Transportación de que Tecnología despachó un envío hacia la filial: lleva a "Asignar
+ * chofer a envíos" con ese envío ya marcado (?envio=…; varios avisos juntos, ?envios=1,2,3).
+ */
+export const RUTA_ASIGNAR_CHOFER = "/transportacion/nuevo";
+export const TIPO_POR_ASIGNAR_CHOFER = "TRANSPORTACION_POR_ASIGNAR";
 
 /**
  * Avisos de Trámite y Archivo que su perfil atiende desde su pantalla (/tramite). Global abre el

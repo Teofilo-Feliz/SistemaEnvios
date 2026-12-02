@@ -11,17 +11,7 @@ import { notificacionService } from "@/services/notificacionService";
 import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
-import {
-  RUTA_RECEPCION_CHOFER,
-  RUTA_RESPALDO_TRAMITE,
-  TIPO_SIN_EQUIPOS_PARA_RECOGER,
-  TIPO_TECNOLOGIA_SIN_CONFIRMAR,
-  TIPOS_A_PANTALLA_TRAMITE,
-  TIPOS_A_RECEPCION_CHOFER,
-  esEntregadoPorTramite,
-  rutaRecibirDeTramite,
-  rutaTecnologiaSinConfirmar,
-} from "@/config/vistasTecnologia";
+import { destinoNotificacion } from "@/utils/destinoNotificacion";
 
 // Una sola pantalla para todos los perfiles: qué avisos entran lo decide el servidor por el
 // perfil. El Global (superadministrador) ve todos y es el único con filtros y con historial.
@@ -51,6 +41,8 @@ const TIPOS = [
   { valor: "CUSTODIA_RECEPCION_PENDIENTE", texto: "Recepción pendiente en filial" },
   { valor: "CUSTODIA_INCIDENCIA_EN_RUTA", texto: "Problema en el camino / cambio rechazado" },
   { valor: "CUSTODIA_FALTANTE_EN_CAMBIO", texto: "Faltan equipos tras un cambio de chofer" },
+  { valor: "SEDE_POR_RECIBIR", texto: "Entrega del chofer por recibir (Transportación)" },
+  { valor: "TRANSPORTACION_POR_ASIGNAR", texto: "Envío por asignar chofer (Transportación)" },
   { valor: "SEDE_SIN_CONFIRMAR", texto: "Entrega del chofer sin confirmar (Transportación)" },
   {
     valor: "SEDE_PROBLEMA_EN_RECEPCION",
@@ -94,29 +86,9 @@ const columns = computed(() => [
   { key: "created", label: "Recibida" },
 ]);
 
-// Los equipos por recoger se recogen desde la vista de Trámite y Archivo. Un aviso sin envío
-// ("GLPI responde de nuevo") lleva a donde se actúa: Configuración. Los avisos de
-// TIPOS_A_PANTALLA_TRAMITE: Trámite y Archivo va a su pantalla (no puede abrir el detalle); Global
-// abre el detalle del envío. El envío sin equipos para recoger lleva a donde Tecnología lo recibe.
-// Lo que el chofer dejó en la sede sin confirmar: a la bandeja (el problema al recibirlo, al detalle).
-// Lo que Trámite entregó en Tecnología sin confirmar: Tecnología a "Recibir de Trámite" con el envío
-// marcado, Trámite y Archivo a su pantalla. El problema al recibirlo (TRAMITE_PROBLEMA_EN_TECNOLOGIA):
-// Trámite y Archivo a /tramite, Global al detalle.
-// El aviso de que Trámite dejó el envío en Tecnología: a "Recibir de Trámite", donde se confirma.
-const verAviso = (row) => {
-  if (row.tipo === "ENVIO_DISPONIBLE_TRAMITE") return router.push("/tramite");
-  if (row.envioId && esEntregadoPorTramite(row.tipo, row.title))
-    return router.push(rutaRecibirDeTramite(row.envioId));
-  if (row.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return router.push(RUTA_RESPALDO_TRAMITE);
-  if (TIPOS_A_RECEPCION_CHOFER.includes(row.tipo)) return router.push(RUTA_RECEPCION_CHOFER);
-  if (row.tipo === TIPO_TECNOLOGIA_SIN_CONFIRMAR)
-    return router.push(rutaTecnologiaSinConfirmar(row.envioId, auth.perfilNombre));
-  if (auth.perfilNombre === "TramiteArchivo" && TIPOS_A_PANTALLA_TRAMITE.includes(row.tipo))
-    return router.push("/tramite");
-  return router.push(
-    row.envioId ? `/envios/${row.envioId}` : "/administracion/configuracion?seccion=glpi",
-  );
-};
+// A dónde lleva cada aviso: la misma regla que la campana y el toast (utils/destinoNotificacion).
+const verAviso = (row) =>
+  router.push(destinoNotificacion({ ...row, titulo: row.title }, auth.perfilNombre));
 const DESTINOS = {
   TECNOLOGIA: "Tecnología",
   TRAMITE: "Trámite y Archivo",

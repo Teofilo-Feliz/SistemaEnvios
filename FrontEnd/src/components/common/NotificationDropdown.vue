@@ -1,17 +1,8 @@
 <script setup>
 import { AlertTriangle, Bell } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/authStore";
-import {
-  RUTA_RECEPCION_CHOFER,
-  RUTA_RESPALDO_TRAMITE,
-  TIPO_SIN_EQUIPOS_PARA_RECOGER,
-  TIPO_TECNOLOGIA_SIN_CONFIRMAR,
-  TIPOS_A_PANTALLA_TRAMITE,
-  TIPOS_A_RECEPCION_CHOFER,
-  esEntregadoPorTramite,
-  rutaRecibirDeTramite,
-  rutaTecnologiaSinConfirmar,
-} from "@/config/vistasTecnologia";
+import { TIPO_TECNOLOGIA_SIN_CONFIRMAR } from "@/config/vistasTecnologia";
+import { destinoNotificacion, tituloNotificacion } from "@/utils/destinoNotificacion";
 
 defineProps({
   items: { type: Array, default: () => [] },
@@ -26,29 +17,9 @@ const auth = useAuthStore();
 const esCustodia = (item) =>
   /^(CUSTODIA_|TRAMITE_|SEDE_|GLPI_)/.test(String(item.tipo)) ||
   item.tipo === TIPO_TECNOLOGIA_SIN_CONFIRMAR;
-// Los equipos por recoger se recogen desde la vista de Trámite y Archivo. Un aviso sin envío
-// ("GLPI responde de nuevo") lleva a donde se actúa: Configuración. El envío sin equipos para
-// recoger es de Tecnología: lleva a donde se recibe (En revisión, sección de respaldo abierta).
-// Lo que el chofer dejó en la sede sin confirmar: a la bandeja (el problema al recibirlo, al detalle).
-// Los avisos de TIPOS_A_PANTALLA_TRAMITE: Trámite y Archivo a su pantalla (no puede abrir el
-// detalle); Global, al detalle del envío.
-// Lo que Trámite entregó en Tecnología sin confirmar: Tecnología a "Recibir de Trámite" con el envío
-// marcado, Trámite y Archivo a su pantalla. El problema al recibirlo (TRAMITE_PROBLEMA_EN_TECNOLOGIA):
-// Trámite y Archivo a /tramite, Global al detalle.
-// El aviso de que Trámite dejó el envío en Tecnología: a "Recibir de Trámite", donde se confirma.
-const destino = (item) => {
-  if (item.tipo === "ENVIO_DISPONIBLE_TRAMITE") return "/tramite";
-  if (item.envioId && esEntregadoPorTramite(item.tipo, item.titulo))
-    return rutaRecibirDeTramite(item.envioId);
-  if (item.tipo === TIPO_SIN_EQUIPOS_PARA_RECOGER) return RUTA_RESPALDO_TRAMITE;
-  if (TIPOS_A_RECEPCION_CHOFER.includes(item.tipo)) return RUTA_RECEPCION_CHOFER;
-  if (item.tipo === TIPO_TECNOLOGIA_SIN_CONFIRMAR)
-    return rutaTecnologiaSinConfirmar(item.envioId, auth.perfilNombre);
-  if (auth.perfilNombre === "TramiteArchivo" && TIPOS_A_PANTALLA_TRAMITE.includes(item.tipo))
-    return "/tramite";
-  return item.envioId ? `/envios/${item.envioId}` : "/administracion/configuracion?seccion=glpi";
-};
-const titulo = (item) => (item.numeroEnvio ? `${item.titulo} · ${item.numeroEnvio}` : item.titulo);
+// A dónde lleva cada aviso: la misma regla que el toast de llegada (utils/destinoNotificacion).
+const destino = (item) => destinoNotificacion(item, auth.perfilNombre);
+const titulo = tituloNotificacion;
 </script>
 
 <template>

@@ -352,6 +352,8 @@ public sealed class ChoferService(
             asignacion.VenceCodigoEntregaSede = vence;
             registro.Registrar(envio.EnvioId, TiposEventoCustodia.EntregaEnDestino, usuarioId, fecha,
                 asignacion.AsignacionChoferId, chofer.ChoferInternoId, ubicacion, "Entregado en Transportación (sede), por confirmar.");
+            // Transportación se entera al momento (campana y toast), no cuando vence la alerta.
+            db.Notificaciones.Add(AvisosDeCustodia.PorRecibirEnSede(envio, chofer.NombreCompleto, fecha));
         }
 
         var guardado = await GuardarAsync(ct);

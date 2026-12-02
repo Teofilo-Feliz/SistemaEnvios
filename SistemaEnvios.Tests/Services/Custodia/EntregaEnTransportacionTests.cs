@@ -64,7 +64,9 @@ public sealed class EntregaEnTransportacionTests
 
         await Servicio(db).EntregarEnTransportacionAsync(Lote(envios), Flota);
 
-        Assert.Empty(await db.Notificaciones.ToListAsync());
+        Assert.Empty(await db.Notificaciones.Where(x => x.Tipo != AvisosDeCustodia.TipoPorRecibirEnSede).ToListAsync());
+        // A Transportación sí: uno por envío del lote, para que lo revise y lo reciba.
+        Assert.Equal(2, await db.Notificaciones.CountAsync(x => x.Tipo == AvisosDeCustodia.TipoPorRecibirEnSede));
     }
 
     [Fact]

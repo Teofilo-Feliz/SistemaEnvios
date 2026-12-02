@@ -70,29 +70,59 @@
   }
 }
 
-/* Toasts (ToastContainer): entran desde abajo y salen hacia la derecha. */
-.toast-enter-active,
+/* Toasts (ToastContainer, arriba a la derecha): entran deslizándose desde el borde con un rebote
+   corto, salen hacia él, y los demás se acomodan. */
+.toast-enter-active {
+  animation: toast-entra 0.55s cubic-bezier(0.215, 0.61, 0.355, 1);
+}
+@keyframes toast-entra {
+  0% {
+    opacity: 0;
+    transform: translateX(110%);
+  }
+  60% {
+    opacity: 1;
+    transform: translateX(-10px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+  100% {
+    transform: none;
+  }
+}
 .toast-leave-active {
   transition:
-    opacity 0.25s ease,
-    transform 0.25s ease;
-}
-.toast-enter-from {
-  opacity: 0;
-  transform: translateY(12px);
+    opacity 0.3s ease,
+    transform 0.3s ease-in;
 }
 .toast-leave-to {
   opacity: 0;
-  transform: translateX(24px);
+  transform: translateX(110%);
 }
 .toast-move {
-  transition: transform 0.25s ease;
+  transition: transform 0.3s ease;
+}
+/* La barra de abajo se vacía en lo que dura el toast (ToastItem pone la duración y la pausa). */
+.toast-barra {
+  animation-name: toast-barra;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes toast-barra {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .campana-nueva > svg,
   .campana-nueva > span,
-  .notification-item.es-nueva {
+  .notification-item.es-nueva,
+  .toast-enter-active {
     animation: none;
   }
   .notification-item.es-nueva,
@@ -102,7 +132,6 @@
   .toast-move {
     transition: none;
   }
-  .toast-enter-from,
   .toast-leave-to {
     transform: none;
   }
