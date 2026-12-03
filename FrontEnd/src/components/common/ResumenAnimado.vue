@@ -10,7 +10,8 @@ import { onBeforeUnmount, ref, watch } from "vue";
  * lleva la clave elegida ("" = todo). Tocar la elegida otra vez, o el total, quita el filtro.
  *
  * items: [{ clave, texto, cantidad, tono: "primario" | "ok" | "error" | "aviso" | "neutro",
- *           icono (componente de lucide), esTotal? }]
+ *           icono (componente de lucide), esTotal?, inerte?, ayuda? }]
+ * `inerte`: esa tarjeta no filtra (solo informa); `ayuda` es su texto al pasar el mouse.
  */
 const props = defineProps({
   items: { type: Array, default: () => [] },
@@ -22,11 +23,13 @@ const seleccionado = defineModel("seleccionado", { type: String, default: "" });
 
 const activa = (item) => (item.esTotal ? !seleccionado.value : seleccionado.value === item.clave);
 function elegir(item) {
-  if (!props.seleccionable) return;
+  if (!esBoton(item)) return;
   seleccionado.value = item.esTotal || seleccionado.value === item.clave ? "" : item.clave;
 }
+const esBoton = (item) => props.seleccionable && !item.inerte;
 function titulo(item) {
-  if (!props.seleccionable) return undefined;
+  if (item.ayuda) return item.ayuda;
+  if (!esBoton(item)) return undefined;
   if (item.esTotal) return "Ver todo";
   return activa(item) ? "Quitar el filtro" : "Ver solo: " + item.texto;
 }
@@ -75,21 +78,21 @@ const parte = (item) =>
   <ul class="resumen-animado" :aria-label="etiqueta">
     <li v-for="(item, i) in items" :key="item.clave" :style="{ '--orden': i }">
       <component
-        :is="seleccionable ? 'button' : 'div'"
-        :type="seleccionable ? 'button' : undefined"
+        :is="esBoton(item) ? 'button' : 'div'"
+        :type="esBoton(item) ? 'button' : undefined"
         class="tarjeta"
         :class="[
           item.tono || 'neutro',
           {
             cero: !item.cantidad,
             total: item.esTotal,
-            boton: seleccionable,
-            activa: seleccionable && !item.esTotal && activa(item),
+            boton: esBoton(item),
+            activa: esBoton(item) && !item.esTotal && activa(item),
             apagada: seleccionable && seleccionado && !item.esTotal && !activa(item),
           },
         ]"
-        :aria-pressed="seleccionable ? activa(item) : undefined"
-        :disabled="seleccionable && !item.cantidad && !item.esTotal"
+        :aria-pressed="esBoton(item) ? activa(item) : undefined"
+        :disabled="esBoton(item) && !item.cantidad && !item.esTotal"
         :title="titulo(item)"
         @click="elegir(item)"
       >

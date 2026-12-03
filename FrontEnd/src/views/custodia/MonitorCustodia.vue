@@ -1,7 +1,20 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { Download, MapPin, RefreshCw } from "lucide-vue-next";
+import { useRouter } from "vue-router";
+import {
+  BellRing,
+  Download,
+  MapPin,
+  PackageMinus,
+  RefreshCw,
+  ScanLine,
+  Search,
+  ShieldAlert,
+  Truck,
+} from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
+import ResumenAnimado from "@/components/common/ResumenAnimado.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 import ModalCard from "@/components/common/ModalCard.vue";
 import LineaDeTiempoEnvio from "@/components/custodia/LineaDeTiempoEnvio.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
@@ -19,6 +32,7 @@ import { colorEvento, enlaceMapa, EVENTOS_CUSTODIA } from "@/utils/eventosCustod
 // Qué pasó con la custodia de los envíos: indicadores del día arriba, y abajo cada escaneo,
 // confirmación y alerta con sus filtros. Cada perfil ve lo de su alcance (lo decide el backend).
 const ui = useUiStore();
+const router = useRouter();
 const auth = useAuthStore();
 const reglas = useReglasStore().reglas;
 
@@ -161,6 +175,78 @@ function actualizar() {
   cargarEventos();
 }
 
+// Los indicadores en tarjetas. Los de hoy filtran la tabla de abajo por ese evento y por hoy;
+// "Alertas abiertas" lleva a los avisos, donde se atienden; los escaneados sin confirmar son lo
+// pendiente ahora (no un evento de hoy) y solo informan.
+const TARJETA_TIPO = { intentos: "ESCANEO_NO_AUTORIZADO", retiros: "RETIRO_DECLARADO" };
+const resumen = computed(() => {
+  const i = indicadores.value;
+  return [
+    {
+      clave: "escaneados",
+      texto: "escaneados sin confirmar",
+      cantidad: i?.escaneadosSinConfirmar ?? 0,
+      tono: "aviso",
+      icono: ScanLine,
+      inerte: true,
+      ayuda: "Entregas que el chofer escaneó y aún no confirma, en este momento.",
+    },
+    {
+      clave: "intentos",
+      texto: "intentos no autorizados hoy",
+      cantidad: i?.intentosNoAutorizadosHoy ?? 0,
+      tono: "error",
+      icono: ShieldAlert,
+    },
+    {
+      clave: "retiros",
+      texto: "retiros declarados hoy",
+      cantidad: i?.retirosDeclaradosHoy ?? 0,
+      tono: "error",
+      icono: PackageMinus,
+    },
+    {
+      clave: "alertas",
+      texto: "alertas abiertas",
+      cantidad: i?.alertasAbiertas ?? 0,
+      tono: "aviso",
+      icono: BellRing,
+      ayuda: "Abrir los avisos para atenderlas",
+    },
+  ];
+});
+const tarjeta = computed({
+  get() {
+    const a = aplicados.value;
+    const hoy = hace(0);
+    if (!a?.tipo || a.desde !== hoy || a.hasta !== hoy) return "";
+    return Object.keys(TARJETA_TIPO).find((k) => TARJETA_TIPO[k] === a.tipo) ?? "";
+  },
+  set(clave) {
+    if (clave === "alertas") {
+      router.push("/notificaciones");
+      return;
+    }
+    if (TARJETA_TIPO[clave]) {
+      filtros.tipo = TARJETA_TIPO[clave];
+      filtros.desde = filtros.hasta = hace(0);
+    } else {
+      // Quitar el filtro: el tipo fuera y el rango de siempre.
+      filtros.tipo = "";
+      filtros.desde = hace(reglas.diasHistorialPorDefecto - 1);
+      filtros.hasta = hace(0);
+    }
+    buscar();
+  },
+});
+
+// Tocar un chofer de la lista muestra sus eventos (y otra vez, quita el filtro).
+const choferFiltrado = computed(() => aplicados.value?.choferInternoId ?? "");
+function verChofer(id) {
+  filtros.choferInternoId = choferFiltrado.value === id ? "" : id;
+  buscar();
+}
+
 onMounted(() => {
   actualizar();
   cargarCatalogos();
@@ -184,79 +270,96 @@ useConsultaPeriodica(cargarIndicadores, 60000);
       </button>
     </PageHeader>
 
-    <div class="indicadores">
-      <div class="indicador" :class="{ ambar: indicadores?.escaneadosSinConfirmar }">
-        <span class="valor">{{ indicadores?.escaneadosSinConfirmar ?? "—" }}</span>
-        <span class="nombre">Escaneados sin confirmar</span>
-      </div>
-      <div class="indicador" :class="{ rojo: indicadores?.intentosNoAutorizadosHoy }">
-        <span class="valor">{{ indicadores?.intentosNoAutorizadosHoy ?? "—" }}</span>
-        <span class="nombre">Intentos no autorizados hoy</span>
-      </div>
-      <div class="indicador" :class="{ rojo: indicadores?.retirosDeclaradosHoy }">
-        <span class="valor">{{ indicadores?.retirosDeclaradosHoy ?? "—" }}</span>
-        <span class="nombre">Retiros declarados hoy</span>
-      </div>
-      <div class="indicador" :class="{ ambar: indicadores?.alertasAbiertas }">
-        <span class="valor">{{ indicadores?.alertasAbiertas ?? "—" }}</span>
-        <span class="nombre">Alertas abiertas</span>
-      </div>
-    </div>
+    <ResumenAnimado
+      v-if="indicadores"
+      v-model:seleccionado="tarjeta"
+      class="indicadores"
+      :items="resumen"
+      seleccionable
+      etiqueta="Indicadores; toca uno para ver esos eventos"
+    />
 
     <BaseCard v-if="indicadores?.choferes?.length" title="Choferes con envíos a su cargo">
       <ul class="choferes">
         <li v-for="c in indicadores.choferes" :key="c.choferInternoId">
-          <strong>{{ c.nombreCompleto }}</strong>
-          <span>{{ c.envios }} envío(s)</span>
-          <small>Último movimiento: {{ fecha(c.ultimoEvento) }}</small>
+          <button
+            type="button"
+            class="chofer"
+            :class="{ elegido: choferFiltrado === c.choferInternoId }"
+            :aria-pressed="choferFiltrado === c.choferInternoId"
+            :title="
+              choferFiltrado === c.choferInternoId
+                ? 'Quitar el filtro'
+                : `Ver los eventos de ${c.nombreCompleto}`
+            "
+            @click="verChofer(c.choferInternoId)"
+          >
+            <span class="chofer-icono" aria-hidden="true"><Truck :size="18" /></span>
+            <span class="chofer-datos">
+              <strong>{{ c.nombreCompleto }}</strong>
+              <small>Último movimiento: {{ fecha(c.ultimoEvento) }}</small>
+            </span>
+            <span class="chofer-envios" :title="`${c.envios} envío(s) a su cargo`">{{
+              c.envios
+            }}</span>
+          </button>
         </li>
       </ul>
     </BaseCard>
 
-    <div class="simple-toolbar filtros">
-      <label
-        >Desde <input v-model="filtros.desde" type="date" class="form-control" :max="filtros.hasta"
-      /></label>
-      <label
-        >Hasta <input v-model="filtros.hasta" type="date" class="form-control" :min="filtros.desde"
-      /></label>
-      <select
-        v-if="filtraPorFilial"
-        v-model="filtros.ubicacionId"
-        class="form-control"
-        aria-label="Filial"
-      >
-        <option value="">Todas las filiales</option>
-        <option v-for="u in ubicaciones" :key="u.ubicacionId" :value="u.ubicacionId">
-          {{ u.nombre }}
-        </option>
-      </select>
-      <select v-model="filtros.choferInternoId" class="form-control" aria-label="Chofer">
-        <option value="">Todos los choferes</option>
-        <option v-for="c in choferes" :key="c.choferInternoId" :value="c.choferInternoId">
-          {{ c.nombreCompleto }}
-        </option>
-      </select>
-      <select v-model="filtros.tipo" class="form-control" aria-label="Tipo de evento">
-        <option value="">Todos los eventos</option>
-        <option v-for="(texto, codigo) in EVENTOS_CUSTODIA" :key="codigo" :value="codigo">
-          {{ texto }}
-        </option>
-      </select>
-      <input
-        v-model="filtros.numeroEnvio"
-        class="form-control"
-        placeholder="Número de envío"
-        @keyup.enter="buscar"
-      />
-      <button class="btn btn-primary" :disabled="cargando" @click="buscar">Buscar</button>
-    </div>
+    <!-- Cada filtro con su nombre arriba, como en los historiales; Buscar cierra la fila. -->
+    <form class="filtros base-card" @submit.prevent="buscar">
+      <label class="campo">
+        <span>Desde</span>
+        <input v-model="filtros.desde" type="date" class="form-control" :max="filtros.hasta" />
+      </label>
+      <label class="campo">
+        <span>Hasta</span>
+        <input v-model="filtros.hasta" type="date" class="form-control" :min="filtros.desde" />
+      </label>
+      <label v-if="filtraPorFilial" class="campo ancho">
+        <span>Filial</span>
+        <select v-model="filtros.ubicacionId" class="form-control">
+          <option value="">Todas las filiales</option>
+          <option v-for="u in ubicaciones" :key="u.ubicacionId" :value="u.ubicacionId">
+            {{ u.nombre }}
+          </option>
+        </select>
+      </label>
+      <label class="campo ancho">
+        <span>Chofer</span>
+        <select v-model="filtros.choferInternoId" class="form-control">
+          <option value="">Todos los choferes</option>
+          <option v-for="c in choferes" :key="c.choferInternoId" :value="c.choferInternoId">
+            {{ c.nombreCompleto }}
+          </option>
+        </select>
+      </label>
+      <label class="campo ancho">
+        <span>Evento</span>
+        <select v-model="filtros.tipo" class="form-control">
+          <option value="">Todos los eventos</option>
+          <option v-for="(texto, codigo) in EVENTOS_CUSTODIA" :key="codigo" :value="codigo">
+            {{ texto }}
+          </option>
+        </select>
+      </label>
+      <label class="campo">
+        <span>Envío</span>
+        <input v-model="filtros.numeroEnvio" class="form-control" placeholder="Número de envío" />
+      </label>
+      <button type="submit" class="btn btn-primary buscar" :disabled="cargando">
+        <Search :size="15" /> Buscar
+      </button>
+    </form>
 
     <BaseCard :padded="false">
       <div v-if="cargando" class="page-loading">Cargando eventos…</div>
-      <div v-else-if="!eventos.length" class="empty-state">
-        No hay eventos de custodia con estos filtros.
-      </div>
+      <EmptyState
+        v-else-if="!eventos.length"
+        title="Sin eventos con estos filtros"
+        text="Prueba con otras fechas, otro tipo de evento o quita el filtro del chofer."
+      />
       <div v-else class="table-responsive">
         <table class="data-table">
           <thead>
@@ -326,66 +429,110 @@ useConsultaPeriodica(cargarIndicadores, 60000);
 
 <style scoped>
 .indicadores {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
   margin-bottom: 16px;
-}
-.indicador {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: #fff;
-}
-.indicador .valor {
-  font-size: 28px;
-  font-weight: 700;
-  color: #2b3a44;
-}
-.indicador .nombre {
-  color: #5b6779;
-}
-.indicador.rojo {
-  border-color: #e7b3b6;
-  background: #fff6f6;
-}
-.indicador.rojo .valor {
-  color: #b4232a;
-}
-.indicador.ambar {
-  border-color: #ecd29b;
-  background: #fffaf0;
-}
-.indicador.ambar .valor {
-  color: #9a5b00;
 }
 .choferes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
   gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .choferes li {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  min-width: 0;
 }
-.choferes small {
-  color: #5b6779;
-}
-.filtros {
-  flex-wrap: wrap;
-  margin-top: 16px;
-}
-.filtros label {
+/* Cada chofer, una fila tocable: camión, nombre y último movimiento, y cuántos lleva. */
+.chofer {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.chofer:hover {
+  border-color: var(--primary);
+}
+.chofer:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+.chofer.elegido {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.chofer-icono {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #eef4f8;
+  color: var(--primary);
+}
+.chofer-datos {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.chofer-datos small {
+  overflow: hidden;
+  color: #5b6779;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.chofer-envios {
+  flex: none;
+  min-width: 28px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chofer {
+    transition: none;
+  }
+}
+/* Los filtros en una franja: a lo ancho en la PC; en el teléfono, de a dos o a todo el ancho. */
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 14px;
+  margin: 16px 0 14px;
+  padding: 14px 16px;
+}
+.campo {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 150px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.campo.ancho {
+  flex: 1.4 1 190px;
+}
+.buscar {
+  flex: none;
 }
 .evento {
   display: inline-block;
@@ -428,8 +575,7 @@ useConsultaPeriodica(cargarIndicadores, 60000);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.choferes li {
-  min-width: 0;
+.chofer-datos strong {
   overflow-wrap: anywhere;
 }
 /* Teléfono (la tabla se vuelve tarjetas en main.css): la etiqueta queda a la izquierda y el
@@ -448,9 +594,15 @@ useConsultaPeriodica(cargarIndicadores, 60000);
   .obs {
     max-width: none;
   }
-  .filtros label {
-    flex: 1 1 150px;
-    white-space: normal;
+  .campo {
+    flex: 1 1 calc(50% - 7px);
+  }
+  .campo.ancho,
+  .buscar {
+    flex: 1 1 100%;
+  }
+  .buscar {
+    justify-content: center;
   }
 }
 </style>
