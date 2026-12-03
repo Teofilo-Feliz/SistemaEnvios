@@ -72,6 +72,10 @@ export const GRUPOS = [
         to: "/transportacion/catalogos",
         permission: "transportes.administrar",
       },
+      // La pantalla de cualquier chofer y su historial, en solo consulta (Transportación y el
+      // superadministrador; el grupo solo lo ven ellos).
+      { label: "Vista del chofer", to: "/transportacion/choferes" },
+      { label: "Historial de los choferes", to: "/transportacion/choferes/historial" },
     ],
   },
   {
@@ -126,8 +130,14 @@ export const GRUPOS = [
     label: "Trámite y Archivo",
     icon: Archive,
     items: [
-      { label: "Por recoger y en traslado", to: "/tramite" },
-      { label: "Mi historial", to: "/tramite/historial", permission: "tramite.traslado" },
+      // Quien traslada abre su pantalla de teléfono; el superadministrador, la supervisión dentro
+      // del sistema. `global` elige a cuál de los dos ve (igual en "Historial").
+      { label: "Por recoger y en traslado", to: "/tramite", global: false },
+      { label: "Por recoger y en traslado", to: "/tramite-archivo", global: true },
+      // Un solo "Historial": quien traslada abre el suyo (pantalla del teléfono); el
+      // superadministrador, el de todos dentro del sistema. `global` elige a cuál de los dos ve.
+      { label: "Historial", to: "/tramite/historial", global: false },
+      { label: "Historial", to: "/tramite-archivo/historial", global: true },
     ],
   },
   {

@@ -19,6 +19,7 @@ import { useAuthStore } from "@/stores/authStore";
 import EnvioTramiteTarjeta from "@/components/tramite/EnvioTramiteTarjeta.vue";
 import EntregarEnNombreDialogo from "@/components/tramite/EntregarEnNombreDialogo.vue";
 import PanelQrEntregaSede from "@/components/chofer/PanelQrEntregaSede.vue";
+import { usePanelEntregaTramite } from "@/composables/usePanelEntregaTramite";
 
 const router = useRouter();
 const ui = useUiStore();
@@ -26,6 +27,9 @@ const auth = useAuthStore();
 // Sin tramite.traslado (p. ej. un superadministrador al que no se le dio) solo se consulta: el
 // backend exige ese permiso para recoger y entregar. Con el permiso, Global opera como Trámite.
 const soloConsulta = computed(() => !auth.can("tramite.traslado"));
+// El superadministrador que solo consulta supervisa dentro del sistema (Trámite y Archivo ›
+// Por recoger y en traslado), no en esta pantalla de teléfono.
+if (auth.esGlobal && soloConsulta.value) router.replace("/tramite-archivo");
 // Volver a mostrar (o generar de nuevo) el código de una entrega por confirmar: quien entregó, el
 // dueño del traslado y el superadministrador (política tramite.renovar = tramite.traslado o
 // parametros.administrar). El superadministrador ve todos los lotes, para destrabar los ajenos.
@@ -134,88 +138,17 @@ async function entregarEnNombre(motivo) {
   }
 }
 
-// El QR y el código del lote: los escanea (o los escribe) soporte técnico con su propia sesión. La
-// entrega solo cuenta cuando confirma; hasta entonces el lote sigue en "Por confirmar".
-const panel = ref(null);
-function mostrarPanel(
-  entrega,
-  { entregadoPor = "", envioIds = [], escaneadoPor = "", fechaEscaneo = "" } = {},
-) {
-  // Sin token no hay nada que escanear (respuesta inesperada): el aviso de éxito ya salió. Un
-  // lote ya tomado se abre igual, para ver cómo va.
-  if (!entrega?.token && !escaneadoPor) return;
-  panel.value = {
-    token: entrega.token ? String(entrega.token) : "",
-    codigo: entrega.codigo ?? "",
-    venceEn: entrega.venceEn ?? "",
-    numerosEnvio: entrega.numerosEnvio ?? [],
-    envioIds,
-    escaneadoPor,
-    fechaEscaneo,
-    entregadoPor,
-  };
-}
-
-// Lo que el panel consulta cada 5 s mientras está abierto: cómo va la entrega de ese lote.
-async function estadoDelPanel(token) {
-  const ids = panel.value?.envioIds ?? [];
-  if (!ids.length) return null;
-  const { data } = await tramiteService.estadoEntrega(ids, token);
-  return data;
-}
-
-// "Generar otro código" con el lote tomado: el código nuevo deja fuera a quien lo escaneó. Sin
-// token (el superadministrador ve los lotes ajenos sin él), por el envío.
-async function liberarPanel() {
-  const actual = panel.value;
-  if (!actual || (!actual.token && !actual.envioIds.length)) return;
-  try {
-    const { data } = actual.token
-      ? await tramiteService.renovarEntrega(actual.token, { liberar: true })
-      : await tramiteService.renovarEntregaPorEnvio(actual.envioIds[0], { liberar: true });
-    // Si mientras tanto se cerró, no se vuelve a abrir.
-    if (panel.value === actual)
-      mostrarPanel(
-        { ...data, numerosEnvio: data.numerosEnvio ?? actual.numerosEnvio },
-        { entregadoPor: actual.entregadoPor, envioIds: actual.envioIds },
-      );
-  } catch (e) {
-    // 404: ya lo confirmaron. La lista recargada dice la verdad; no se deja el panel a medias.
-    if (panel.value === actual) panel.value = null;
-    ui.notify(e.userMessage || "No fue posible generar un código nuevo.", "error");
-  } finally {
-    await cargar();
-  }
-}
-
-// El código del panel ya no es el del lote (otro generó uno nuevo o liberó la toma), o no hay
-// ninguno a la vista. Se pide el vigente sin liberar, por el envío: el token del panel puede ser
-// el viejo, y por envío se llega al lote tal como está ahora.
-async function refrescarPanel() {
-  const actual = panel.value;
-  if (!actual?.envioIds.length) return;
-  try {
-    const { data } = await tramiteService.renovarEntregaPorEnvio(actual.envioIds[0]);
-    if (panel.value === actual)
-      mostrarPanel(
-        { ...data, numerosEnvio: data.numerosEnvio ?? actual.numerosEnvio },
-        { entregadoPor: actual.entregadoPor, envioIds: actual.envioIds },
-      );
-  } catch (e) {
-    if (panel.value !== actual) return;
-    if (e.response?.status === 409) {
-      // Ya lo volvieron a tomar: se ve en Escaneado; el sondeo trae la hora.
-      const nombre = /Ya lo está recibiendo (.+)\.$/.exec(e.userMessage ?? "")?.[1] ?? "";
-      panel.value = { ...actual, token: "", codigo: "", escaneadoPor: nombre, fechaEscaneo: "" };
-    } else {
-      // 404: ya lo confirmaron (o no se puede): la lista recargada dice la verdad.
-      panel.value = null;
-      ui.notify(e.userMessage || "No fue posible mostrar el código.", "error");
-    }
-  } finally {
-    await cargar();
-  }
-}
+// El panel del QR y del código del lote (compartido con la supervisión del superadministrador).
+const {
+  panel,
+  mostrarPanel,
+  estadoDelPanel,
+  liberarPanel,
+  refrescarPanel,
+  claveLote,
+  renovando,
+  mostrarCodigo,
+} = usePanelEntregaTramite(cargar, puedeRenovar);
 
 // Quien solo consulta (el superadministrador) muestra el código de una entrega ajena: responde
 // quien entregó, no él.
@@ -229,55 +162,6 @@ const instruccionPanel = computed(() =>
     ? "Muéstrale este código a soporte técnico para que lo escanee con su celular, o díctaselo."
     : "Muéstrale este código a soporte técnico para que lo escanee con su celular. Si no puede escanear, díctale el código.",
 );
-
-/**
- * Clave estable de un lote: el token, o el envío si se entregó antes de que hubiera QR o si es un
- * lote ajeno que el superadministrador ve sin su código.
- */
-function claveLote(lote) {
-  return lote.token ?? `envio-${lote.envios[0]?.envioId}`;
-}
-
-// Volver a mostrar el código. Si sigue vigente el servidor devuelve el mismo; si venció (o el lote
-// es de antes del QR y no tiene), genera otro. Si hay token se renueva por él; si no (lote de antes
-// del QR, o ajeno: el servidor no le da el código al superadministrador en la lista), por su envío,
-// que renueva el lote entero y deja registrado quién lo vio.
-const renovando = ref(null);
-async function mostrarCodigo(lote) {
-  if (renovando.value || !puedeRenovar.value) return;
-  const envioIds = lote.envios.map((x) => x.envioId);
-  // Ya lo tomaron: renovar respondería 409 (o liberaría sin querer). Se abre en Escaneado y el
-  // panel consulta cómo va.
-  if (lote.escaneadoPor) {
-    mostrarPanel(
-      {
-        token: lote.token,
-        venceEn: lote.venceEn,
-        numerosEnvio: lote.envios.map((x) => x.numeroEnvio),
-      },
-      {
-        entregadoPor: lote.entregadoPor ?? "",
-        envioIds,
-        escaneadoPor: lote.escaneadoPor,
-        fechaEscaneo: lote.fechaEscaneo ?? "",
-      },
-    );
-    return;
-  }
-  renovando.value = claveLote(lote);
-  try {
-    const { data } = lote.token
-      ? await tramiteService.renovarEntrega(lote.token)
-      : await tramiteService.renovarEntregaPorEnvio(lote.envios[0].envioId);
-    mostrarPanel(data, { entregadoPor: lote.entregadoPor ?? "", envioIds });
-  } catch (e) {
-    ui.notify(e.userMessage || "No fue posible mostrar el código.", "error");
-  } finally {
-    renovando.value = null;
-    // Un código nuevo cambia el estado del lote; si ya lo confirmaron, desaparece de la lista.
-    await cargar();
-  }
-}
 
 onMounted(cargar);
 useRefrescoAlVolver(cargar);
@@ -408,8 +292,14 @@ useRefrescoAlVolver(cargar);
       </div>
 
       <div class="tramite-herramientas">
-        <router-link v-if="!soloConsulta" to="/tramite/historial" class="chofer-boton secundario">
-          <History :size="18" /> Mi historial
+        <!-- El superadministrador consulta el historial de todos (y filtra por usuario) dentro
+             del sistema. -->
+        <router-link
+          v-if="!soloConsulta || auth.esGlobal"
+          :to="auth.esGlobal ? '/tramite-archivo/historial' : '/tramite/historial'"
+          class="chofer-boton secundario"
+        >
+          <History :size="18" /> {{ auth.esGlobal ? "Historial" : "Mi historial" }}
         </router-link>
         <button type="button" class="chofer-boton secundario" @click="cargar">
           <RefreshCw :size="18" /> Actualizar

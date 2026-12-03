@@ -5,9 +5,22 @@ import api from "./api";
  * comparando su usuario con el chofer de cada asignación: aquí no se filtra nada.
  */
 export const choferService = {
-  misEnvios: () => api.get("/chofer/envios"),
-  /** Lo terminado en un día (aaaa-mm-dd, hora local). */
-  historial: (fecha) => api.get("/chofer/historial", { params: fecha ? { fecha } : {} }),
+  /** Lo vigente del chofer. El superadministrador (Global) pasa `choferId` para ver el de otro. */
+  misEnvios: (choferId) => api.get("/chofer/envios", { params: choferId ? { choferId } : {} }),
+  /**
+   * Lo terminado entre dos días incluidos (aaaa-mm-dd, hora local). Sin fechas, el servidor da los
+   * últimos DIAS_HISTORIAL_POR_DEFECTO días. El chofer ve lo suyo; el superadministrador (Global),
+   * lo de todos los choferes o, con `choferId`, lo de uno.
+   */
+  historial: (desde, hasta, choferId) => {
+    const params = {};
+    if (desde) params.desde = desde;
+    if (hasta) params.hasta = hasta;
+    if (choferId) params.choferId = choferId;
+    return api.get("/chofer/historial", { params });
+  },
+  /** Los choferes para filtrar el historial. Solo Global. */
+  choferesDelHistorial: () => api.get("/chofer/historial/choferes"),
   // desde: "lista" cuando se abre desde "Mis envíos": no cuenta como escaneo del QR.
   abrirEntrega: (token, desde) =>
     api.get(`/chofer/entregas/${token}`, { params: desde ? { desde } : {} }),

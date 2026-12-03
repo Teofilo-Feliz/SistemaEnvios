@@ -3,9 +3,11 @@ using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Custodia;
 using SistemaEnvios.Application.DTOs.Transportes;
 using SistemaEnvios.Application.Interfaces.Security;
+using SistemaEnvios.Application.Security;
 using SistemaEnvios.Application.Validators.Custodia;
 using SistemaEnvios.Application.Validators.Transportes;
 using SistemaEnvios.Domain.Constants;
+using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Custodia;
@@ -36,6 +38,65 @@ public sealed class ChoferServiceTests
         var registrado = await db.UsuariosReferencia.SingleAsync(x => x.UsuarioExternoId == nuevo);
         Assert.True(registrado.EsChofer);
         Assert.Equal("Wilkin Rosario", registrado.NombreCompleto);
+    }
+
+    /// <summary>
+    /// "Mis envíos" también lo consulta quien tiene envios.consultar (el superadministrador). Quien no
+    /// entra con el permiso del chofer no queda en la lista de choferes por vincular.
+    /// </summary>
+    [Fact]
+    public async Task MisEnvios_SinPermisoDeChofer_NoLoRegistraComoChofer()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        await EscenarioCustodia.CrearAsync(db);
+        var nuevo = Guid.NewGuid();
+
+        var r = await Servicio(db, new FakeUserContextConNombre(nuevo, "Ana Filial", ["Administrador de Filial"]))
+            .ListarMisEnviosAsync();
+
+        Assert.False(r.Value!.Vinculado);
+        Assert.False(await db.UsuariosReferencia.AnyAsync(x => x.UsuarioExternoId == nuevo));
+    }
+
+    /// <summary>
+    /// Global ve la pantalla del chofer que elige, en solo consulta: lo mismo que el chofer, pero sin
+    /// el QR ni el código, que son del chofer. Sin elegir, nada; y no queda registrado como chofer.
+    /// </summary>
+    [Fact]
+    public async Task MisEnvios_Global_VeLaDelChoferElegidoSinSusQr()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var pendiente = await EntregarAsync(e);
+        var enCamino = await e.EnvioAsync(EstadoEnvioCodigos.EnTransito);
+        await AlcancePerfilChoferTests.AsignarAsync(e, enCamino, e.Chofer, activa: true);
+        var a = await db.AsignacionesChofer.SingleAsync(x => x.EnvioId == enCamino.EnvioId && x.Activa);
+        a.Resultado = ResultadoAsignacionChoferEnum.Confirmada;
+        await db.SaveChangesAsync();
+
+        var sinElegir = await ServicioGlobal(db).ListarMisEnviosAsync();
+        var deRamon = await ServicioGlobal(db).ListarMisEnviosAsync(e.Chofer.ChoferInternoId);
+        var propia = await Servicio(db, ChoferRamon()).ListarMisEnviosAsync();
+
+        Assert.False(sinElegir.Value!.Vinculado);
+        Assert.True(deRamon.IsSuccess, deRamon.Error);
+        Assert.True(deRamon.Value!.Vinculado);
+        Assert.Equal(propia.Value!.PorConfirmar.Select(x => x.EnvioId), deRamon.Value.PorConfirmar.Select(x => x.EnvioId));
+        Assert.Equal(pendiente.EnvioId, Assert.Single(deRamon.Value.PorConfirmar).EnvioId);
+        Assert.Equal(Guid.Empty, deRamon.Value.PorConfirmar[0].TokenQr);
+        Assert.Contains(enCamino.EnvioId, deRamon.Value.Grupos.SelectMany(g => g.Envios).Select(x => x.EnvioId));
+        Assert.False(await db.UsuariosReferencia.AnyAsync(x => x.UsuarioExternoId == UsuarioGlobal));
+    }
+
+    [Fact]
+    public async Task MisEnvios_ChoferPideOtroChofer_Prohibido()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+
+        var r = await Servicio(db, ChoferRamon()).ListarMisEnviosAsync(e.Chofer.ChoferInternoId + 1);
+
+        Assert.Equal(ErrorType.Forbidden, r.ErrorType);
     }
 
     [Fact]
@@ -360,7 +421,7 @@ public sealed class ChoferServiceTests
         await Servicio(db, ChoferRamon()).RechazarEntregaAsync(rechazada.TokenQr,
             new RechazarEntregaRequest { Motivo = "Falta la fuente" }, Flota);
 
-        var r = await Servicio(db, ChoferRamon()).ListarHistorialAsync(null);
+        var r = await Servicio(db, ChoferRamon()).ListarHistorialAsync(null, null);
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(2, r.Value!.Count);
@@ -384,7 +445,7 @@ public sealed class ChoferServiceTests
             new EntregaLoteRequest { EnvioIds = [entregada.EnvioId] }, Flota);
         Assert.True(r.IsSuccess, r.Error);
 
-        Assert.Empty((await Servicio(db, ChoferRamon()).ListarHistorialAsync(null)).Value!);
+        Assert.Empty((await Servicio(db, ChoferRamon()).ListarHistorialAsync(null, null)).Value!);
         var lista = (await Servicio(db, ChoferRamon()).ListarMisEnviosAsync()).Value!;
         Assert.Equal([entregada.EnvioId], lista.Grupos.SelectMany(x => x.Envios).Select(x => x.EnvioId));
     }
@@ -397,7 +458,7 @@ public sealed class ChoferServiceTests
         var aceptada = await EntregarAsync(e);
         await ConfirmarTodoAsync(db, aceptada);
 
-        var r = await Servicio(db, ChoferRamon()).ListarHistorialAsync(null);
+        var r = await Servicio(db, ChoferRamon()).ListarHistorialAsync(null, null);
 
         Assert.Empty(r.Value!);
     }
@@ -411,8 +472,8 @@ public sealed class ChoferServiceTests
         await Servicio(db, ChoferRamon()).RechazarEntregaAsync(rechazada.TokenQr,
             new RechazarEntregaRequest { Motivo = "x" }, Flota);
 
-        var r = await Servicio(db, ChoferRamon()).ListarHistorialAsync(
-            DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-4)).AddDays(-3));
+        var haceTres = HoyRd().AddDays(-3);
+        var r = await Servicio(db, ChoferRamon()).ListarHistorialAsync(haceTres, haceTres);
 
         Assert.Empty(r.Value!);
     }
@@ -432,8 +493,8 @@ public sealed class ChoferServiceTests
         await db.SaveChangesAsync();
         var diaEntrega = DateOnly.FromDateTime(entregada.AddHours(-4));
 
-        var hoy = await Servicio(db, ChoferRamon()).ListarHistorialAsync(null);
-        var ese = await Servicio(db, ChoferRamon()).ListarHistorialAsync(diaEntrega);
+        var hoy = await Servicio(db, ChoferRamon()).ListarHistorialAsync(HoyRd(), HoyRd());
+        var ese = await Servicio(db, ChoferRamon()).ListarHistorialAsync(diaEntrega, diaEntrega);
 
         Assert.Empty(hoy.Value!);
         Assert.Equal(entregada, Assert.Single(ese.Value!).Fecha);
@@ -483,6 +544,143 @@ public sealed class ChoferServiceTests
         Assert.NotEqual(primera.TokenQr, segunda.Value!.TokenQr);
     }
 
+    /// <summary>
+    /// Global supervisa: sin elegir chofer ve lo de todos —con el nombre de cada uno—; eligiendo uno,
+    /// lo de ese. Antes se buscaba a sí mismo como chofer y no veía nada.
+    /// </summary>
+    [Fact]
+    public async Task Historial_Global_VeElDeTodosYFiltraPorChofer()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var otro = new ChoferInterno { NombreCompleto = "Pedro Núñez", NumeroEmpleado = "EMP-4102", Activo = true };
+        db.ChoferesInternos.Add(otro);
+        await db.SaveChangesAsync();
+        var deRamon = await CerradaHoyAsync(e, e.Chofer);
+        var dePedro = await CerradaHoyAsync(e, otro);
+
+        var todos = await ServicioGlobal(db).ListarHistorialAsync(null, null);
+        var soloPedro = await ServicioGlobal(db).ListarHistorialAsync(null, null, otro.ChoferInternoId);
+
+        Assert.True(todos.IsSuccess, todos.Error);
+        Assert.Equal([(deRamon.EnvioId, "Ramón Castillo"), (dePedro.EnvioId, "Pedro Núñez")],
+            todos.Value!.Select(x => (x.EnvioId, x.Chofer)).OrderBy(x => x.EnvioId));
+        Assert.Equal(dePedro.EnvioId, Assert.Single(soloPedro.Value!).EnvioId);
+    }
+
+    [Fact]
+    public async Task Historial_ChoferPideOtroChofer_Prohibido()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+
+        var otro = await Servicio(db, ChoferRamon()).ListarHistorialAsync(null, null, e.Chofer.ChoferInternoId + 1);
+        var propio = await Servicio(db, ChoferRamon()).ListarHistorialAsync(null, null, e.Chofer.ChoferInternoId);
+
+        Assert.Equal(ErrorType.Forbidden, otro.ErrorType);
+        Assert.True(propio.IsSuccess, propio.Error);
+    }
+
+    [Fact]
+    public async Task ChoferesDelHistorial_SoloGlobal_ActivosPrimero()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        await EscenarioCustodia.CrearAsync(db);
+        db.ChoferesInternos.Add(new ChoferInterno { NombreCompleto = "Ana Baja", NumeroEmpleado = "EMP-4103", Activo = false });
+        await db.SaveChangesAsync();
+
+        var global = await ServicioGlobal(db).ListarChoferesDelHistorialAsync();
+        var chofer = await Servicio(db, ChoferRamon()).ListarChoferesDelHistorialAsync();
+
+        // El escenario ya trae a José Encarnación y a Ramón Castillo, activos.
+        Assert.Equal(["José Encarnación", "Ramón Castillo", "Ana Baja"], global.Value!.Select(x => x.Nombre));
+        Assert.Equal(ErrorType.Forbidden, chofer.ErrorType);
+    }
+
+    /// <summary>Desde–hasta: entra lo de cada día del rango, y nada de fuera.</summary>
+    [Fact]
+    public async Task Historial_Rango_IncluyeCadaDiaDelRango()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var hoy = await CerradaHoyAsync(e, e.Chofer);
+        var haceDos = await CerradaHoyAsync(e, e.Chofer);
+        haceDos.FechaFin = DateTime.UtcNow.AddDays(-2);
+        var haceDiez = await CerradaHoyAsync(e, e.Chofer);
+        haceDiez.FechaFin = DateTime.UtcNow.AddDays(-10);
+        await db.SaveChangesAsync();
+
+        var r = await Servicio(db, ChoferRamon()).ListarHistorialAsync(HoyRd().AddDays(-3), HoyRd());
+
+        Assert.Equal([hoy.EnvioId, haceDos.EnvioId], r.Value!.Select(x => x.EnvioId).Order());
+    }
+
+    [Fact]
+    public async Task Historial_RangoInvertidoOMuyLargo_Falla()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        await EscenarioCustodia.CrearAsync(db);
+
+        var invertido = await Servicio(db, ChoferRamon()).ListarHistorialAsync(HoyRd(), HoyRd().AddDays(-1));
+        var largo = await Servicio(db, ChoferRamon()).ListarHistorialAsync(HoyRd().AddDays(-200), HoyRd());
+
+        Assert.Equal(ErrorType.Validation, invertido.ErrorType);
+        Assert.Equal(ErrorType.Validation, largo.ErrorType);
+    }
+
+    private static readonly Guid UsuarioGlobal = Guid.Parse("9e0b0000-0000-4000-8000-0000000000aa");
+
+    private static DateOnly HoyRd() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-4));
+
+    /// <summary>Una entrega que el chofer terminó hoy.</summary>
+    private static async Task<AsignacionChofer> CerradaHoyAsync(EscenarioCustodia e, ChoferInterno chofer)
+    {
+        var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
+        var a = await AlcancePerfilChoferTests.AsignarAsync(e, envio, chofer, activa: false);
+        a.FechaFin = DateTime.UtcNow;
+        await e.Db.SaveChangesAsync();
+        return a;
+    }
+
+    private static ChoferService ServicioGlobal(SistemaEnviosDbContext db)
+    {
+        var usuario = FakeUserContext.Global(UsuarioGlobal);
+        return new(db, new UnitOfWork(db), usuario, new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System,
+            new ConfirmarEntregaRequestValidator(), new RechazarEntregaRequestValidator(), AlcanceDePrueba.Crear(db, usuario));
+    }
+
+    /// <summary>
+    /// Transportación administra la flota: como el superadministrador, ve la pantalla y el historial
+    /// de cualquier chofer en solo consulta. Una filial, no.
+    /// </summary>
+    [Fact]
+    public async Task Supervision_Transportacion_VeAlChofer_FilialNo()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var pendiente = await EntregarAsync(e);
+        var cerrada = await CerradaHoyAsync(e, e.Chofer);
+        var transportacion = FakeUserContext.ConRoles(Guid.NewGuid(), "Encargado", 1, "Encargado Transportación");
+        var filial = FakeUserContext.ConRoles(Guid.NewGuid(), "Administrador", 1, "Administrador de Filial");
+
+        var pantalla = await ServicioCon(db, transportacion).ListarMisEnviosAsync(e.Chofer.ChoferInternoId);
+        var historial = await ServicioCon(db, transportacion).ListarHistorialAsync(null, null);
+        var choferes = await ServicioCon(db, transportacion).ListarChoferesDelHistorialAsync();
+        var deFilial = await ServicioCon(db, filial).ListarChoferesDelHistorialAsync();
+        var historialFilial = await ServicioCon(db, filial).ListarHistorialAsync(null, null);
+
+        Assert.Equal(pendiente.EnvioId, Assert.Single(pantalla.Value!.PorConfirmar).EnvioId);
+        Assert.Equal(Guid.Empty, pantalla.Value.PorConfirmar[0].TokenQr);
+        Assert.Contains(cerrada.EnvioId, historial.Value!.Select(x => x.EnvioId));
+        Assert.True(choferes.IsSuccess, choferes.Error);
+        Assert.Equal(ErrorType.Forbidden, deFilial.ErrorType);
+        Assert.Empty(historialFilial.Value!);
+    }
+
+    private static ChoferService ServicioCon(SistemaEnviosDbContext db, IUserContext usuario) =>
+        new(db, new UnitOfWork(db), usuario, new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System,
+            new ConfirmarEntregaRequestValidator(), new RechazarEntregaRequestValidator(), AlcanceDePrueba.Crear(db, usuario));
+
     private static ChoferService Servicio(SistemaEnviosDbContext db, IUserContext usuario) =>
         new(db, new UnitOfWork(db), usuario, new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System,
             new ConfirmarEntregaRequestValidator(), new RechazarEntregaRequestValidator());
@@ -490,7 +688,7 @@ public sealed class ChoferServiceTests
     private static IUserContext ChoferRamon() => Chofer(EscenarioCustodia.UsuarioChofer, "Ramón Castillo");
 
     private static IUserContext Chofer(Guid usuario, string nombre) =>
-        new FakeUserContextConNombre(usuario, nombre, ["Chofer"]);
+        new FakeUserContextConNombre(usuario, nombre, ["Chofer"], [PermissionNames.TransportesChofer]);
 
     private static async Task<EntregaChoferEstadoResponse> EntregarAsync(EscenarioCustodia e)
     {
@@ -519,7 +717,8 @@ public sealed class ChoferServiceTests
 }
 
 /// <summary>FakeUserContext con nombre, para probar el registro del usuario chofer.</summary>
-internal sealed class FakeUserContextConNombre(Guid usuario, string nombre, IReadOnlyCollection<string> roles) : IUserContext
+internal sealed class FakeUserContextConNombre(
+    Guid usuario, string nombre, IReadOnlyCollection<string> roles, IReadOnlyCollection<string>? permisos = null) : IUserContext
 {
     public bool IsAuthenticated => true;
     public Guid? UserId => usuario;
@@ -530,5 +729,5 @@ internal sealed class FakeUserContextConNombre(Guid usuario, string nombre, IRea
     public string? Affiliate => null;
     public int? AffiliateId => null;
     public IReadOnlyCollection<string> Roles => roles;
-    public IReadOnlyCollection<string> Permissions => [];
+    public IReadOnlyCollection<string> Permissions => permisos ?? [];
 }

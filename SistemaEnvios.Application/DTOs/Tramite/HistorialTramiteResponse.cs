@@ -7,4 +7,8 @@ public sealed record DiaHistorialTramite(DateOnly Fecha, IReadOnlyList<Movimient
 
 /// <param name="Accion">"RECOGIDO", "ENTREGADO" o "ENTREGADO_EN_NOMBRE".</param>
 /// <param name="Equipos">Cantidad de equipos del movimiento.</param>
-public sealed record MovimientoTramite(string NumeroEnvio, string Filial, string Accion, DateTime Fecha, int Equipos);
+/// <param name="Usuario">Quién lo hizo: lo que distingue las filas cuando Global ve el historial de todos.</param>
+public sealed record MovimientoTramite(string NumeroEnvio, string Filial, string Accion, DateTime Fecha, int Equipos, string Usuario = "");
+
+/// <summary>Un usuario de Trámite y Archivo para el filtro del historial que consulta Global.</summary>
+public sealed record UsuarioDelHistorialTramite(Guid UsuarioId, string Nombre);

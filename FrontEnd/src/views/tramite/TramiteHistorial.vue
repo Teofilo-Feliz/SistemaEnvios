@@ -1,33 +1,54 @@
 <script setup>
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { ArrowLeft } from "lucide-vue-next";
+import FiltrosHistorial from "@/components/historial/FiltrosHistorial.vue";
+import BitacoraHistorial from "@/components/historial/BitacoraHistorial.vue";
 import { tramiteService } from "@/services/tramiteService";
+import { useAuthStore } from "@/stores/authStore";
 import { useReglasStore } from "@/stores/reglasStore";
+import { hoyRD } from "@/utils/fechas";
 
 // Lo que el usuario recogió y entregó, por día en hora de República Dominicana. El servidor
-// agrupa los días; aquí solo se elige el rango (por defecto, los últimos días que fija el
+// agrupa los días; aquí se elige el rango (por defecto, los últimos días que fija el
 // superadministrador en Configuración › Límites de operación, contando hoy).
-const ZONA_RD = "America/Santo_Domingo";
+// El superadministrador ve el de todos en Trámite y Archivo › Historial,
+// dentro del sistema.
+const router = useRouter();
+const esGlobal = useAuthStore().esGlobal;
+if (esGlobal) router.replace("/tramite-archivo/historial");
 
-/** aaaa-mm-dd de hoy (o de hace `dias` días) en hora RD, para los <input type="date">. */
-const diaRd = (dias = 0) => {
-  const d = new Date(Date.now() - dias * 86_400_000);
-  // en-CA formatea como aaaa-mm-dd.
-  return d.toLocaleDateString("en-CA", { timeZone: ZONA_RD });
-};
-
-const hoy = diaRd();
-const desde = ref(diaRd(useReglasStore().reglas.diasHistorialPorDefecto - 1));
-const hasta = ref(hoy);
+const desde = ref(hoyRD(useReglasStore().reglas.diasHistorialPorDefecto - 1));
+const hasta = ref(hoyRD());
 const cargando = ref(true);
 const error = ref("");
-const dias = ref([]);
+const diasServidor = ref([]);
 
-const acciones = {
-  RECOGIDO: { texto: "Recogido", tono: "neutro" },
-  ENTREGADO: { texto: "Entregado", tono: "ok" },
-  ENTREGADO_EN_NOMBRE: { texto: "Entregado en nombre de…", tono: "ok" },
+const ESTADOS = {
+  RECOGIDO: { texto: "Recogido", tono: "info", uno: "recogido", varios: "recogidos" },
+  ENTREGADO: { texto: "Entregado", tono: "ok", uno: "entregado", varios: "entregados" },
+  ENTREGADO_EN_NOMBRE: {
+    texto: "Entregado en nombre de otro",
+    tono: "ok",
+    uno: "entregado en nombre de otro",
+    varios: "entregados en nombre de otro",
+  },
 };
+
+const equipos = (n) => (n === 1 ? "1 equipo" : `${n} equipos`);
+
+const dias = computed(() =>
+  diasServidor.value.map((dia) => ({
+    fecha: dia.fecha,
+    movimientos: dia.movimientos.map((mov, i) => ({
+      clave: `${mov.numeroEnvio}-${mov.accion}-${mov.fecha}-${i}`,
+      fecha: mov.fecha,
+      titulo: mov.numeroEnvio,
+      estado: ESTADOS[mov.accion] || { texto: mov.accion, tono: "neutro" },
+      lineas: [`${mov.filial}, ${equipos(mov.equipos)}`],
+    })),
+  })),
+);
 
 let consulta = 0;
 async function cargar() {
@@ -35,136 +56,65 @@ async function cargar() {
   error.value = "";
   if (desde.value && hasta.value && desde.value > hasta.value) {
     error.value = "La fecha «Desde» no puede ser posterior a «Hasta».";
-    dias.value = [];
+    diasServidor.value = [];
     cargando.value = false;
     return;
   }
   cargando.value = true;
   try {
     const { data } = await tramiteService.obtenerHistorial(desde.value, hasta.value);
-    if (esta === consulta) dias.value = data.dias ?? [];
+    if (esta === consulta) diasServidor.value = data.dias ?? [];
   } catch (e) {
     // El mensaje del servidor tal cual (p. ej. el límite de días del rango).
     if (esta === consulta) {
       error.value = e.userMessage || "No fue posible cargar tu historial.";
-      dias.value = [];
+      diasServidor.value = [];
     }
   } finally {
     if (esta === consulta) cargando.value = false;
   }
 }
 
-/** El día llega como aaaa-mm-dd (ya en hora RD): se arma como fecha local para no correrlo. */
-const tituloDia = (valor) => {
-  const [a, m, d] = String(valor).split("-").map(Number);
-  const texto = new Date(a, m - 1, d).toLocaleDateString("es-DO", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
-};
-
-/** La hora del movimiento llega en UTC; se muestra en hora RD. */
-const hora = (valor) =>
-  new Date(valor).toLocaleTimeString("es-DO", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: ZONA_RD,
-  });
-
 watch([desde, hasta], cargar);
-onMounted(cargar);
+onMounted(() => {
+  if (!esGlobal) cargar();
+});
 </script>
 
 <template>
-  <!-- PC: el regreso y las fechas en una fila, los días en rejilla (pantalla-tramite.css). -->
-  <section class="tramite-historial">
-    <div class="tramite-filtros tramite-columna">
-      <router-link to="/tramite" class="chofer-boton secundario">
-        <ArrowLeft :size="18" /> Volver al inicio
-      </router-link>
+  <section class="historial">
+    <router-link to="/tramite" class="chofer-boton secundario volver">
+      <ArrowLeft :size="18" /> Volver al inicio
+    </router-link>
 
-      <div class="chofer-card">
-        <h2>Mi historial</h2>
-        <div class="rango">
-          <label class="selector-fecha">
-            Desde
-            <input v-model="desde" type="date" :max="hasta || hoy" />
-          </label>
-          <label class="selector-fecha">
-            Hasta
-            <input v-model="hasta" type="date" :min="desde" :max="hoy" />
-          </label>
-        </div>
-      </div>
-    </div>
+    <FiltrosHistorial v-model:desde="desde" v-model:hasta="hasta" titulo="Mi historial" />
 
-    <div v-if="cargando" class="chofer-vacio">Cargando…</div>
-    <p v-else-if="error" class="chofer-aviso">{{ error }}</p>
-    <div v-else-if="dias.length" class="tramite-dias">
-      <div v-for="dia in dias" :key="dia.fecha" class="chofer-card">
-        <h2>{{ tituloDia(dia.fecha) }}</h2>
-        <div
-          v-for="(mov, i) in dia.movimientos"
-          :key="`${mov.numeroEnvio}-${mov.accion}-${mov.fecha}-${i}`"
-          class="chofer-fila"
-        >
-          <div class="detalle">
-            <strong>{{ mov.numeroEnvio }}</strong>
-            <small>{{ mov.filial }} · {{ hora(mov.fecha) }}</small>
-            <small>{{ mov.equipos }} equipo(s)</small>
-          </div>
-          <span class="etiqueta" :class="acciones[mov.accion]?.tono">
-            {{ acciones[mov.accion]?.texto || mov.accion }}
-          </span>
-        </div>
-      </div>
-    </div>
-    <p v-else class="chofer-vacio">No tienes movimientos en esas fechas.</p>
+    <BitacoraHistorial
+      :dias="dias"
+      :cargando="cargando"
+      :error="error"
+      vacio="No recogiste ni entregaste nada en esas fechas."
+    />
   </section>
 </template>
 
 <style scoped>
-.rango {
+.historial {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 12px;
 }
-.selector-fecha {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
+.historial > .chofer-boton,
+.historial :deep(.filtros) {
+  margin: 0;
 }
-.selector-fecha input {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  /* 16px: iOS no hace zoom al tocar el campo. */
-  font-size: 16px;
-}
-.detalle {
-  overflow-wrap: anywhere;
-}
-.etiqueta {
-  flex: none;
-  max-width: 45%;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: center;
-}
-.etiqueta.ok {
-  background: #e7f6ee;
-  color: #1a7f4b;
-}
-.etiqueta.neutro {
-  background: #eef1f4;
-  color: var(--muted);
+/* En la PC el regreso va a su ancho, no a lo ancho de la pantalla. */
+@media (min-width: 900px) {
+  .volver {
+    justify-self: start;
+    width: auto;
+    min-height: 44px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
 }
 </style>

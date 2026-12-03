@@ -148,6 +148,44 @@ const routes = [
         meta: { permission: "envios.consultar", title: "Monitor de custodia" },
       },
       {
+        // La pantalla de cualquier chofer y su historial, en solo consulta, dentro del sistema
+        // (no en la pantalla del teléfono del chofer). Transportación y el superadministrador.
+        path: "transportacion/choferes",
+        name: "transportacion-choferes",
+        component: () => import("@/views/transportacion/TransportacionChoferes.vue"),
+        meta: {
+          permission: ["transportes.gestionar", "transportes.confirmar", "envios.consultar"],
+          title: "Vista del chofer",
+        },
+      },
+      {
+        path: "transportacion/choferes/historial",
+        name: "transportacion-choferes-historial",
+        component: () => import("@/views/transportacion/TransportacionHistorialChoferes.vue"),
+        meta: {
+          permission: ["transportes.gestionar", "transportes.confirmar", "envios.consultar"],
+          title: "Historial de los choferes",
+        },
+      },
+      {
+        // Lo pendiente de todo Trámite y Archivo (por recoger, en traslado, por confirmar), dentro
+        // del sistema y filtrable por usuario. Solo el superadministrador: la vista manda a
+        // cualquier otro a /tramite, su pantalla de teléfono.
+        path: "tramite-archivo",
+        name: "tramite-archivo",
+        component: () => import("@/views/tramite/TramiteSupervision.vue"),
+        meta: { permission: "envios.consultar", title: "Por recoger y en traslado" },
+      },
+      {
+        // El historial de todo Trámite y Archivo, dentro del sistema (no en la pantalla del
+        // teléfono de Trámite). Solo el superadministrador: la vista manda a cualquier otro a
+        // /tramite/historial, y el servidor solo le da a Global lo de los demás.
+        path: "tramite-archivo/historial",
+        name: "tramite-archivo-historial",
+        component: () => import("@/views/tramite/TramiteHistorialSupervision.vue"),
+        meta: { permission: "envios.consultar", title: "Historial de Trámite y Archivo" },
+      },
+      {
         // Lo que va en camino: problemas que reportan los choferes y cambios de chofer.
         path: "transportacion/en-ruta",
         name: "transportacion-en-ruta",
@@ -401,7 +439,8 @@ const routes = [
         path: "historial",
         name: "tramite-historial",
         component: () => import("@/views/tramite/TramiteHistorial.vue"),
-        meta: { permission: "tramite.traslado" },
+        // Como el inicio: el superadministrador (Global) lo consulta sin operar, el de todos.
+        meta: { permission: ["tramite.traslado", "envios.consultar"] },
       },
     ],
   },

@@ -24,8 +24,8 @@ public sealed class TramiteController(ITramiteService service) : ControllerBase
     /// <summary>Consulta: Trámite y Archivo, o Global para supervisar (el servicio rechaza a los demás).</summary>
     [HttpGet("pendientes")]
     [Authorize(Policy = PoliticasCompuestas.TramiteConsulta)]
-    public async Task<IActionResult> Pendientes(CancellationToken ct) =>
-        (await service.ObtenerPendientesAsync(ct)).ToActionResult(this);
+    public async Task<IActionResult> Pendientes([FromQuery] Guid? usuarioId, CancellationToken ct) =>
+        (await service.ObtenerPendientesAsync(usuarioId, ct)).ToActionResult(this);
 
     [HttpPost("recoger")]
     [Authorize(Policy = PermissionNames.TramiteTraslado)]
@@ -95,10 +95,17 @@ public sealed class TramiteController(ITramiteService service) : ControllerBase
 
     /// <param name="desde">Primer día (aaaa-mm-dd, hora de República Dominicana). Seis días antes de <paramref name="hasta"/> si se omite.</param>
     /// <param name="hasta">Último día, incluido. Hoy si se omite.</param>
+    /// <param name="usuarioId">Solo Global: el usuario a consultar. Sin él, Global ve el de todos.</param>
     [HttpGet("historial")]
     [Authorize(Policy = PoliticasCompuestas.TramiteConsulta)]
-    public async Task<IActionResult> Historial([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta, CancellationToken ct) =>
-        (await service.ObtenerHistorialAsync(desde, hasta, ct)).ToActionResult(this);
+    public async Task<IActionResult> Historial([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta, [FromQuery] Guid? usuarioId, CancellationToken ct) =>
+        (await service.ObtenerHistorialAsync(desde, hasta, usuarioId, ct)).ToActionResult(this);
+
+    /// <summary>Los usuarios para el filtro del historial. Solo Global (el servicio rechaza a los demás).</summary>
+    [HttpGet("historial/usuarios")]
+    [Authorize(Policy = PoliticasCompuestas.TramiteConsulta)]
+    public async Task<IActionResult> UsuariosDelHistorial(CancellationToken ct) =>
+        (await service.ListarUsuariosDelHistorialAsync(ct)).ToActionResult(this);
 
     /// <summary>
     /// IP y navegador los pone el servidor, igual que en ChoferController. La IP es la que dejan

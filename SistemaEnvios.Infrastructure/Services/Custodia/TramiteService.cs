@@ -54,14 +54,20 @@ public sealed class TramiteService(
     /// </summary>
     private const int IntentosCodigo = 20;
 
-    public async Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(CancellationToken ct = default)
+    public async Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(Guid? usuarioFiltro = null, CancellationToken ct = default)
     {
         static Result<PendientesTramiteResponse> Fallo(string error, ErrorType tipo) => Result<PendientesTramiteResponse>.Failure(error, tipo);
-        if (usuario.UserId is not Guid usuarioId) return Fallo(SinUsuario, ErrorType.Unauthorized);
+        if (usuario.UserId is not Guid propio) return Fallo(SinUsuario, ErrorType.Unauthorized);
         // Trámite y Archivo opera; Global (superadministrador) también puede, como en todo el sistema.
         var perfil = await alcance.ResolverPerfilAsync(ct);
         if (perfil is not (PerfilAlcance.TramiteArchivo or PerfilAlcance.Global))
             return Fallo("Solo Trámite y Archivo puede consultar los traslados a Tecnología.", ErrorType.Forbidden);
+        // Global puede acotar a un usuario de Trámite: lo que lleva encima y sus lotes por confirmar
+        // (los que recogió o entregó). Lo que espera en Transportación no es de nadie y no cambia.
+        if (perfil != PerfilAlcance.Global && usuarioFiltro is Guid otro && otro != propio)
+            return Fallo("Solo puedes consultar tus propios traslados.", ErrorType.Forbidden);
+        var filtro = perfil == PerfilAlcance.Global ? usuarioFiltro : null;
+        var usuarioId = propio;
 
         var enTransportacion = await PorRecogerQuery()
             .Select(x => new
@@ -77,6 +83,7 @@ public sealed class TramiteService(
             .ToListAsync(ct);
         var traslados = await db.TrasladosTramite.AsNoTracking()
             .Where(x => x.Activo && x.FechaEntrega == null)
+            .Where(x => filtro == null || x.UsuarioId == filtro)
             .Select(x => new { x.EnvioId, x.UsuarioId, x.NombreUsuario, x.FechaRecogida, x.Envio.NumeroEnvio, Filial = x.Envio.UbicacionOrigen.Nombre })
             .ToListAsync(ct);
         // Quien entregó y el dueño del traslado ven lo suyo: son los que pueden volver a mostrar el
@@ -86,6 +93,7 @@ public sealed class TramiteService(
         var global = perfil == PerfilAlcance.Global;
         var porConfirmar = await PorConfirmarQuery().AsNoTracking()
             .Where(x => global || x.UsuarioId == usuarioId || x.EntregadoPorUsuarioId == usuarioId)
+            .Where(x => filtro == null || x.UsuarioId == filtro || x.EntregadoPorUsuarioId == filtro)
             .Select(x => new
             {
                 x.EnvioId, x.TokenEntrega, x.CodigoEntrega, x.FechaCodigoEntrega, x.VenceCodigoEntrega, FechaEntrega = x.FechaEntrega!.Value,
@@ -606,13 +614,20 @@ public sealed class TramiteService(
     }
 
     public async Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(
-        DateOnly? desde, DateOnly? hasta, CancellationToken ct = default)
+        DateOnly? desde, DateOnly? hasta, Guid? usuarioId = null, CancellationToken ct = default)
     {
         static Result<HistorialTramiteResponse> Fallo(string error, ErrorType tipo) => Result<HistorialTramiteResponse>.Failure(error, tipo);
-        if (usuario.UserId is not Guid usuarioId) return Fallo(SinUsuario, ErrorType.Unauthorized);
+        if (usuario.UserId is not Guid propio) return Fallo(SinUsuario, ErrorType.Unauthorized);
         var perfil = await alcance.ResolverPerfilAsync(ct);
         if (perfil is not (PerfilAlcance.TramiteArchivo or PerfilAlcance.Global))
             return Fallo("Solo Trámite y Archivo puede consultar su historial de traslados.", ErrorType.Forbidden);
+
+        // Global supervisa: lo de todos, o lo del usuario que elija (no el suyo, que no tiene).
+        // Trámite ve solo lo suyo.
+        Guid? quien;
+        if (perfil == PerfilAlcance.Global) quien = usuarioId;
+        else if (usuarioId is Guid otro && otro != propio) return Fallo("Solo puedes consultar tu propio historial.", ErrorType.Forbidden);
+        else quien = propio;
 
         // El día se cuenta en hora local, no en UTC, igual que el historial del chofer.
         var hoy = DateOnly.FromDateTime(Ahora().Add(DesfaseRepublicaDominicana));
@@ -627,36 +642,50 @@ public sealed class TramiteService(
         var inicio = primero.ToDateTime(TimeOnly.MinValue) - DesfaseRepublicaDominicana;
         var fin = ultimo.AddDays(1).ToDateTime(TimeOnly.MinValue) - DesfaseRepublicaDominicana;
 
-        // Lo que hizo el usuario: lo que recogió, lo que entregó él mismo y lo que entregó en nombre
-        // de otro. Lo que un compañero entregó en su nombre no es suyo: al dueño le queda la recogida.
-        var filas = await db.TrasladosTramite.AsNoTracking()
-            .Where(x => (x.UsuarioId == usuarioId && x.FechaRecogida >= inicio && x.FechaRecogida < fin)
-                || (x.FechaEntrega >= inicio && x.FechaEntrega < fin
-                    && (x.EntregadoPorUsuarioId == usuarioId || (x.EntregadoPorUsuarioId == null && x.UsuarioId == usuarioId))))
+        // Dos consultas, una por fecha, en vez de un OR entre FechaRecogida y FechaEntrega: con el OR
+        // la base recorre la tabla —lo que pesa cuando Global ve a todos—; así cada una usa su índice.
+        // Lo que recogió el usuario es suyo.
+        var recogidas = db.TrasladosTramite.AsNoTracking().Where(x => x.FechaRecogida >= inicio && x.FechaRecogida < fin);
+        if (quien is Guid recogio) recogidas = recogidas.Where(x => x.UsuarioId == recogio);
+        var filasRecogidas = await recogidas
             .Select(x => new
             {
-                x.UsuarioId,
+                x.NombreUsuario,
                 x.FechaRecogida,
-                x.FechaEntrega,
-                x.EntregadoPorUsuarioId,
                 x.Envio.NumeroEnvio,
                 Filial = x.Envio.UbicacionOrigen.Nombre,
                 Equipos = x.Envio.Equipos.Count
             })
             .ToListAsync(ct);
 
-        bool EnRango(DateTime fecha) => fecha >= inicio && fecha < fin;
-        var movimientos = new List<MovimientoTramite>();
-        foreach (var f in filas)
-        {
-            if (f.UsuarioId == usuarioId && EnRango(f.FechaRecogida))
-                movimientos.Add(new MovimientoTramite(f.NumeroEnvio, f.Filial, AccionRecogido, f.FechaRecogida, f.Equipos));
-            if (f.FechaEntrega is not DateTime entrega || !EnRango(entrega)) continue;
-            if (f.EntregadoPorUsuarioId == usuarioId)
-                movimientos.Add(new MovimientoTramite(f.NumeroEnvio, f.Filial, AccionEntregadoEnNombre, entrega, f.Equipos));
-            else if (f.EntregadoPorUsuarioId is null && f.UsuarioId == usuarioId)
-                movimientos.Add(new MovimientoTramite(f.NumeroEnvio, f.Filial, AccionEntregado, entrega, f.Equipos));
-        }
+        // Lo que entregó él mismo y lo que entregó en nombre de otro. Lo que un compañero entregó en su
+        // nombre no es suyo: al dueño le queda la recogida.
+        var entregas = db.TrasladosTramite.AsNoTracking().Where(x => x.FechaEntrega >= inicio && x.FechaEntrega < fin);
+        if (quien is Guid entrego)
+            entregas = entregas.Where(x => x.EntregadoPorUsuarioId == entrego || (x.EntregadoPorUsuarioId == null && x.UsuarioId == entrego));
+        var filasEntregas = await entregas
+            .Select(x => new
+            {
+                x.NombreUsuario,
+                x.EntregadoPorUsuarioId,
+                FechaEntrega = x.FechaEntrega!.Value,
+                x.Envio.NumeroEnvio,
+                Filial = x.Envio.UbicacionOrigen.Nombre,
+                Equipos = x.Envio.Equipos.Count
+            })
+            .ToListAsync(ct);
+
+        // El traslado guarda el nombre de su dueño, no el de quien entregó en su nombre.
+        var entregadores = filasEntregas.Where(x => x.EntregadoPorUsuarioId is not null)
+            .Select(x => x.EntregadoPorUsuarioId!.Value).Distinct().ToList();
+        var nombres = await NombresAsync(entregadores, ct);
+
+        var movimientos = filasRecogidas
+            .Select(f => new MovimientoTramite(f.NumeroEnvio, f.Filial, AccionRecogido, f.FechaRecogida, f.Equipos, f.NombreUsuario))
+            .Concat(filasEntregas.Select(f => f.EntregadoPorUsuarioId is Guid otro
+                ? new MovimientoTramite(f.NumeroEnvio, f.Filial, AccionEntregadoEnNombre, f.FechaEntrega, f.Equipos,
+                    nombres.GetValueOrDefault(otro, "Otro usuario"))
+                : new MovimientoTramite(f.NumeroEnvio, f.Filial, AccionEntregado, f.FechaEntrega, f.Equipos, f.NombreUsuario)));
 
         var dias = movimientos
             .GroupBy(x => DateOnly.FromDateTime(x.Fecha.Add(DesfaseRepublicaDominicana)))
@@ -664,6 +693,48 @@ public sealed class TramiteService(
             .Select(x => new DiaHistorialTramite(x.Key, [.. x.OrderByDescending(m => m.Fecha)]))
             .ToList();
         return Result<HistorialTramiteResponse>.Success(new HistorialTramiteResponse(dias));
+    }
+
+    public async Task<Result<IReadOnlyList<UsuarioDelHistorialTramite>>> ListarUsuariosDelHistorialAsync(CancellationToken ct = default)
+    {
+        static Result<IReadOnlyList<UsuarioDelHistorialTramite>> Fallo(string error, ErrorType tipo) =>
+            Result<IReadOnlyList<UsuarioDelHistorialTramite>>.Failure(error, tipo);
+        if (usuario.UserId is null) return Fallo(SinUsuario, ErrorType.Unauthorized);
+        if (await alcance.ResolverPerfilAsync(ct) != PerfilAlcance.Global)
+            return Fallo("Solo el superadministrador filtra el historial por usuario.", ErrorType.Forbidden);
+
+        // Quienes recogieron alguna vez: todo el que tiene historial recogió algo (entregar en nombre
+        // de otro lo hace alguien de Trámite, que también recoge). Agrupado en la base, no traído entero.
+        var usuarios = await db.TrasladosTramite.AsNoTracking()
+            .GroupBy(x => x.UsuarioId)
+            .Select(g => new { UsuarioId = g.Key, Nombre = g.Max(x => x.NombreUsuario) })
+            .ToListAsync(ct);
+        return Result<IReadOnlyList<UsuarioDelHistorialTramite>>.Success(
+            [.. usuarios.Select(x => new UsuarioDelHistorialTramite(x.UsuarioId, x.Nombre ?? "Sin nombre"))
+                .OrderBy(x => x.Nombre, StringComparer.CurrentCultureIgnoreCase)]);
+    }
+
+    /// <summary>
+    /// Nombre de cada usuario: el de sus propios traslados y, si no tiene, el de AuthManager. Sin
+    /// consulta si no hay a quién buscar.
+    /// </summary>
+    private async Task<Dictionary<Guid, string>> NombresAsync(List<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        var propios = await db.TrasladosTramite.AsNoTracking()
+            .Where(x => ids.Contains(x.UsuarioId))
+            .GroupBy(x => x.UsuarioId)
+            .Select(g => new { g.Key, Nombre = g.Max(x => x.NombreUsuario) })
+            .ToListAsync(ct);
+        var nombres = propios.Where(x => x.Nombre is not null).ToDictionary(x => x.Key, x => x.Nombre!);
+        var faltan = ids.Where(x => !nombres.ContainsKey(x)).ToList();
+        if (faltan.Count == 0) return nombres;
+        foreach (var u in await db.UsuariosReferencia.AsNoTracking()
+                     .Where(x => faltan.Contains(x.UsuarioExternoId))
+                     .Select(x => new { x.UsuarioExternoId, x.NombreCompleto })
+                     .ToListAsync(ct))
+            nombres[u.UsuarioExternoId] = u.NombreCompleto;
+        return nombres;
     }
 
     private Task<Dictionary<int, Envio>> EnviosAsync(List<int> ids, CancellationToken ct) => db.Envios

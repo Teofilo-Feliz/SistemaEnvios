@@ -5,10 +5,12 @@ using SistemaEnvios.Application.DTOs.Custodia;
 using SistemaEnvios.Application.Interfaces.Repositories;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services;
+using SistemaEnvios.Application.Security;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
@@ -20,21 +22,47 @@ public sealed class ChoferService(
     RegistroCustodia registro,
     TimeProvider reloj,
     IValidator<ConfirmarEntregaRequest> validarConfirmacion,
-    IValidator<RechazarEntregaRequest> validarRechazo) : IChoferService
+    IValidator<RechazarEntregaRequest> validarRechazo,
+    // Solo lo usan "Mis envíos" y el historial, para que quien supervisa (Global o Transportación)
+    // vea los de cualquier chofer. Opcional para no tocar a quienes construyen el servicio sin él
+    // (las pruebas): sin él, nadie supervisa.
+    IAlcanceEnvios? alcance = null) : IChoferService
 {
     private const string NoEsTuya = "La entrega no existe o no está asignada a ti.";
     private const string YaProcesada = "La entrega ya fue procesada.";
     private const string Reasignada = "Esta entrega fue reasignada a otro chofer.";
     private const string ClaveTransportacion = "TRANSPORTACION";
+    /// <summary>El rango más largo del historial: el mismo tope que el de Trámite y Archivo.</summary>
+    private const int DiasHistorialMaximo = 92;
 
-    public async Task<Result<MisEnviosResponse>> ListarMisEnviosAsync(CancellationToken ct = default)
+    public async Task<Result<MisEnviosResponse>> ListarMisEnviosAsync(int? choferInternoId = null, CancellationToken ct = default)
     {
+        static Result<MisEnviosResponse> Fallo(string error, ErrorType tipo) => Result<MisEnviosResponse>.Failure(error, tipo);
+        var sinVincular = Result<MisEnviosResponse>.Success(new MisEnviosResponse(false, [], [], [], []));
         if (usuario.UserId is not Guid usuarioId)
-            return Result<MisEnviosResponse>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+            return Fallo("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
 
-        await RegistrarUsuarioChoferAsync(usuarioId, ct);
-        var chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Activo, ct);
-        if (chofer is null) return Result<MisEnviosResponse>.Success(new MisEnviosResponse(false, [], [], [], []));
+        // Global (superadministrador) o Transportación supervisan: ven la pantalla del chofer que elijan, en solo
+        // consulta. No se registra como chofer: no lo es.
+        var supervision = await SupervisaChoferesAsync(ct);
+        ChoferInterno? chofer;
+        if (supervision)
+        {
+            if (choferInternoId is not int elegido) return sinVincular;
+            chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.ChoferInternoId == elegido, ct);
+            if (chofer is null) return Fallo("El chofer no existe.", ErrorType.NotFound);
+        }
+        else
+        {
+            // Solo quien entra con el permiso del chofer queda en la lista para vincularlo. Antes era
+            // todo el que abría la pantalla; ahora también la consulta quien tiene envios.consultar.
+            if (usuario.Permissions.Contains(PermissionNames.TransportesChofer, StringComparer.OrdinalIgnoreCase))
+                await RegistrarUsuarioChoferAsync(usuarioId, ct);
+            chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Activo, ct);
+            if (choferInternoId is int pedido && pedido != chofer?.ChoferInternoId)
+                return Fallo("Solo puedes ver tu propia pantalla de chofer.", ErrorType.Forbidden);
+            if (chofer is null) return sinVincular;
+        }
 
         var asignaciones = await db.AsignacionesChofer.AsNoTracking()
             .Include(x => x.Envio).ThenInclude(x => x.UbicacionOrigen)
@@ -53,7 +81,8 @@ public sealed class ChoferService(
 
         var porConfirmar = asignaciones
             .Where(x => x.Resultado == ResultadoAsignacionChoferEnum.Pendiente)
-            .Select(x => new EntregaPendienteChofer(x.TokenQr, x.EnvioId, x.Envio.NumeroEnvio,
+            // El QR es del chofer: en supervisión no se da (con él se abre su entrega).
+            .Select(x => new EntregaPendienteChofer(supervision ? Guid.Empty : x.TokenQr, x.EnvioId, x.Envio.NumeroEnvio,
                 x.Envio.UbicacionOrigen.Nombre, Equipos(x.EnvioId), x.FechaEntrega, x.FechaPrimerEscaneo))
             .ToList();
 
@@ -74,10 +103,12 @@ public sealed class ChoferService(
             // lote y la ruta de renovar), pero el código ya no se da y el QR no se dibuja. Vencido el
             // código, la toma terminó: se ve como cualquier lote vencido.
             var tomado = enDestino && RecepcionSedeService.TomaVigente(x, vale, ahoraSede);
+            // En supervisión, ni el QR ni el código del lote: son lo que el chofer muestra a quien
+            // recibe. Sí cuándo vence y quién lo escaneó.
             return new EnvioChoferItem(x.EnvioId, x.Envio.NumeroEnvio, x.Envio.UbicacionOrigen.Nombre,
                 x.Envio.UbicacionDestino.Nombre, Equipos(x.EnvioId), estado,
-                enDestino ? x.TokenEntregaSede : null,
-                enDestino && !tomado ? x.CodigoEntregaSede : null,
+                enDestino && !supervision ? x.TokenEntregaSede : null,
+                enDestino && !tomado && !supervision ? x.CodigoEntregaSede : null,
                 enDestino ? VigenciaCodigo.Vence(x.VenceCodigoEntregaSede, x.FechaCodigoEntregaSede, vale) : null,
                 tomado ? x.NombreEscaneoSede : null,
                 tomado ? x.FechaEscaneoSede : null);
@@ -141,29 +172,80 @@ public sealed class ChoferService(
     /// <summary>República Dominicana no tiene horario de verano: siempre UTC−4.</summary>
     private static readonly TimeSpan DesfaseRepublicaDominicana = TimeSpan.FromHours(-4);
 
-    public async Task<Result<IReadOnlyList<EntregaCerradaChofer>>> ListarHistorialAsync(DateOnly? fecha, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<EntregaCerradaChofer>>> ListarHistorialAsync(
+        DateOnly? desde, DateOnly? hasta, int? choferInternoId = null, CancellationToken ct = default)
     {
+        static Result<IReadOnlyList<EntregaCerradaChofer>> Fallo(string error, ErrorType tipo) =>
+            Result<IReadOnlyList<EntregaCerradaChofer>>.Failure(error, tipo);
         if (usuario.UserId is not Guid usuarioId)
-            return Result<IReadOnlyList<EntregaCerradaChofer>>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
-        var chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.UsuarioId == usuarioId, ct);
-        if (chofer is null) return Result<IReadOnlyList<EntregaCerradaChofer>>.Success([]);
+            return Fallo("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+
+        var asignaciones = db.AsignacionesChofer.AsNoTracking().Where(x => !x.Activa);
+        if (await SupervisaChoferesAsync(ct))
+        {
+            // Quien supervisa: lo de todos los choferes, o lo del que elija. No el suyo, que no tiene.
+            if (choferInternoId is int elegido) asignaciones = asignaciones.Where(x => x.ChoferInternoId == elegido);
+        }
+        else
+        {
+            var chofer = await db.ChoferesInternos.AsNoTracking()
+                .Where(x => x.UsuarioId == usuarioId).Select(x => (int?)x.ChoferInternoId).FirstOrDefaultAsync(ct);
+            if (choferInternoId is int pedido && pedido != chofer)
+                return Fallo("Solo puedes consultar tu propio historial.", ErrorType.Forbidden);
+            if (chofer is not int propio) return Result<IReadOnlyList<EntregaCerradaChofer>>.Success([]);
+            asignaciones = asignaciones.Where(x => x.ChoferInternoId == propio);
+        }
 
         // El día se cuenta en hora local, no en UTC: lo que el chofer hizo a las 9 p. m. es de hoy.
-        var dia = fecha ?? DateOnly.FromDateTime(Ahora().Add(DesfaseRepublicaDominicana));
-        var desde = dia.ToDateTime(TimeOnly.MinValue) - DesfaseRepublicaDominicana;
-        var hasta = desde.AddDays(1);
+        // Sin fechas, los últimos DIAS_HISTORIAL_POR_DEFECTO días, como el historial de Trámite.
+        var ultimo = hasta ?? DateOnly.FromDateTime(Ahora().Add(DesfaseRepublicaDominicana));
+        var diasPorDefecto = desde is null
+            ? await ParametroVigente.ValorAsync(db, ParametrosSistemaCodigos.DiasHistorialPorDefecto,
+                ParametrosSistemaPorOmision.DiasHistorialPorDefecto, ct)
+            : 1;
+        var primero = desde ?? ultimo.AddDays(-(diasPorDefecto - 1));
+        if (primero > ultimo) return Fallo("La fecha inicial no puede ser posterior a la final.", ErrorType.Validation);
+        if (ultimo.DayNumber - primero.DayNumber + 1 > DiasHistorialMaximo)
+            return Fallo($"El historial se consulta por un máximo de {DiasHistorialMaximo} días.", ErrorType.Validation);
+        var inicio = primero.ToDateTime(TimeOnly.MinValue) - DesfaseRepublicaDominicana;
+        var fin = ultimo.AddDays(1).ToDateTime(TimeOnly.MinValue) - DesfaseRepublicaDominicana;
 
-        var historial = await db.AsignacionesChofer.AsNoTracking()
-            .Where(x => x.ChoferInternoId == chofer.ChoferInternoId && !x.Activa
-                // Una entrega en filial cuenta el día en que el chofer la dejó, no el día en que la filial
-                // la verificó: es lo que el chofer hizo.
-                && (x.FechaEntregaDestino ?? x.FechaFin) >= desde && (x.FechaEntregaDestino ?? x.FechaFin) < hasta)
+        // Una entrega en filial cuenta el día en que el chofer la dejó, no el día en que la filial
+        // la verificó: es lo que el chofer hizo. Partido en dos en vez de "(FechaEntregaDestino ??
+        // FechaFin) en el día": con COALESCE la base recorre la tabla entera —lo que pesa cuando
+        // Global ve a todos los choferes—; así cada mitad usa su índice.
+        var historial = await asignaciones
+            .Where(x => (x.FechaEntregaDestino >= inicio && x.FechaEntregaDestino < fin)
+                || (x.FechaEntregaDestino == null && x.FechaFin >= inicio && x.FechaFin < fin))
             .OrderByDescending(x => x.FechaEntregaDestino ?? x.FechaFin)
             .Select(x => new EntregaCerradaChofer(x.EnvioId, x.Envio.NumeroEnvio, x.Envio.UbicacionOrigen.Nombre,
-                x.Envio.UbicacionDestino.Nombre, x.Resultado, (x.FechaEntregaDestino ?? x.FechaFin)!.Value, x.Motivo))
+                x.Envio.UbicacionDestino.Nombre, x.Resultado, (x.FechaEntregaDestino ?? x.FechaFin)!.Value, x.Motivo,
+                x.ChoferInterno.NombreCompleto))
             .ToListAsync(ct);
         return Result<IReadOnlyList<EntregaCerradaChofer>>.Success(historial);
     }
+
+    public async Task<Result<IReadOnlyList<ChoferDelHistorial>>> ListarChoferesDelHistorialAsync(CancellationToken ct = default)
+    {
+        if (usuario.UserId is null)
+            return Result<IReadOnlyList<ChoferDelHistorial>>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+        if (!await SupervisaChoferesAsync(ct))
+            return Result<IReadOnlyList<ChoferDelHistorial>>.Failure("Solo Transportación o el superadministrador consultan a los choferes.", ErrorType.Forbidden);
+
+        // Los inactivos también: su historial sigue ahí. Al final, para que no estorben.
+        var choferes = await db.ChoferesInternos.AsNoTracking()
+            .OrderByDescending(x => x.Activo).ThenBy(x => x.NombreCompleto)
+            .Select(x => new ChoferDelHistorial(x.ChoferInternoId, x.NombreCompleto, x.Activo))
+            .ToListAsync(ct);
+        return Result<IReadOnlyList<ChoferDelHistorial>>.Success(choferes);
+    }
+
+    /// <summary>
+    /// Quien supervisa a los choferes en solo consulta: el superadministrador (Global) y
+    /// Transportación, que administra la flota.
+    /// </summary>
+    private async Task<bool> SupervisaChoferesAsync(CancellationToken ct) =>
+        alcance is not null && await alcance.ResolverPerfilAsync(ct) is PerfilAlcance.Global or PerfilAlcance.Transportacion;
 
     public async Task<Result<EntregaParaChoferResponse>> AbrirEntregaAsync(
         Guid token, DatosDispositivo dispositivo, bool escaneado = true, CancellationToken ct = default)

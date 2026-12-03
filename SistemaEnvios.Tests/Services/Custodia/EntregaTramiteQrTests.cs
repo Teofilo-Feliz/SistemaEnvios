@@ -401,6 +401,39 @@ public sealed class EntregaTramiteQrTests
         Assert.Equal(loteAna.Value!.Token, Assert.Single(ana.Value!.PorConfirmar).Token);
     }
 
+    /// <summary>
+    /// Global acota la pantalla a un usuario de Trámite: lo que lleva encima y sus lotes. Lo que
+    /// espera en Transportación no es de nadie y sigue igual. Trámite no puede pedir a otro.
+    /// </summary>
+    [Fact]
+    public async Task Pendientes_GlobalFiltraPorUsuario_TramiteNoPideAOtro()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var reloj = new RelojDePrueba(Inicio);
+        var deAna = await e.EnvioEnTransportacionAsync(1);
+        var encimaLuis = await e.EnvioEnTransportacionAsync(1);
+        var entregadoLuis = await e.EnvioEnTransportacionAsync(1);
+        var sinDueno = await e.EnvioEnTransportacionAsync(1);
+        await RecogerAsync(db, Servicio(db), deAna);
+        await RecogerAsync(db, Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis), encimaLuis);
+        await RecogerAsync(db, Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis), entregadoLuis);
+        Assert.True((await Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis, reloj: reloj)
+            .EntregarAsync(Entrega(entregadoLuis), Telefono)).IsSuccess);
+        db.ChangeTracker.Clear();
+
+        var global = Servicio(db, SuperAdmin, "Super Admin", rol: RolGlobal, reloj: reloj);
+        var todos = await global.ObtenerPendientesAsync();
+        var soloLuis = await global.ObtenerPendientesAsync(EscenarioCustodia.UsuarioOtroTramite);
+        var anaPideLuis = await Servicio(db, reloj: reloj).ObtenerPendientesAsync(EscenarioCustodia.UsuarioOtroTramite);
+
+        Assert.Equal(2, todos.Value!.DeCompaneros.Count);
+        Assert.Equal(encimaLuis.EnvioId, Assert.Single(soloLuis.Value!.DeCompaneros).EnvioId);
+        Assert.Equal(entregadoLuis.EnvioId, Assert.Single(soloLuis.Value.PorConfirmar).Envios[0].EnvioId);
+        Assert.Contains(sinDueno.EnvioId, soloLuis.Value.PorRecoger.Select(x => x.EnvioId));
+        Assert.Equal(ErrorType.Forbidden, anaPideLuis.ErrorType);
+    }
+
     [Fact]
     public async Task Pendientes_PorConfirmar_SaleAlRecibirTecnologia()
     {

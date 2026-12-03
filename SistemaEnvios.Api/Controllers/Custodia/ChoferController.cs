@@ -29,16 +29,10 @@ public sealed class ChoferController(IChoferService service, ITipoIncidenciaServ
     public async Task<IActionResult> TiposIncidencia(CancellationToken ct) =>
         (await tiposIncidencia.ListarAsync(new ConsultarTiposIncidenciaRequest(), ct)).ToActionResult(this);
 
-    [HttpGet("envios")]
-    public async Task<IActionResult> MisEnvios(CancellationToken ct) =>
-        (await service.ListarMisEnviosAsync(ct)).ToActionResult(this);
+    // "Mis envíos" y el historial están en ChoferConsultaController: también los consulta el
+    // superadministrador, que no tiene este permiso.
 
     /// <param name="desde">"lista" cuando el chofer la abre desde "Mis envíos": no cuenta como escaneo.</param>
-    /// <param name="fecha">Día a consultar (aaaa-mm-dd, hora de República Dominicana). Hoy si se omite.</param>
-    [HttpGet("historial")]
-    public async Task<IActionResult> Historial([FromQuery] DateOnly? fecha, CancellationToken ct) =>
-        (await service.ListarHistorialAsync(fecha, ct)).ToActionResult(this);
-
     [HttpGet("entregas/{token:guid}")]
     public async Task<IActionResult> Abrir(Guid token, [FromQuery] string? desde, CancellationToken ct) =>
         (await service.AbrirEntregaAsync(token, Dispositivo(), escaneado: desde != "lista", ct)).ToActionResult(this);

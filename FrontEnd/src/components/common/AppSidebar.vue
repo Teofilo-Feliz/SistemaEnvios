@@ -14,6 +14,10 @@ const auth = useAuthStore();
 const groups = computed(() =>
   GRUPOS.filter((g) => grupoVisible(auth.perfilNombre, g.key) && auth.can(g.permission)),
 );
+// Una opción se ve con su permiso y, si lleva `global`, solo para (true) o fuera de (false) el
+// superadministrador: dos opciones con el mismo nombre que llevan a pantallas distintas.
+const visibleItem = (i) =>
+  auth.can(i.permission) && (i.global === undefined || i.global === auth.esGlobal);
 // Con un solo grupo (la filial) no hay nada que plegar: queda siempre abierto con sus opciones.
 const unicoGrupo = computed(() => groups.value.length === 1);
 const abierto = (key) => unicoGrupo.value || opened.value.includes(key);
@@ -67,7 +71,7 @@ function active(to) {
           </button>
           <div v-show="abierto(group.key) && !ui.collapsed" class="nav-submenu">
             <RouterLink
-              v-for="item in group.items.filter((i) => auth.can(i.permission))"
+              v-for="item in group.items.filter(visibleItem)"
               :key="item.to"
               :to="item.to"
               :class="{ active: active(item.to) }"

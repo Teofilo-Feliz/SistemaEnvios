@@ -24,6 +24,8 @@ public sealed class EntregaTramiteTests
     private const string RolTramite = "Tramite y Archivo";
     private const string Ana = "Ana Mercedes Peña";
     private const string Luis = "Luis Almonte";
+    private const string RolGlobal = "Programador Senior";
+    private static readonly Guid UsuarioGlobal = Guid.Parse("9e0b0000-0000-4000-8000-0000000000ab");
     private static readonly DatosDispositivo Telefono = new("10.1.2.9", "iPhone", null, null);
 
     [Fact]
@@ -378,6 +380,68 @@ public sealed class EntregaTramiteTests
         var r = await servicio.RecogerAsync(new RecogerRequest { Envios = lista }, Telefono);
         Assert.True(r.IsSuccess, r.Error);
         db.ChangeTracker.Clear();
+    }
+
+    /// <summary>
+    /// Global supervisa: sin elegir a nadie ve lo de todos —con quién lo hizo—; eligiendo a uno, lo
+    /// de ese. No su propio historial, que no tiene.
+    /// </summary>
+    [Fact]
+    public async Task Historial_Global_VeElDeTodosYFiltraPorUsuario()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var deLuis = await e.EnvioEnTransportacionAsync(1);
+        var deAna = await e.EnvioEnTransportacionAsync(1);
+        var reloj = new RelojDePrueba(new DateTime(2026, 11, 27, 14, 0, 0));
+        await RecogerAsync(db, Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis, reloj: reloj), deLuis);
+        await RecogerAsync(db, Servicio(db, reloj: reloj), deAna);
+        reloj.Avanzar(TimeSpan.FromHours(1));
+        Assert.True((await Servicio(db, reloj: reloj)
+            .EntregarEnNombreAsync(new EntregarEnNombreRequest { EnvioId = deLuis.EnvioId, Motivo = "Luis salió" }, Telefono)).IsSuccess);
+        db.ChangeTracker.Clear();
+        var hoy = new DateOnly(2026, 11, 27);
+        var global = Servicio(db, UsuarioGlobal, "Superadmin", RolGlobal, reloj);
+
+        var todos = await global.ObtenerHistorialAsync(hoy, hoy);
+        var soloLuis = await global.ObtenerHistorialAsync(hoy, hoy, EscenarioCustodia.UsuarioOtroTramite);
+
+        Assert.True(todos.IsSuccess, todos.Error);
+        Assert.Equal(
+            [(deLuis.NumeroEnvio, "ENTREGADO_EN_NOMBRE", Ana), (deLuis.NumeroEnvio, "RECOGIDO", Luis), (deAna.NumeroEnvio, "RECOGIDO", Ana)],
+            todos.Value!.Dias.SelectMany(x => x.Movimientos).Select(x => (x.NumeroEnvio, x.Accion, x.Usuario)).Order());
+        Assert.Equal([(deLuis.NumeroEnvio, "RECOGIDO", Luis)],
+            soloLuis.Value!.Dias.SelectMany(x => x.Movimientos).Select(x => (x.NumeroEnvio, x.Accion, x.Usuario)));
+    }
+
+    [Fact]
+    public async Task Historial_TramitePideOtroUsuario_Prohibido()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        await EscenarioCustodia.CrearAsync(db);
+
+        var r = await Servicio(db).ObtenerHistorialAsync(null, null, EscenarioCustodia.UsuarioOtroTramite);
+        var propio = await Servicio(db).ObtenerHistorialAsync(null, null, EscenarioCustodia.UsuarioTramite);
+
+        Assert.Equal(ErrorType.Forbidden, r.ErrorType);
+        Assert.True(propio.IsSuccess, propio.Error);
+    }
+
+    [Fact]
+    public async Task UsuariosDelHistorial_SoloGlobal_YConQuienesRecogieron()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        await RecogerAsync(db, Servicio(db, EscenarioCustodia.UsuarioOtroTramite, Luis), await e.EnvioEnTransportacionAsync(1));
+        await RecogerAsync(db, Servicio(db), await e.EnvioEnTransportacionAsync(1));
+        await RecogerAsync(db, Servicio(db), await e.EnvioEnTransportacionAsync(1));
+
+        var global = await Servicio(db, UsuarioGlobal, "Superadmin", RolGlobal).ListarUsuariosDelHistorialAsync();
+        var tramite = await Servicio(db).ListarUsuariosDelHistorialAsync();
+
+        Assert.Equal([(EscenarioCustodia.UsuarioTramite, Ana), (EscenarioCustodia.UsuarioOtroTramite, Luis)],
+            global.Value!.Select(x => (x.UsuarioId, x.Nombre)));
+        Assert.Equal(ErrorType.Forbidden, tramite.ErrorType);
     }
 
     private static TramiteService Servicio(

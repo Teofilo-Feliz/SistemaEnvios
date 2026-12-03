@@ -35,12 +35,25 @@ public static class PoliticasCompuestas
     /// </summary>
     public const string TramiteRenovar = "tramite.renovar";
 
+    /// <summary>
+    /// "Mis envíos" y el historial del chofer (api/chofer/envios, api/chofer/historial): el chofer,
+    /// o quien lo supervisa en solo consulta (el superadministrador y Transportación), que no tienen
+    /// <see cref="PermissionNames.TransportesChofer"/>. Qué ve cada uno lo decide ChoferService por el
+    /// perfil; las acciones del chofer siguen exigiendo su permiso.
+    /// </summary>
+    public const string ChoferConsulta = "chofer.consulta";
+
     /// <summary>Los permisos que satisfacen cada política (basta uno).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Permisos =
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             [NotificacionesPropias] = [PermissionNames.EnviosConsultar, PermissionNames.TramiteTraslado],
             [TramiteConsulta] = [PermissionNames.TramiteTraslado, PermissionNames.EnviosConsultar],
+            [ChoferConsulta] =
+            [
+                PermissionNames.TransportesChofer, PermissionNames.EnviosConsultar,
+                PermissionNames.TransportesGestionar, PermissionNames.TransportesConfirmar
+            ],
             [TramiteRenovar] = [PermissionNames.TramiteTraslado, PermissionNames.ParametrosAdministrar]
         };
 }

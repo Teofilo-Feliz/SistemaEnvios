@@ -11,7 +11,8 @@ namespace SistemaEnvios.Application.Interfaces.Services;
 public interface ITramiteService
 {
     /// <summary>Lo que hay por recoger, lo que el usuario lleva encima y lo que llevan sus compañeros.</summary>
-    Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(CancellationToken ct = default);
+    /// <param name="usuarioFiltro">Solo Global: lo que lleva encima y los lotes de ese usuario de Trámite.</param>
+    Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(Guid? usuarioFiltro = null, CancellationToken ct = default);
 
     /// <summary>
     /// RECIBIDO_TRANSPORTACION → RECIBIDO_TRAMITE_ARCHIVO verificando cada equipo. Todo o nada; un
@@ -64,7 +65,13 @@ public interface ITramiteService
 
     /// <summary>
     /// Recogidas y entregas del usuario entre dos días incluidos (hora de República Dominicana),
-    /// agrupadas por día. Sin fechas: los últimos 7 días hasta hoy.
+    /// agrupadas por día. Sin fechas: los últimos DIAS_HISTORIAL_POR_DEFECTO días hasta hoy.
+    /// Trámite ve lo suyo; Global, lo de todos o, con <paramref name="usuarioId"/>, lo de uno.
+    /// Trámite que pide a otro usuario recibe Forbidden.
     /// </summary>
-    Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(DateOnly? desde, DateOnly? hasta, CancellationToken ct = default);
+    Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(
+        DateOnly? desde, DateOnly? hasta, Guid? usuarioId = null, CancellationToken ct = default);
+
+    /// <summary>Quienes tienen traslados, para filtrar el historial. Solo Global.</summary>
+    Task<Result<IReadOnlyList<UsuarioDelHistorialTramite>>> ListarUsuariosDelHistorialAsync(CancellationToken ct = default);
 }

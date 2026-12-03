@@ -45,3 +45,31 @@ export function haceCuanto(valor) {
   const resto = minutos % 60;
   return resto ? `hace ${horas} h ${resto} min` : `hace ${horas} h`;
 }
+
+/** aaaa-mm-dd de hoy (o de hace `dias` días) en hora RD, para los <input type="date">. */
+export const hoyRD = (dias = 0) => diaRD(new Date(Date.now() - dias * 86_400_000));
+
+/** El día (aaaa-mm-dd, hora RD) de un instante que llega en UTC. */
+export const diaDeRD = (valor) => diaRD(new Date(valor));
+
+/** La hora de un instante en hora RD: "3:45 p. m.". */
+export const horaRD = (valor) =>
+  new Date(valor).toLocaleTimeString("es-DO", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: ZONA_RD,
+  });
+
+/**
+ * Un día aaaa-mm-dd (ya en hora RD) para leer: "Martes" y "3 de diciembre de 2026". Se arma como
+ * fecha local para no correrlo de día.
+ */
+export function partesDelDia(valor) {
+  const [a, m, d] = String(valor).split("-").map(Number);
+  const fecha = new Date(a, m - 1, d);
+  const semana = fecha.toLocaleDateString("es-DO", { weekday: "long" });
+  return {
+    semana: semana.charAt(0).toUpperCase() + semana.slice(1),
+    fecha: fecha.toLocaleDateString("es-DO", { day: "numeric", month: "long", year: "numeric" }),
+  };
+}

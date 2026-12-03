@@ -11,8 +11,7 @@
 /* ---- Piezas que valen en cualquier ancho ---- */
 
 /* Recoger arma sus columnas con verificacion-columnas.css (compartido con Transportación). */
-.tramite-tablero,
-.tramite-historial {
+.tramite-tablero {
   display: grid;
   gap: 12px;
   align-items: start;
@@ -20,10 +19,8 @@
 /* Dentro de las rejillas el espacio lo pone el gap, no el margen de cada tarjeta. */
 .tramite-tablero .chofer-card,
 .tramite-recoger .chofer-card,
-.tramite-historial .chofer-card,
 .tramite-tablero .chofer-aviso,
-.tramite-recoger .chofer-aviso,
-.tramite-historial .chofer-aviso {
+.tramite-recoger .chofer-aviso {
   margin-top: 0;
   margin-bottom: 0;
 }
@@ -35,10 +32,6 @@
 .tramite-herramientas {
   display: grid;
   gap: 10px;
-}
-.tramite-dias {
-  display: grid;
-  gap: 12px;
 }
 
 /* ---- Tableta vertical: más aire, misma columna ---- */
@@ -112,25 +105,4 @@
     margin-bottom: 12px;
   }
 
-  /* Historial: el regreso arriba a su ancho, las fechas sin estirarse a toda la pantalla y los
-     días en rejilla. */
-  .tramite-filtros {
-    justify-items: start;
-  }
-  .tramite-filtros > .chofer-boton {
-    width: auto;
-    min-height: 44px;
-    padding: 0 18px;
-    font-size: 15px;
-  }
-  .tramite-filtros > .chofer-card {
-    width: 100%;
-  }
-  .tramite-filtros .rango {
-    max-width: 520px;
-  }
-  .tramite-dias {
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-    gap: 16px;
-  }
 }

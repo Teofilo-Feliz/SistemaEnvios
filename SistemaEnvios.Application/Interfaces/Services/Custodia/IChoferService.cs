@@ -10,13 +10,24 @@ namespace SistemaEnvios.Application.Interfaces.Services;
 public interface IChoferService
 {
     /// <summary>Lo vigente: lo que debe confirmar y lo que tiene a su cargo, sin importar la fecha.</summary>
-    Task<Result<MisEnviosResponse>> ListarMisEnviosAsync(CancellationToken ct = default);
+    /// <remarks>
+    /// El chofer ve su pantalla. Global (superadministrador) o Transportación ven la del chofer que indique
+    /// <paramref name="choferInternoId"/>, en solo consulta: sin los QR ni los códigos, que son del
+    /// chofer. Sin chofer elegido, Global recibe "no vinculado". Un chofer que pide otro, Forbidden.
+    /// </remarks>
+    Task<Result<MisEnviosResponse>> ListarMisEnviosAsync(int? choferInternoId = null, CancellationToken ct = default);
 
     /// <summary>
-    /// Lo que terminó en un día (hora de República Dominicana; hoy si no se indica): entregado,
-    /// rechazado, reasignado o vencido.
+    /// Lo que terminó entre dos días incluidos (hora de República Dominicana): entregado,
+    /// rechazado, reasignado o vencido. Sin fechas, los últimos DIAS_HISTORIAL_POR_DEFECTO días
+    /// hasta hoy. El chofer ve lo suyo; Global, lo de todos los choferes o, con
+    /// <paramref name="choferInternoId"/>, lo de uno. Un chofer que pide otro recibe Forbidden.
     /// </summary>
-    Task<Result<IReadOnlyList<EntregaCerradaChofer>>> ListarHistorialAsync(DateOnly? fecha, CancellationToken ct = default);
+    Task<Result<IReadOnlyList<EntregaCerradaChofer>>> ListarHistorialAsync(
+        DateOnly? desde, DateOnly? hasta, int? choferInternoId = null, CancellationToken ct = default);
+
+    /// <summary>Los choferes para filtrar el historial. Solo Global.</summary>
+    Task<Result<IReadOnlyList<ChoferDelHistorial>>> ListarChoferesDelHistorialAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Abre la entrega. Con <paramref name="escaneado"/> (llegó leyendo el QR) registra el escaneo;

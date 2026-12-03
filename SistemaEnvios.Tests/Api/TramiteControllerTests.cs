@@ -32,7 +32,8 @@ public sealed class TramiteControllerTests
         "POST api/tramite/entrega/{token:guid}/renovar",
         "POST api/tramite/entrega/envio/{envioId:int}/renovar",
         "GET api/tramite/entrega/estado",
-        "GET api/tramite/historial"
+        "GET api/tramite/historial",
+        "GET api/tramite/historial/usuarios"
     ];
 
     [Fact]
@@ -194,7 +195,7 @@ public sealed class TramiteControllerTests
         var controlador = Controlador(espia);
 
         await controlador.Recoger(new RecogerRequest(), CancellationToken.None);
-        await controlador.Historial(null, new DateOnly(2026, 11, 27), CancellationToken.None);
+        await controlador.Historial(null, new DateOnly(2026, 11, 27), null, CancellationToken.None);
 
         Assert.Equal("10.0.0.7", espia.Dispositivo!.Ip);
         Assert.Equal("Firefox", espia.Dispositivo.Dispositivo);
@@ -244,7 +245,7 @@ public sealed class TramiteControllerTests
 
         private static EntregaTramiteResponse Respuesta() => new(1, ["ENV-1"], Guid.NewGuid(), "ABC234", DateTime.UtcNow);
 
-        public Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(CancellationToken ct = default) =>
+        public Task<Result<PendientesTramiteResponse>> ObtenerPendientesAsync(Guid? usuarioFiltro = null, CancellationToken ct = default) =>
             Task.FromResult(Result<PendientesTramiteResponse>.Success(new PendientesTramiteResponse([], [], [], [])));
 
         public Task<Result<RecogerResponse>> RecogerAsync(RecogerRequest request, DatosDispositivo dispositivo, CancellationToken ct = default)
@@ -281,10 +282,14 @@ public sealed class TramiteControllerTests
                 new EstadoEntregaQrResponse(SistemaEnvios.Domain.Enums.EstadoEntregaQrEnum.Esperando, null, null, null, null)));
         }
 
-        public Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(DateOnly? desde, DateOnly? hasta, CancellationToken ct = default)
+        public Task<Result<HistorialTramiteResponse>> ObtenerHistorialAsync(
+            DateOnly? desde, DateOnly? hasta, Guid? usuarioId = null, CancellationToken ct = default)
         {
             Rango = (desde, hasta);
             return Task.FromResult(Result<HistorialTramiteResponse>.Success(new HistorialTramiteResponse([])));
         }
+
+        public Task<Result<IReadOnlyList<UsuarioDelHistorialTramite>>> ListarUsuariosDelHistorialAsync(CancellationToken ct = default) =>
+            Task.FromResult(Result<IReadOnlyList<UsuarioDelHistorialTramite>>.Success([]));
     }
 }

@@ -14,7 +14,10 @@ export const tramiteService = {
    * por envío. El superadministrador (Global) recibe los lotes de todos, para poder renovarlos, pero
    * los ajenos sin token ni código (tieneCodigo dice si hay): los obtiene al renovar, y queda registrado.
    */
-  obtenerPendientes: () => api.get("/tramite/pendientes"),
+  // Solo el superadministrador (Global) puede pasar usuarioId: lo que lleva encima y los lotes de
+  // ese usuario de Trámite. Sin él, lo de todos.
+  obtenerPendientes: (usuarioId) =>
+    api.get("/tramite/pendientes", { params: usuarioId ? { usuarioId } : {} }),
   /**
    * Recoge varios envíos juntos. payload: { envios: [{ envioId, equipos: [{ envioEquipoId,
    * resultado, comentario }] }], latitud, longitud }. Responde { recogidos }. La lista de equipos
@@ -72,12 +75,16 @@ export const tramiteService = {
    * Por día (aaaa-mm-dd, hora local). Sin fechas, el servidor da los últimos
    * DIAS_HISTORIAL_POR_DEFECTO días (Configuración › Límites de operación).
    */
-  obtenerHistorial: (desde, hasta) => {
+  obtenerHistorial: (desde, hasta, usuarioId) => {
     const params = {};
     if (desde) params.desde = desde;
     if (hasta) params.hasta = hasta;
+    // Solo el superadministrador (Global): el usuario a consultar. Sin él, Global ve el de todos.
+    if (usuarioId) params.usuarioId = usuarioId;
     return api.get("/tramite/historial", { params });
   },
+  /** Los usuarios para filtrar el historial. Solo Global. */
+  usuariosDelHistorial: () => api.get("/tramite/historial/usuarios"),
 };
 
 /**

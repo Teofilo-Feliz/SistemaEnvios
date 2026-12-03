@@ -1,113 +1,104 @@
 <script setup>
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { ArrowLeft } from "lucide-vue-next";
+import FiltrosHistorial from "@/components/historial/FiltrosHistorial.vue";
+import BitacoraHistorial from "@/components/historial/BitacoraHistorial.vue";
 import { choferService } from "@/services/choferService";
+import { useReglasStore } from "@/stores/reglasStore";
+import { diaDeRD, hoyRD } from "@/utils/fechas";
 
 // Lo que ya terminó para el chofer, por día. La pantalla principal solo muestra lo vigente.
-const hoyLocal = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+// Quien supervisa a los choferes (Transportación, el superadministrador) lo ve en
+// Transportación › Historial de los choferes, dentro del sistema.
 
-const fecha = ref(hoyLocal());
+// Por defecto, los últimos días que fija el superadministrador (Configuración › Límites de
+// operación), contando hoy: igual que el historial de Trámite y Archivo.
+const desde = ref(hoyRD(useReglasStore().reglas.diasHistorialPorDefecto - 1));
+const hasta = ref(hoyRD());
 const cargando = ref(true);
 const error = ref("");
 const items = ref([]);
 
-const etiquetas = {
-  Finalizada: { texto: "Entregado", tono: "ok" },
-  Rechazada: { texto: "Rechazado", tono: "error" },
-  Reemplazada: { texto: "Reasignado a otro chofer", tono: "neutro" },
-  Vencida: { texto: "QR vencido", tono: "neutro" },
+const ESTADOS = {
+  Finalizada: { texto: "Entregado", tono: "ok", uno: "entregado", varios: "entregados" },
+  Rechazada: { texto: "Rechazado", tono: "error", uno: "rechazado", varios: "rechazados" },
+  Reemplazada: { texto: "Reasignado", tono: "neutro", uno: "reasignado", varios: "reasignados" },
+  Vencida: { texto: "QR vencido", tono: "neutro", uno: "con QR vencido", varios: "con QR vencido" },
 };
+
+// El servidor da la lista ya ordenada (lo más reciente primero); aquí se agrupa por día RD.
+const dias = computed(() => {
+  const porDia = new Map();
+  for (const item of items.value) {
+    const dia = diaDeRD(item.fecha);
+    if (!porDia.has(dia)) porDia.set(dia, []);
+    porDia.get(dia).push({
+      clave: `${item.envioId}-${item.fecha}`,
+      fecha: item.fecha,
+      titulo: item.numeroEnvio,
+      estado: ESTADOS[item.resultado] || { texto: item.resultado, tono: "neutro" },
+      lineas: [
+        `${item.origen} → ${item.destino}`,
+        ...(item.motivo ? [`Motivo: ${item.motivo}`] : []),
+      ],
+    });
+  }
+  return [...porDia].map(([fecha, movimientos]) => ({ fecha, movimientos }));
+});
 
 let consulta = 0;
 async function cargar() {
   const esta = ++consulta;
-  cargando.value = true;
   error.value = "";
+  if (desde.value && hasta.value && desde.value > hasta.value) {
+    error.value = "La fecha «Desde» no puede ser posterior a «Hasta».";
+    items.value = [];
+    cargando.value = false;
+    return;
+  }
+  cargando.value = true;
   try {
-    const { data } = await choferService.historial(fecha.value);
+    const { data } = await choferService.historial(desde.value, hasta.value);
     if (esta === consulta) items.value = data;
   } catch (e) {
-    if (esta === consulta) error.value = e.userMessage || "No fue posible cargar tu historial.";
+    // El mensaje del servidor tal cual (p. ej. el límite de días del rango).
+    if (esta === consulta) {
+      error.value = e.userMessage || "No fue posible cargar tu historial.";
+      items.value = [];
+    }
   } finally {
     if (esta === consulta) cargando.value = false;
   }
 }
 
-const hora = (valor) =>
-  new Date(valor).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" });
-
-watch(fecha, cargar);
+watch([desde, hasta], cargar);
 onMounted(cargar);
 </script>
 
 <template>
-  <section>
+  <section class="historial">
     <router-link to="/chofer" class="chofer-boton secundario">
       <ArrowLeft :size="18" /> Volver a mis envíos
     </router-link>
 
-    <div class="chofer-card" style="margin-top: 12px">
-      <h2>Mi historial</h2>
-      <label class="selector-fecha">
-        Día
-        <input v-model="fecha" type="date" :max="hoyLocal()" />
-      </label>
-    </div>
+    <FiltrosHistorial v-model:desde="desde" v-model:hasta="hasta" titulo="Mi historial" />
 
-    <div v-if="cargando" class="chofer-vacio">Cargando…</div>
-    <p v-else-if="error" class="chofer-aviso">{{ error }}</p>
-    <div v-else-if="items.length" class="chofer-card">
-      <div v-for="item in items" :key="`${item.envioId}-${item.fecha}`" class="chofer-fila">
-        <div class="detalle">
-          <strong>{{ item.numeroEnvio }}</strong>
-          <small>{{ item.origen }} → {{ item.destino }} · {{ hora(item.fecha) }}</small>
-          <small v-if="item.motivo">Motivo: {{ item.motivo }}</small>
-        </div>
-        <span class="etiqueta" :class="etiquetas[item.resultado]?.tono">
-          {{ etiquetas[item.resultado]?.texto || item.resultado }}
-        </span>
-      </div>
-    </div>
-    <p v-else class="chofer-vacio">No tienes movimientos terminados ese día.</p>
+    <BitacoraHistorial
+      :dias="dias"
+      :cargando="cargando"
+      :error="error"
+      vacio="No terminaste entregas en esas fechas."
+    />
   </section>
 </template>
 
 <style scoped>
-.selector-fecha {
+.historial {
   display: grid;
-  gap: 6px;
+  gap: 12px;
 }
-.selector-fecha input {
-  min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 15px;
-}
-/* Un número, una filial o un motivo largos se parten en vez de empujar la fila. */
-.detalle {
-  overflow-wrap: anywhere;
-}
-.etiqueta {
-  flex: none;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.etiqueta.ok {
-  background: #e7f6ee;
-  color: #1a7f4b;
-}
-.etiqueta.error {
-  background: #fdecea;
-  color: #b42318;
-}
-.etiqueta.neutro {
-  background: #eef1f4;
-  color: var(--muted);
+.historial > .chofer-boton,
+.historial :deep(.filtros) {
+  margin: 0;
 }
 </style>
