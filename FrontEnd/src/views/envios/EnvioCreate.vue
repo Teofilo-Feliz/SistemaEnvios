@@ -15,7 +15,9 @@ import { filas, todasLasPaginas } from "@/services/paginacion";
 import { equipoService } from "@/services/equipoService";
 import { envioService } from "@/services/envioService";
 import { transporteService } from "@/services/transporteService";
+import { planDiaService } from "@/services/planDiaService";
 import { isInternalTransport, isPrivateTransport } from "@/utils/transport";
+import { pedirViajeEmergencia } from "@/utils/viajeEmergencia";
 import { TIPO_CEDULA, errorDocumento } from "@/utils/documento";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
@@ -110,9 +112,112 @@ const destination = computed(() =>
 const selectedTransportType = computed(() =>
   transportTypes.value.find((x) => x.tipoTransporteId === Number(form.transportTypeId)),
 );
-const selectedDriver = computed(() =>
-  drivers.value.find((x) => x.choferInternoId === Number(form.internalDriverId)),
+/**
+ * Los choferes de hoy para el origen (plan del día). Con el plan diario requerido son los que
+ * tienen esa filial en su ruta de hoy; si no, todos los activos. `origenId` dice de qué origen es
+ * la respuesta, para no mezclarla con la de otro origen elegido mientras llegaba.
+ */
+const rutaHoy = reactive({
+  origenId: null,
+  requerido: false,
+  choferes: [],
+  solicitudAbierta: null,
+});
+const choferesDeHoyCargados = computed(
+  () => rutaHoy.origenId !== null && Number(rutaHoy.origenId) === Number(form.originId),
 );
+// Plan requerido y nadie pasa hoy por la filial: el envío puede quedar esperando chofer.
+const sinChoferProgramado = computed(
+  () =>
+    !technologyMode.value &&
+    choferesDeHoyCargados.value &&
+    rutaHoy.requerido &&
+    rutaHoy.choferes.length === 0,
+);
+/**
+ * Las opciones del chofer. Al editar, si el chofer que ya tenía el envío no está entre los de hoy,
+ * se agrega igual para no borrarlo en silencio; la etiqueta dice que se asignó antes.
+ */
+const opcionesChofer = computed(() => {
+  const anterior = transporteExistente.value;
+  if (
+    !anterior?.choferInternoId ||
+    drivers.value.some((x) => x.choferInternoId === anterior.choferInternoId)
+  )
+    return drivers.value;
+  return [
+    ...drivers.value,
+    {
+      choferInternoId: anterior.choferInternoId,
+      nombreCompleto: anterior.nombreChofer || `Chofer #${anterior.choferInternoId}`,
+      numeroEmpleado: `${anterior.numeroEmpleado || "—"} (asignado antes)`,
+    },
+  ];
+});
+const selectedDriver = computed(() =>
+  opcionesChofer.value.find((x) => x.choferInternoId === Number(form.internalDriverId)),
+);
+// Institucional sin chofer porque hoy no hay ninguno para la filial: se guarda sin transporte.
+const esperandoChofer = computed(
+  () =>
+    sinChoferProgramado.value &&
+    isInternalTransport(selectedTransportType.value?.estrategia) &&
+    !form.internalDriverId,
+);
+/** Con un solo chofer de hoy no hay nada que elegir: se pone solo si aún no hay uno elegido. */
+function preseleccionarChoferDeHoy() {
+  if (
+    rutaHoy.requerido &&
+    rutaHoy.choferes.length === 1 &&
+    !form.internalDriverId &&
+    isInternalTransport(selectedTransportType.value?.estrategia)
+  )
+    form.internalDriverId = rutaHoy.choferes[0].choferInternoId;
+}
+async function cargarChoferesDeRuta() {
+  if (technologyMode.value) return;
+  const origenId = form.originId;
+  if (!origenId) {
+    drivers.value = [];
+    return;
+  }
+  try {
+    // Saliendo de Tecnología no hay ruta de filial que mirar: los de siempre.
+    if (isTechnology(origin.value)) {
+      const lista = await catalogoService.allInternalDrivers();
+      if (Number(form.originId) !== Number(origenId)) return;
+      Object.assign(rutaHoy, {
+        origenId,
+        requerido: false,
+        choferes: lista,
+        solicitudAbierta: null,
+      });
+    } else {
+      const { data } = await planDiaService.choferesDeRuta(Number(origenId));
+      if (Number(form.originId) !== Number(origenId)) return;
+      Object.assign(rutaHoy, {
+        origenId,
+        requerido: data?.requerido === true,
+        choferes: data?.choferes ?? [],
+        solicitudAbierta: data?.solicitudAbierta ?? null,
+      });
+    }
+    drivers.value = rutaHoy.choferes;
+    preseleccionarChoferDeHoy();
+  } catch (error) {
+    ui.notify(error.userMessage || "No fue posible cargar los choferes de hoy.", "error");
+  }
+}
+watch(
+  () => form.originId,
+  () => cargarChoferesDeRuta(),
+);
+watch(() => form.transportTypeId, preseleccionarChoferDeHoy);
+async function solicitarEmergencia() {
+  const solicitud = await pedirViajeEmergencia(form.originId);
+  if (solicitud && Number(solicitud.ubicacionId) === Number(form.originId))
+    rutaHoy.solicitudAbierta = solicitud;
+}
 const isTechnology = (location) =>
   location?.tipo === 2 || String(location?.tipo).toLowerCase() === "tecnologia";
 const destinationLocations = computed(() =>
@@ -422,6 +527,9 @@ function removeEquipment(id) {
 // Al editar, el envío puede no tener transporte todavía (se crea) o tenerlo (se actualiza).
 async function guardarTransporte() {
   if (technologyMode.value || !form.transportTypeId) return;
+  // Institucional sin chofer de hoy: el envío queda sin transporte, esperando chofer. Se registra
+  // en la entrega, cuando Transportación programe uno.
+  if (esperandoChofer.value) return;
   const datos = {
     tipoTransporteId: Number(form.transportTypeId),
     choferInternoId: form.internalDriverId ? Number(form.internalDriverId) : null,
@@ -577,17 +685,16 @@ function reapuntarAOtroEquipo(actualizado) {
 
 async function load() {
   try {
-    // El inventario no se descarga al abrir: se pide el del origen cuando ya se conoce.
-    const [l, t, tt, d] = await Promise.all([
+    // El inventario no se descarga al abrir: se pide el del origen cuando ya se conoce. Los
+    // choferes también: son los de la ruta de hoy del origen (cargarChoferesDeRuta).
+    const [l, t, tt] = await Promise.all([
       catalogoService.allLocations(),
       catalogoService.allTypes(),
       catalogoService.allTransportTypes(),
-      catalogoService.allInternalDrivers(),
     ]);
     locations.value = l;
     types.value = t;
     transportTypes.value = tt;
-    drivers.value = d;
     if (editing.value) {
       const [r, asociaciones, estados] = await Promise.all([
         envioService.get(route.params.id),
@@ -695,8 +802,11 @@ function validate() {
       : isPrivateTransport(selected.estrategia) && isTechnology(origin.value)
         ? "El transporte privado directo solo aplica a envíos hacia Tecnología."
         : "";
+    // Sin chofer programado hoy para la filial el chofer es opcional: el envío queda esperando uno.
     errors.internalDriver =
-      isInternalTransport(selected?.estrategia) && !form.internalDriverId
+      isInternalTransport(selected?.estrategia) &&
+      !form.internalDriverId &&
+      !sinChoferProgramado.value
         ? "Selecciona el chofer."
         : "";
     errors.privateName =
@@ -767,11 +877,13 @@ async function submit() {
     const transportLabel = selectedTransportType.value?.nombre || "Sin indicar";
     // El código va pegado al nombre: hay choferes que se llaman igual y el nombre solo no
     // distingue a cuál se le está asignando el viaje.
-    const driverLabel = isInternalTransport(selectedTransportType.value?.estrategia)
-      ? [selectedDriver.value?.nombreCompleto, selectedDriver.value?.numeroEmpleado]
-          .filter(Boolean)
-          .join(" · ") || "Sin indicar"
-      : `${form.privateName || "Sin indicar"} · ${form.vehiclePlate || "Sin placa"}`;
+    const driverLabel = esperandoChofer.value
+      ? "Esperando chofer"
+      : isInternalTransport(selectedTransportType.value?.estrategia)
+        ? [selectedDriver.value?.nombreCompleto, selectedDriver.value?.numeroEmpleado]
+            .filter(Boolean)
+            .join(" · ") || "Sin indicar"
+        : `${form.privateName || "Sin indicar"} · ${form.vehiclePlate || "Sin placa"}`;
     const equipmentHtml = form.equipment.length
       ? form.equipment
           .map(
@@ -821,7 +933,8 @@ async function save() {
           });
     if (!editing.value && !envioCreadoId.value) envioCreadoId.value = r.data.envioId;
     const id = editing.value ? route.params.id : envioCreadoId.value;
-    if (!editing.value && !technologyMode.value) {
+    const quedaEsperandoChofer = esperandoChofer.value;
+    if (!editing.value && !technologyMode.value && !quedaEsperandoChofer) {
       try {
         await transporteService.create({
           envioId: Number(id),
@@ -843,7 +956,13 @@ async function save() {
       }
     }
     envioCreadoId.value = null;
-    ui.notify(editing.value ? "Envío actualizado correctamente." : "Envío creado correctamente.");
+    ui.notify(
+      editing.value
+        ? "Envío actualizado correctamente."
+        : quedaEsperandoChofer
+          ? "Envío creado. Queda esperando chofer: entrégalo cuando Transportación programe uno."
+          : "Envío creado correctamente.",
+    );
     router.push(`/envios/${id}`);
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible guardar el envío.", "error");
@@ -910,8 +1029,11 @@ onMounted(load);
           ><ShipmentTransportSection
             :form="form"
             :transport-types="transportTypes"
-            :drivers="drivers"
-            :errors="errors" /></ShipmentSection
+            :drivers="opcionesChofer"
+            :errors="errors"
+            :sin-chofer-programado="sinChoferProgramado"
+            :solicitud="rutaHoy.solicitudAbierta"
+            @solicitar-emergencia="solicitarEmergencia" /></ShipmentSection
         ><ShipmentSection title="Equipos"
           ><ShipmentEquipmentSection
             :item="item"
@@ -975,11 +1097,13 @@ onMounted(load);
             <dt>Chofer / responsable</dt>
             <dd>
               {{
-                selectedDriver
-                  ? [selectedDriver.nombreCompleto, selectedDriver.numeroEmpleado]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : form.privateName || "No indicado"
+                esperandoChofer
+                  ? "Esperando chofer"
+                  : selectedDriver
+                    ? [selectedDriver.nombreCompleto, selectedDriver.numeroEmpleado]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : form.privateName || "No indicado"
               }}
             </dd>
           </div>

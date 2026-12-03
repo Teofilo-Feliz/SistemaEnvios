@@ -41,6 +41,8 @@ public sealed class CustodiaEsquemaSqlServerTests
         Assert.Equal((3, 100), rangos[ParametrosSistemaCodigos.MinCaracteresMotivo]);
         Assert.Equal((1, 92), rangos[ParametrosSistemaCodigos.DiasHistorialPorDefecto]);
         Assert.Equal((0, 1), rangos[ParametrosSistemaCodigos.SonidoNotificacionesActivo]);
+        // Plan del día (20261208_PlanDelDia.sql): interruptor sí/no.
+        Assert.Equal((0, 1), rangos[ParametrosSistemaCodigos.PlanDiarioRequerido]);
     }
 
     [SkippableTheory]
@@ -167,6 +169,81 @@ public sealed class CustodiaEsquemaSqlServerTests
         await transaccion.RollbackAsync();
         var sql = Assert.IsType<SqlException>(error);
         Assert.Equal(2601, sql.Number);
+    }
+
+    /// <summary>
+    /// Un vehículo con un solo chofer no terminado por día (UX_PlanesDiaChofer_VehiculoActivo): si
+    /// dos pantallas se lo dan a la vez a dos choferes, la base rechaza la segunda. Si el primero ya
+    /// terminó su ruta (TerminoRuta = 1), el vehículo queda libre. SQL directo en una transacción
+    /// que se revierte.
+    /// </summary>
+    [SkippableFact]
+    public async Task VehiculoConDosChoferesNoTerminados_LaRechazaLaBase()
+    {
+        Skip.If(string.IsNullOrWhiteSpace(Cadena), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
+        await using var conexion = new SqlConnection(Cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = (SqlTransaction)await conexion.BeginTransactionAsync();
+
+        // Dos choferes y un vehículo; si faltan, se crean (se revierte al final).
+        await new SqlCommand("""
+            IF (SELECT COUNT(*) FROM dbo.ChoferesInternos) < 2
+                INSERT INTO dbo.ChoferesInternos (NombreCompleto, NumeroEmpleado, Activo)
+                VALUES (N'Chofer de prueba 1', N'PRUEBA-PLAN-1', 1), (N'Chofer de prueba 2', N'PRUEBA-PLAN-2', 1);
+            IF NOT EXISTS (SELECT 1 FROM dbo.Vehiculos)
+                INSERT INTO dbo.Vehiculos (Placa, Marca, Modelo, Color, Tipo) VALUES (N'PRUEBAPLAN', N'Toyota', N'Hilux', N'Blanco', 2);
+            """, conexion, transaccion).ExecuteNonQueryAsync();
+
+        var datos = await new SqlCommand("""
+            SELECT TOP (2) c.ChoferInternoId, v.VehiculoId
+            FROM dbo.ChoferesInternos c
+            CROSS JOIN (SELECT TOP (1) VehiculoId FROM dbo.Vehiculos ORDER BY VehiculoId) v
+            ORDER BY c.ChoferInternoId
+            """, conexion, transaccion).ExecuteReaderAsync();
+        var choferes = new List<int>();
+        var vehiculo = 0;
+        while (await datos.ReadAsync())
+        {
+            choferes.Add(datos.GetInt32(0));
+            vehiculo = datos.GetInt32(1);
+        }
+        await datos.CloseAsync();
+
+        // Una fecha lejana para no chocar con planes reales.
+        var fecha = new DateTime(2099, 1, 1);
+        await new SqlCommand("DELETE FROM dbo.PlanesDiaChofer WHERE Fecha = @fecha;", conexion, transaccion)
+        {
+            Parameters = { new SqlParameter("@fecha", System.Data.SqlDbType.Date) { Value = fecha } }
+        }.ExecuteNonQueryAsync();
+
+        SqlCommand Insertar(int chofer, bool termino)
+        {
+            var cmd = new SqlCommand("""
+                INSERT INTO dbo.PlanesDiaChofer (Fecha, ChoferInternoId, VehiculoId, TerminoRuta, EsEmergencia)
+                VALUES (@fecha, @chofer, @vehiculo, @termino, 0);
+                """, conexion, transaccion);
+            cmd.Parameters.Add(new SqlParameter("@fecha", System.Data.SqlDbType.Date) { Value = fecha });
+            cmd.Parameters.AddWithValue("@chofer", chofer);
+            cmd.Parameters.AddWithValue("@vehiculo", vehiculo);
+            cmd.Parameters.AddWithValue("@termino", termino);
+            return cmd;
+        }
+
+        // Dos no terminados con el mismo vehículo: la segunda falla.
+        await Insertar(choferes[0], termino: false).ExecuteNonQueryAsync();
+        var error = await Record.ExceptionAsync(() => Insertar(choferes[1], termino: false).ExecuteNonQueryAsync());
+
+        // El primero terminó su ruta: el segundo entra.
+        await new SqlCommand("UPDATE dbo.PlanesDiaChofer SET TerminoRuta = 1, FechaTerminoRuta = SYSUTCDATETIME() WHERE Fecha = @fecha;", conexion, transaccion)
+        {
+            Parameters = { new SqlParameter("@fecha", System.Data.SqlDbType.Date) { Value = fecha } }
+        }.ExecuteNonQueryAsync();
+        var trasTerminar = await Record.ExceptionAsync(() => Insertar(choferes[1], termino: false).ExecuteNonQueryAsync());
+
+        await transaccion.RollbackAsync();
+        var sql = Assert.IsType<SqlException>(error);
+        Assert.Equal(2601, sql.Number);
+        Assert.Null(trasTerminar);
     }
 
     private static SistemaEnviosDbContext Contexto() => new(

@@ -529,7 +529,7 @@ public sealed class EntregaChoferServiceTests
         Assert.Empty(db.AsignacionesChofer);
     }
 
-    private static IUserContext Filial() =>
+    internal static IUserContext Filial() =>
         FakeUserContext.ConRoles(EscenarioCustodia.UsuarioFilial, "Administrador de Filial", EscenarioCustodia.FilialExternaId, "Administrador de Filial");
 
     private static IUserContext Transportacion() =>

@@ -149,6 +149,7 @@ async function cargar() {
       desde.value,
       hasta.value,
       choferId.value || null,
+      { todos: true },
     );
     if (esta === consulta) items.value = data;
   } catch (e) {
@@ -261,6 +262,10 @@ const verEnvio = (id) => router.push(`/envios/${id}`);
                 </td>
                 <td data-label="Envío">
                   <span class="cell-strong">{{ x.numeroEnvio }}</span>
+                  <small v-if="x.placaVehiculo" class="sub"
+                    >Vehículo: {{ x.placaVehiculo
+                    }}<template v-if="x.vehiculo"> · {{ x.vehiculo }}</template></small
+                  >
                 </td>
                 <td data-label="Chofer">{{ x.chofer }}</td>
                 <td data-label="Ruta">{{ x.origen }} → {{ x.destino }}</td>

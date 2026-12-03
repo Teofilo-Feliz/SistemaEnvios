@@ -68,8 +68,18 @@ export const GRUPOS = [
         permission: "transportes.gestionar",
       },
       {
-        label: "Transportes y choferes",
-        to: "/transportacion/catalogos",
+        label: "Transporte",
+        to: "/transportacion/vehiculos",
+        permission: "transportes.administrar",
+      },
+      {
+        label: "Choferes",
+        to: "/transportacion/choferes-internos",
+        permission: "transportes.administrar",
+      },
+      {
+        label: "Plan del día",
+        to: "/transportacion/plan-del-dia",
         permission: "transportes.administrar",
       },
       // La pantalla de cualquier chofer y su historial, en solo consulta (Transportación y el

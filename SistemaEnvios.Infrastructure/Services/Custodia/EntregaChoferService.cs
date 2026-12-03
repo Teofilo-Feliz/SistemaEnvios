@@ -24,9 +24,71 @@ public sealed class EntregaChoferService(
 {
     private const string YaEntregado = "El envío ya fue entregado al chofer; esperando su confirmación.";
 
-    public Task<Result<EntregaChoferEstadoResponse>> EntregarAsync(
-        int envioId, EntregarAChoferRequest request, CancellationToken ct = default) =>
-        EntregarInternoAsync(envioId, request, tokenSalida: null, ct);
+    /// <summary>
+    /// Entrega el envío al chofer de su transporte. Si el envío espera chofer (sin transporte), el
+    /// chofer se elige aquí: se registra el transporte institucional con él y se entrega, todo o
+    /// nada. Registrarlo pasa por CrearAsync, con su regla de la ruta de hoy; con un transporte ya
+    /// registrado la entrega no mira la ruta.
+    /// </summary>
+    public async Task<Result<EntregaChoferEstadoResponse>> EntregarAsync(
+        int envioId, EntregarAChoferRequest request, CancellationToken ct = default)
+    {
+        if (!await db.Envios.AnyAsync(x => x.EnvioId == envioId, ct)) return Fallo("El envío no existe.", ErrorType.NotFound);
+        var enAlcance = await alcance.VerificarAsync(envioId, ct);
+        if (enAlcance.IsFailure) return Fallo(enAlcance.Error!, enAlcance.ErrorType);
+
+        var transporte = await db.Transportes.AsNoTracking()
+            .Where(x => x.EnvioId == envioId)
+            .Select(x => new { ChoferId = x.Interno == null ? (int?)null : x.Interno.ChoferInternoId })
+            .FirstOrDefaultAsync(ct);
+        if (transporte is not null)
+        {
+            // Un transporte privado no tiene chofer: EntregarInternoAsync dice que no es institucional.
+            if (request.ChoferInternoId is int elegido && transporte.ChoferId is int actual && elegido != actual)
+                return Fallo("El envío ya tiene chofer. Para cambiarlo use Cambiar chofer.", ErrorType.Validation);
+            return await EntregarInternoAsync(envioId, request, tokenSalida: null, ct);
+        }
+        if (request.ChoferInternoId is not int choferId)
+            return Fallo("El envío no tiene chofer. Elija el chofer que se lo lleva.", ErrorType.Validation);
+
+        var tipoInterno = await TipoInstitucionalAsync(ct);
+        if (tipoInterno is null) return Fallo("No hay un tipo de transporte institucional activo.", ErrorType.Conflict);
+
+        Result<EntregaChoferEstadoResponse>? entrega = null;
+        try
+        {
+            await EntregasAChofer.EnTransaccionAsync(db, async () =>
+            {
+                db.ChangeTracker.Clear();
+                var creado = await transportes.CrearAsync(new Application.DTOs.Transportes.CrearTransporteRequest
+                {
+                    EnvioId = envioId,
+                    TipoTransporteId = tipoInterno.Value,
+                    ChoferInternoId = choferId
+                }, ct);
+                if (creado.IsFailure) throw new OperacionRevertida(Result.Failure(creado.Error!, creado.ErrorType));
+                entrega = await EntregarInternoAsync(envioId, request, tokenSalida: null, ct);
+                if (entrega.IsFailure) throw new OperacionRevertida(Result.Failure(entrega.Error!, entrega.ErrorType));
+            }, ct);
+        }
+        catch (OperacionRevertida revertida)
+        {
+            db.ChangeTracker.Clear();
+            return Fallo(revertida.Resultado.Error!, revertida.Resultado.ErrorType);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            return Fallo("El envío cambió mientras se guardaba. Actualice e intente de nuevo.", ErrorType.Conflict);
+        }
+        return entrega!;
+    }
+
+    /// <summary>El tipo de transporte institucional activo: con él sale todo envío entregado a un chofer interno.</summary>
+    private Task<int?> TipoInstitucionalAsync(CancellationToken ct) =>
+        db.TiposTransporte.AsNoTracking()
+            .Where(x => x.Activo && x.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
+            .OrderBy(x => x.TipoTransporteId).Select(x => (int?)x.TipoTransporteId).FirstOrDefaultAsync(ct);
 
     /// <param name="tokenSalida">El QR de la salida si el envío se entrega junto con otros; null si va solo.</param>
     private async Task<Result<EntregaChoferEstadoResponse>> EntregarInternoAsync(
@@ -121,9 +183,7 @@ public sealed class EntregaChoferService(
             .FirstOrDefaultAsync(x => x.ChoferInternoId == request.ChoferInternoId, ct);
         if (chofer is null || !chofer.Activo) return Falla("Debe seleccionar un chofer interno activo.", ErrorType.Validation);
         // Desde aquí siempre sale en el transporte de la institución: no se pregunta el tipo.
-        var tipoInterno = await db.TiposTransporte.AsNoTracking()
-            .Where(x => x.Activo && x.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
-            .OrderBy(x => x.TipoTransporteId).Select(x => (int?)x.TipoTransporteId).FirstOrDefaultAsync(ct);
+        var tipoInterno = await TipoInstitucionalAsync(ct);
         if (tipoInterno is null)
             return Falla("No hay un tipo de transporte institucional activo.", ErrorType.Conflict);
 

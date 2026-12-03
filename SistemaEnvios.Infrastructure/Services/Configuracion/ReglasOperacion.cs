@@ -13,7 +13,7 @@ public sealed class ReglasOperacion(SistemaEnviosDbContext db) : IReglasOperacio
     [
         ParametrosSistemaCodigos.MinCaracteresMotivo, ParametrosSistemaCodigos.MaxEnviosPorSalida,
         ParametrosSistemaCodigos.MaxEquiposPorAsignacion, ParametrosSistemaCodigos.SonidoNotificacionesActivo,
-        ParametrosSistemaCodigos.DiasHistorialPorDefecto
+        ParametrosSistemaCodigos.DiasHistorialPorDefecto, ParametrosSistemaCodigos.PlanDiarioRequerido
     ];
 
     // Lo leído en esta petición: el mismo valor para todo lo que se valide en ella.
@@ -35,6 +35,7 @@ public sealed class ReglasOperacion(SistemaEnviosDbContext db) : IReglasOperacio
             Valor(ParametrosSistemaCodigos.MaxEnviosPorSalida, ParametrosSistemaPorOmision.MaxEnviosPorSalida),
             Valor(ParametrosSistemaCodigos.MaxEquiposPorAsignacion, ParametrosSistemaPorOmision.MaxEquiposPorAsignacion),
             Valor(ParametrosSistemaCodigos.SonidoNotificacionesActivo, ParametrosSistemaPorOmision.SonidoNotificacionesActivo) != 0,
-            Valor(ParametrosSistemaCodigos.DiasHistorialPorDefecto, ParametrosSistemaPorOmision.DiasHistorialPorDefecto));
+            Valor(ParametrosSistemaCodigos.DiasHistorialPorDefecto, ParametrosSistemaPorOmision.DiasHistorialPorDefecto),
+            Valor(ParametrosSistemaCodigos.PlanDiarioRequerido, ParametrosSistemaPorOmision.PlanDiarioRequerido) == 1);
     }
 }

@@ -37,6 +37,11 @@ public sealed class ParametrosController(IParametrosSistemaService service) : Co
     public async Task<IActionResult> ListarNotificaciones(CancellationToken ct) =>
         (await service.ListarNotificacionesAsync(ct)).ToActionResult(this);
 
+    /// <summary>Sección Plan del día: el interruptor (0 apagado, 1 encendido). Se cambia con el PUT de abajo.</summary>
+    [HttpGet("plan-diario")]
+    public async Task<IActionResult> ListarPlanDiario(CancellationToken ct) =>
+        (await service.ListarPlanDiarioAsync(ct)).ToActionResult(this);
+
     [HttpPut("{codigo}")]
     public async Task<IActionResult> Actualizar(string codigo, [FromBody] ActualizarParametroRequest request, CancellationToken ct) =>
         (await service.ActualizarAsync(codigo, request, ct)).ToActionResult(this);

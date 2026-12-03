@@ -4,9 +4,9 @@ import { configuracionService } from "@/services/configuracionService";
 
 /**
  * Las reglas de la operación que el superadministrador puede cambiar (mínimo de un motivo, topes
- * por salida y por asignación, días del historial, sonido). Se piden al entrar: las pantallas solo
- * las usan para avisar antes de enviar, y el servidor valida siempre con el valor vigente. Si la
- * consulta falla, quedan los valores de siempre, que son también los que usa el servidor cuando
+ * por salida y por asignación, días del historial, sonido, plan del día obligatorio). Se piden al
+ * entrar: las pantallas solo las usan para avisar antes de enviar, y el servidor valida siempre con
+ * el valor vigente. Si la consulta falla, quedan los valores de siempre, que son también los que usa el servidor cuando
  * falta un parámetro: mejor avisar con esos que bloquear la pantalla.
  */
 export const REGLAS_POR_OMISION = Object.freeze({
@@ -15,6 +15,7 @@ export const REGLAS_POR_OMISION = Object.freeze({
   maxEquiposPorAsignacion: 50,
   sonidoNotificacionesActivo: true,
   diasHistorialPorDefecto: 7,
+  planDiarioRequerido: false,
 });
 
 /** El máximo de motivos y comentarios no es configurable: es el largo de la columna. */
@@ -54,6 +55,8 @@ export const useReglasStore = defineStore("reglas", () => {
         data?.diasHistorialPorDefecto,
         REGLAS_POR_OMISION.diasHistorialPorDefecto,
       );
+      // Si no llega (servidor viejo o sin el script), apagado: la filial ve a todos los choferes.
+      reglas.planDiarioRequerido = data?.planDiarioRequerido === true;
       reglas.sonidoNotificacionesActivo =
         typeof data?.sonidoNotificacionesActivo === "boolean"
           ? data.sonidoNotificacionesActivo

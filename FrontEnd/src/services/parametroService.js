@@ -10,6 +10,8 @@ export const parametroService = {
   listarLimites: () => api.get("/parametros/limites"),
   /** El sonido general de las notificaciones (sección Notificaciones): valor 1 encendido, 0 apagado. */
   listarNotificaciones: () => api.get("/parametros/notificaciones"),
+  /** El plan del día obligatorio (sección Plan del día): valor 1 encendido, 0 apagado; vacía si falta el script. */
+  listarPlanDiario: () => api.get("/parametros/plan-diario"),
   /** El mismo para todas las secciones; los de los códigos QR van en minutos y el sonido en 0 o 1. */
   actualizar: (codigo, valor) => api.put(`/parametros/${encodeURIComponent(codigo)}`, { valor }),
 };

@@ -10,5 +10,9 @@ public sealed class Notificacion
     public string DestinatarioRol { get; set; } = null!;
     public Guid? DestinatarioUsuarioId { get; set; }
     public DateTime FechaCreacion { get; set; }
+
+    /// <summary>El viaje de emergencia que avisa (solo el aviso TRANSPORTACION_VIAJE_EMERGENCIA).</summary>
+    public int? SolicitudViajeEmergenciaId { get; set; }
     public Envio? Envio { get; set; }
+    public SolicitudViajeEmergencia? SolicitudViajeEmergencia { get; set; }
 }

@@ -55,7 +55,10 @@ public sealed record LineaDeTiempoItem(
     // Solo en los eventos de custodia: lo mismo que el monitor muestra de cada uno.
     string? NombreChofer = null,
     decimal? Latitud = null,
-    decimal? Longitud = null);
+    decimal? Longitud = null,
+    // Solo en los eventos de un tramo: el vehículo con que salió el chofer, sellado al crearlo.
+    string? PlacaVehiculo = null,
+    string? Vehiculo = null);
 
 /// <summary>El CSV exportado y su nombre (<c>custodia_{desde}_{hasta}.csv</c>, con el rango ya resuelto).</summary>
 public sealed record ArchivoCsv(string Nombre, byte[] Contenido);

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, watch } from "vue";
 import { isInternalTransport } from "@/utils/transport";
+import { textoSolicitudAbierta } from "@/utils/viajeEmergencia";
 import {
   TIPOS_DOCUMENTO,
   TIPO_CEDULA,
@@ -14,7 +15,13 @@ const props = defineProps({
   transportTypes: { type: Array, default: () => [] },
   drivers: { type: Array, default: () => [] },
   errors: { type: Object, default: () => ({}) },
+  // Plan diario requerido y la ruta de hoy no trae a ningún chofer para la filial de origen: el
+  // chofer pasa a opcional (el envío queda esperando chofer) y se ofrece el viaje de emergencia.
+  sinChoferProgramado: { type: Boolean, default: false },
+  // El viaje de emergencia de hoy de la filial, si ya lo pidió y sigue sin atender.
+  solicitud: { type: Object, default: null },
 });
+defineEmits(["solicitar-emergencia"]);
 const selected = computed(() =>
   props.transportTypes.find((x) => x.tipoTransporteId === Number(props.form.transportTypeId)),
 );
@@ -71,7 +78,8 @@ watch(
     >
     <template v-if="selected && internal"
       ><label
-        >Chofer interno *<select v-model="form.internalDriverId" class="form-control">
+        >{{ sinChoferProgramado ? "Chofer interno" : "Chofer interno *"
+        }}<select v-model="form.internalDriverId" class="form-control">
           <option value="">Seleccionar chofer</option>
           <option
             v-for="driver in drivers"
@@ -83,7 +91,19 @@ watch(
         ><small v-if="errors.internalDriver" class="field-error">{{
           errors.internalDriver
         }}</small></label
-      ></template
+      >
+      <div v-if="sinChoferProgramado" class="form-hint span-2">
+        <p>Hoy no hay chofer programado para tu filial.</p>
+        <p v-if="solicitud">{{ textoSolicitudAbierta(solicitud) }}</p>
+        <button
+          v-else
+          class="btn btn-secondary"
+          type="button"
+          @click="$emit('solicitar-emergencia')"
+        >
+          Solicitar viaje de emergencia
+        </button>
+      </div></template
     >
     <template v-else-if="selected"
       ><label

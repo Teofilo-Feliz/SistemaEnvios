@@ -57,6 +57,14 @@ export const RUTA_ASIGNAR_CHOFER = "/transportacion/nuevo";
 export const TIPO_POR_ASIGNAR_CHOFER = "TRANSPORTACION_POR_ASIGNAR";
 
 /**
+ * Aviso a Transportación de que una filial sin chofer hoy pidió un viaje de emergencia: lleva al
+ * Plan del día, donde se ven las solicitudes abiertas y se agrega la filial a la ruta de un chofer.
+ * No trae envío.
+ */
+export const RUTA_PLAN_DEL_DIA = "/transportacion/plan-del-dia";
+export const TIPO_VIAJE_EMERGENCIA = "TRANSPORTACION_VIAJE_EMERGENCIA";
+
+/**
  * Avisos de Trámite y Archivo que su perfil atiende desde su pantalla (/tramite). Global abre el
  * detalle del envío; Trámite y Archivo no puede (no tiene envios.consultar), así que los
  * informativos —faltante al recoger, equipos con problema al recibir en Tecnología

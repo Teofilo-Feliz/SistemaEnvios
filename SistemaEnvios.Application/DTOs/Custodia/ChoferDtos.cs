@@ -30,9 +30,12 @@ public sealed record EnvioEsperandoChofer(int EnvioId, string NumeroEnvio, strin
 /// chofer o venció. Es lo que muestra su historial.
 /// </summary>
 /// <param name="Chofer">Quién la llevaba: lo que distingue las filas cuando Global ve el historial de todos.</param>
+/// <param name="PlacaVehiculo">La placa sellada en el tramo; null si salió sin plan.</param>
+/// <param name="Vehiculo">"Marca Modelo" del vehículo del tramo; null si salió sin plan.</param>
 public sealed record EntregaCerradaChofer(
     int EnvioId, string NumeroEnvio, string Origen, string Destino,
-    ResultadoAsignacionChoferEnum Resultado, DateTime Fecha, string? Motivo, string Chofer = "");
+    ResultadoAsignacionChoferEnum Resultado, DateTime Fecha, string? Motivo, string Chofer = "",
+    string? PlacaVehiculo = null, string? Vehiculo = null);
 
 /// <summary>Un chofer para el filtro del historial que consulta Global.</summary>
 public sealed record ChoferDelHistorial(int ChoferInternoId, string Nombre, bool Activo);

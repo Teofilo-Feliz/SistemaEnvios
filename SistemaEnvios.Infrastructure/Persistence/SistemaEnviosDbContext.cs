@@ -19,6 +19,10 @@ public class SistemaEnviosDbContext(DbContextOptions<SistemaEnviosDbContext> opt
     public DbSet<Transporte> Transportes => Set<Transporte>();
     public DbSet<TipoTransporte> TiposTransporte => Set<TipoTransporte>();
     public DbSet<ChoferInterno> ChoferesInternos => Set<ChoferInterno>();
+    public DbSet<Vehiculo> Vehiculos => Set<Vehiculo>();
+    public DbSet<PlanDiaChofer> PlanesDiaChofer => Set<PlanDiaChofer>();
+    public DbSet<PlanDiaRuta> PlanesDiaRuta => Set<PlanDiaRuta>();
+    public DbSet<SolicitudViajeEmergencia> SolicitudesViajeEmergencia => Set<SolicitudViajeEmergencia>();
     public DbSet<TransporteInterno> TransportesInternos => Set<TransporteInterno>();
     public DbSet<TransportePrivado> TransportesPrivados => Set<TransportePrivado>();
     public DbSet<Ubicacion> Ubicaciones => Set<Ubicacion>();

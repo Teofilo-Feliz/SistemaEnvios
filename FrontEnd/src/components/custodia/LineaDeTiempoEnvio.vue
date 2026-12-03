@@ -72,6 +72,10 @@ defineExpose({ cargar });
         </div>
         <small class="meta">{{ fecha(x.fecha) }} · {{ x.usuario }}</small>
         <small v-if="x.nombreChofer" class="meta">Chofer: {{ x.nombreChofer }}</small>
+        <small v-if="x.placaVehiculo" class="meta"
+          >Vehículo: {{ x.placaVehiculo
+          }}<template v-if="x.vehiculo"> · {{ x.vehiculo }}</template></small
+        >
         <a v-if="enlaceMapa(x)" :href="enlaceMapa(x)" target="_blank" rel="noopener" class="mapa"
           ><MapPin :size="13" /> Ver en mapa</a
         >

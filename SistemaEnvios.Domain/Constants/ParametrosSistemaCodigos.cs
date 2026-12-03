@@ -112,6 +112,13 @@ public static class ParametrosSistemaCodigos
     /// </summary>
     public const string SonidoNotificacionesActivo = "SONIDO_NOTIFICACIONES_ACTIVO";
 
+    /// <summary>
+    /// Interruptor (1 encendido, 0 apagado) del plan del día obligatorio. Encendido, la filial solo
+    /// ve a los choferes que tienen su filial en la ruta de hoy (día de RD). Apagado, todo funciona
+    /// como antes. Sección Plan del día.
+    /// </summary>
+    public const string PlanDiarioRequerido = "PLAN_DIARIO_REQUERIDO";
+
     /// <summary>Los parámetros que pertenecen a la sección GLPI y no a las alertas de custodia.</summary>
     public static readonly string[] DeGlpi =
         [GlpiValidacionActiva, MinIntervaloRevalidacionGlpi, SegEsperaGlpi, SegPausaGlpi, DiasRevalidacionRechazoGlpi];
@@ -144,6 +151,9 @@ public static class ParametrosSistemaCodigos
 
     /// <summary>Sección Notificaciones de Configuración.</summary>
     public static readonly string[] DeNotificaciones = [SonidoNotificacionesActivo];
+
+    /// <summary>Sección Plan del día de Configuración.</summary>
+    public static readonly string[] DePlanDiario = [PlanDiarioRequerido];
 }
 
 /// <summary>
@@ -162,6 +172,8 @@ public static class ParametrosSistemaPorOmision
     public const int DiasRevalidacionRechazoGlpi = 1;
     /// <summary>Encendido.</summary>
     public const int SonidoNotificacionesActivo = 1;
+    /// <summary>Apagado: sin el script del plan del día, las filiales siguen eligiendo entre todos los choferes.</summary>
+    public const int PlanDiarioRequerido = 0;
 
     /// <summary>Largo máximo de un motivo o comentario. No es configurable: es el tamaño de la columna.</summary>
     public const int MaxCaracteresMotivo = 500;

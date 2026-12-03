@@ -36,6 +36,7 @@ import { urlDeSalida } from "@/services/choferService";
 import { useUiStore } from "@/stores/uiStore";
 import { useReglasStore } from "@/stores/reglasStore";
 import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
+import { useAvisoSinPlan } from "@/composables/useAvisoSinPlan";
 import "@/assets/styles/shipment-create.css";
 
 /**
@@ -43,6 +44,7 @@ import "@/assets/styles/shipment-create.css";
  * Configuración › Límites de operación.
  */
 const reglas = useReglasStore().reglas;
+const { confirmarSinPlan } = useAvisoSinPlan();
 const maximoPorSalida = computed(() => reglas.maxEnviosPorSalida);
 
 const router = useRouter();
@@ -224,7 +226,13 @@ async function asignar() {
     return;
   }
   errorChofer.value = "";
+  // Con el plan del día obligatorio, un chofer sin plan hoy se avisa pero no se bloquea. Mientras
+  // se consulta, el botón queda ocupado para no asignar dos veces.
   saving.value = true;
+  if (!(await confirmarSinPlan(choferElegido.value))) {
+    saving.value = false;
+    return;
+  }
   try {
     // Todo o nada: si uno no se puede entregar, no sale ninguno y el mensaje dice cuál.
     const { data } = await custodiaService.entregarEnSalida({

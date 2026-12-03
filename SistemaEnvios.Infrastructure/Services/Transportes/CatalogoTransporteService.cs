@@ -188,14 +188,9 @@ public sealed class CatalogoTransporteService(SistemaEnviosDbContext db, IUnitOf
     }
     private static string? ValidarTipo(GuardarTipoTransporteRequest r)=>string.IsNullOrWhiteSpace(r.Codigo)||string.IsNullOrWhiteSpace(r.Nombre)||!Enum.IsDefined(r.Estrategia)?"Código, nombre y estrategia válida son requeridos.":null;
 
-    /// <summary>
-    /// Entregas pendientes o confirmadas que todavía no terminaron. Incluye la del chofer anterior
-    /// en un cambio en ruta pendiente: está inactiva (el índice admite una sola activa) pero sigue
-    /// respondiendo, y vuelve a activarse si el nuevo no lo recibe.
-    /// </summary>
+    /// <summary>La misma regla que "Terminó su ruta" en el plan del día (<see cref="ChoferesACargo"/>).</summary>
     private Task<bool> TieneEnviosACargoAsync(int choferInternoId, CancellationToken ct) =>
-        db.AsignacionesChofer.AnyAsync(a => a.ChoferInternoId == choferInternoId
-            && (a.Activa || (a.Resultado == ResultadoAsignacionChoferEnum.Reemplazada && a.FechaFin == null)), ct);
+        ChoferesACargo.TieneAsync(db, choferInternoId, ct);
 
     private static string EnviosACargo(string chofer, string accion) =>
         $"{chofer} tiene envíos a su cargo. Para {accion}, primero deben entregarse o pasarse a otro chofer.";

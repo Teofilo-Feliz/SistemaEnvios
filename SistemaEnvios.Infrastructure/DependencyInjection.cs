@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<IEnvioEquipoService, EnvioEquipoService>();
         services.AddScoped<ITransporteService, TransporteService>();
         services.AddScoped<ICatalogoTransporteService, CatalogoTransporteService>();
+        services.AddScoped<IVehiculoService, VehiculoService>();
+        services.AddScoped<IPlanDiaService, PlanDiaService>();
         services.AddScoped<IRecepcionService, RecepcionService>();
         services.AddScoped<IIncidenciaService, IncidenciaService>();
         services.AddScoped<IEstadoEnvioService, EstadoEnvioService>();

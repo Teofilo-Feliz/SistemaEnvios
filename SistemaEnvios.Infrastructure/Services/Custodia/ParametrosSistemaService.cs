@@ -60,6 +60,9 @@ public sealed class ParametrosSistemaService(
     public Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarNotificacionesAsync(CancellationToken ct = default) =>
         ListarEnOrdenAsync(ParametrosSistemaCodigos.DeNotificaciones, ct);
 
+    public Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarPlanDiarioAsync(CancellationToken ct = default) =>
+        ListarEnOrdenAsync(ParametrosSistemaCodigos.DePlanDiario, ct);
+
     /// <summary>Los parámetros de una sección, solo para el perfil Global, en el orden de su lista.</summary>
     private async Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarEnOrdenAsync(string[] codigos, CancellationToken ct)
     {
@@ -75,12 +78,12 @@ public sealed class ParametrosSistemaService(
 
     /// <summary>
     /// Lo que se edita con <see cref="ActualizarAsync"/>: Alertas, Códigos QR, los tiempos de GLPI,
-    /// Límites de operación y Notificaciones (el sonido, 0 o 1).
+    /// Límites de operación, Notificaciones (el sonido, 0 o 1) y Plan del día (el interruptor, 0 o 1).
     /// </summary>
     private static readonly HashSet<string> Editables =
     [
         .. ParametrosSistemaCodigos.DeAlertas, .. ParametrosSistemaCodigos.DeCodigosQr, .. ParametrosSistemaCodigos.TiemposGlpi,
-        .. ParametrosSistemaCodigos.DeLimites, .. ParametrosSistemaCodigos.DeNotificaciones
+        .. ParametrosSistemaCodigos.DeLimites, .. ParametrosSistemaCodigos.DeNotificaciones, .. ParametrosSistemaCodigos.DePlanDiario
     ];
 
     private IQueryable<ParametroSistemaResponse> Respuestas(IQueryable<ParametroSistema> parametros) => parametros

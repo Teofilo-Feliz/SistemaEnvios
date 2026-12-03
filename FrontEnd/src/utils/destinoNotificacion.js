@@ -1,5 +1,6 @@
 import {
   RUTA_ASIGNAR_CHOFER,
+  RUTA_PLAN_DEL_DIA,
   RUTA_RECEPCION_CHOFER,
   RUTA_RECIBIR_CHOFER_FILIAL,
   RUTA_RECIBIR_TRAMITE,
@@ -8,6 +9,7 @@ import {
   TIPO_POR_RECIBIR_EN_FILIAL,
   TIPO_SIN_EQUIPOS_PARA_RECOGER,
   TIPO_TECNOLOGIA_SIN_CONFIRMAR,
+  TIPO_VIAJE_EMERGENCIA,
   TIPOS_A_PANTALLA_TRAMITE,
   TIPOS_A_RECEPCION_CHOFER,
   esEntregadoPorTramite,
@@ -34,6 +36,7 @@ const conFocoEnCodigo = (ruta) =>
  * Lo que el chofer dejó en la filial: a "Recibir envíos" de la filial, con el envío y el cursor
  * en el código.
  * Lo que Tecnología despachó hacia la filial: a "Asignar chofer a envíos", con el envío marcado.
+ * El viaje de emergencia que pidió una filial (sin envío): al Plan del día, donde se atiende.
  * Los avisos de TIPOS_A_PANTALLA_TRAMITE: Trámite y Archivo a su pantalla (no puede abrir el
  * detalle); Global, al detalle del envío.
  * Lo que Trámite entregó en Tecnología (recién o sin confirmar): Tecnología a "Recibir de Trámite"
@@ -54,6 +57,7 @@ export function destinoNotificacion(item, perfilNombre) {
     return conFocoEnCodigo(rutaTecnologiaSinConfirmar(item.envioId, perfilNombre));
   if (perfilNombre === "TramiteArchivo" && TIPOS_A_PANTALLA_TRAMITE.includes(item.tipo))
     return "/tramite";
+  if (item.tipo === TIPO_VIAJE_EMERGENCIA) return RUTA_PLAN_DEL_DIA;
   return item.envioId ? `/envios/${item.envioId}` : "/administracion/configuracion?seccion=glpi";
 }
 

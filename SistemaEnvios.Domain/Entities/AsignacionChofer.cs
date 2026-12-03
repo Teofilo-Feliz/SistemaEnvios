@@ -105,6 +105,16 @@ public sealed class AsignacionChofer
     public DateTime? FechaAlertaEscaneo { get; set; }
     public DateTime? FechaAlertaRecepcion { get; set; }
 
+    /// <summary>
+    /// El vehículo con que salió el chofer en este tramo: el de su plan de hoy (día de RD) sin
+    /// terminar, al crear la asignación. Null si no tenía plan, o en las filas de antes de esta
+    /// columna. Se sella al nacer y nunca cambia, aunque después cambie el plan.
+    /// </summary>
+    public int? VehiculoId { get; set; }
+
+    /// <summary>La placa del vehículo en ese momento: un cambio posterior de la placa no la mueve.</summary>
+    public string? PlacaVehiculoAlMomento { get; set; }
+
     public bool Activa { get; set; }
     public byte[] RowVersion { get; set; } = [];
 
@@ -114,5 +124,6 @@ public sealed class AsignacionChofer
     public EstadoEnvio EstadoOrigen { get; set; } = null!;
     public ChoferInterno? EntregadoPorChofer { get; set; }
     public Incidencia? Incidencia { get; set; }
+    public Vehiculo? Vehiculo { get; set; }
     public ICollection<EventoCustodia> Eventos { get; set; } = [];
 }

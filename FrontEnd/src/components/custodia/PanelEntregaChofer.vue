@@ -9,6 +9,7 @@ import { urlDeEntrega } from "@/services/choferService";
 import { transporteService } from "@/services/transporteService";
 import { catalogoService } from "@/services/catalogoService";
 import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
+import { useAvisoSinPlan } from "@/composables/useAvisoSinPlan";
 import { escapeHtml } from "@/utils/confirm";
 import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -29,6 +30,7 @@ const props = defineProps({
 const emit = defineEmits(["cambio"]);
 const auth = useAuthStore();
 const ui = useUiStore();
+const { confirmarSinPlan } = useAvisoSinPlan();
 const cambiando = ref(false);
 // En un cambio de chofer en ruta decidió Transportación: la filial no lo cambia por su cuenta.
 const esCambioEnRuta = computed(() => Boolean(estado.value?.entregadoPorChoferInternoId));
@@ -80,6 +82,12 @@ async function cambiarChofer() {
     inputValidator: (v) => (v ? undefined : "Selecciona un chofer."),
   });
   if (!isConfirmed) return;
+  // Transportación (la filial tiene su propio aviso de ruta): con el plan del día obligatorio, un
+  // chofer sin plan hoy se avisa pero no se bloquea.
+  if (!auth.esFilial) {
+    const nuevo = choferes.find((x) => x.choferInternoId === Number(value));
+    if (!(await confirmarSinPlan(nuevo))) return;
+  }
   cambiando.value = true;
   try {
     await transporteService.update(props.transporte.transporteId, {
@@ -295,7 +303,12 @@ onMounted(consultar);
   <BaseCard v-if="estado" title="Entrega al chofer" class="panel-entrega">
     <template v-if="pendiente">
       <div class="panel-entrega-cuerpo">
-        <img v-if="qr && mostrarQr" :src="qr" alt="QR de la entrega al chofer" class="panel-entrega-qr" />
+        <img
+          v-if="qr && mostrarQr"
+          :src="qr"
+          alt="QR de la entrega al chofer"
+          class="panel-entrega-qr"
+        />
         <div class="panel-entrega-estado">
           <p>
             Chofer: <strong>{{ estado.nombreChofer }}</strong>

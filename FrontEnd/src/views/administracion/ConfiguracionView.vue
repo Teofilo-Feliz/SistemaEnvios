@@ -8,6 +8,7 @@ import {
   History,
   Link2,
   QrCode,
+  Route,
   Tags,
   Timer,
   Truck,
@@ -18,6 +19,7 @@ import SeccionCodigosQr from "@/components/configuracion/SeccionCodigosQr.vue";
 import SeccionGlpi from "@/components/configuracion/SeccionGlpi.vue";
 import SeccionLimites from "@/components/configuracion/SeccionLimites.vue";
 import SeccionNotificaciones from "@/components/configuracion/SeccionNotificaciones.vue";
+import SeccionPlanDiario from "@/components/configuracion/SeccionPlanDiario.vue";
 import SeccionTransportePrivado from "@/components/configuracion/SeccionTransportePrivado.vue";
 import SeccionTiposEquipo from "@/components/configuracion/SeccionTiposEquipo.vue";
 import SeccionTiposIncidencia from "@/components/configuracion/SeccionTiposIncidencia.vue";
@@ -61,6 +63,15 @@ const SECCIONES = [
       "Cuántos envíos lleva un chofer por salida, cuántos equipos se asignan de una vez, el largo mínimo de los motivos y los días que muestran los historiales.",
     icono: Gauge,
     componente: SeccionLimites,
+  },
+  {
+    clave: "plan-diario",
+    titulo: "Plan del día",
+    resumen: "Choferes de la filial según su ruta",
+    descripcion:
+      "Si es obligatorio, cada filial solo ve a los choferes que Transportación puso en su ruta de hoy. El día se cuenta en hora de República Dominicana.",
+    icono: Route,
+    componente: SeccionPlanDiario,
   },
   {
     clave: "notificaciones",
@@ -129,16 +140,20 @@ const abrir = (clave) => router.replace({ query: { ...route.query, seccion: clav
 const glpi = ref(null);
 const privado = ref(null);
 const sonido = ref(null);
+const planDiario = ref(null);
 async function cargarResumen() {
-  const [g, p, n] = await Promise.allSettled([
+  const [g, p, n, d] = await Promise.allSettled([
     configuracionService.glpi(),
     configuracionService.transportePrivado(),
     parametroService.listarNotificaciones(),
+    parametroService.listarPlanDiario(),
   ]);
   if (g.status === "fulfilled") glpi.value = g.value.data;
   if (p.status === "fulfilled") privado.value = p.value.data;
   if (n.status === "fulfilled")
     sonido.value = n.value.data.find((x) => x.codigo === "SONIDO_NOTIFICACIONES_ACTIVO") || null;
+  if (d.status === "fulfilled")
+    planDiario.value = d.value.data.find((x) => x.codigo === "PLAN_DIARIO_REQUERIDO") || null;
 }
 
 function estadoDe(clave) {
@@ -156,6 +171,10 @@ function estadoDe(clave) {
     return sonido.value.valor
       ? { texto: "Con sonido", tono: "on" }
       : { texto: "Sin sonido", tono: "off" };
+  if (clave === "plan-diario" && planDiario.value)
+    return planDiario.value.valor === 1
+      ? { texto: "Obligatorio", tono: "on" }
+      : { texto: "Apagado", tono: "off" };
   return null;
 }
 

@@ -97,6 +97,12 @@ public static class AvisosDeCustodia
     /// </summary>
     public const string TipoTecnologiaSinConfirmar = "TECNOLOGIA_SIN_CONFIRMAR";
 
+    /// <summary>
+    /// Una filial sin chofer en su ruta de hoy pidió un viaje de emergencia. No es de un envío:
+    /// pendiente mientras su solicitud siga sin atender y sea de hoy (RD).
+    /// </summary>
+    public const string TipoViajeEmergencia = "TRANSPORTACION_VIAJE_EMERGENCIA";
+
     public const string DestinoTecnologia = "TECNOLOGIA";
     public const string DestinoFilial = "FILIAL";
     public const string DestinoTransportacion = "TRANSPORTACION";
@@ -344,6 +350,24 @@ public static class AvisosDeCustodia
         Titulo = "Traslado demorado",
         Mensaje = $"El envío {envio.NumeroEnvio} lo recogió {nombreUsuario} hace más de {horas} h y no ha llegado a Tecnología.",
         DestinatarioRol = DestinoTramite,
+        FechaCreacion = fecha
+    };
+
+    /// <summary>
+    /// A Transportación (Global lo ve sin otra fila), al momento: una filial pidió un viaje de
+    /// emergencia. Se cierra solo cuando Transportación agrega la filial al plan de hoy (la solicitud
+    /// queda atendida) o cuando se acaba el día de RD.
+    /// </summary>
+    /// <param name="filial">El nombre de la ubicación que lo pidió.</param>
+    public static Notificacion ViajeEmergencia(SolicitudViajeEmergencia s, string filial, DateTime fecha) => new()
+    {
+        EnvioId = null,
+        SolicitudViajeEmergenciaId = s.SolicitudViajeEmergenciaId == 0 ? null : s.SolicitudViajeEmergenciaId,
+        SolicitudViajeEmergencia = s,
+        Tipo = TipoViajeEmergencia,
+        Titulo = "Viaje de emergencia solicitado",
+        Mensaje = Recortar($"{filial} pidió un viaje de emergencia: {s.Motivo}"),
+        DestinatarioRol = DestinoTransportacion,
         FechaCreacion = fecha
     };
 

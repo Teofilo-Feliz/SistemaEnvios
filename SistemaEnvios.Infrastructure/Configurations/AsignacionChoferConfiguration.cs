@@ -24,6 +24,12 @@ public sealed class AsignacionChoferConfiguration : IEntityTypeConfiguration<Asi
         // Quién tomó el QR del lote en la sede (20261204_QrDeUnSoloUso.sql): UNIQUEIDENTIFIER NULL,
         // NVARCHAR(200) NULL y DATETIME2(7) NULL.
         b.Property(x => x.NombreEscaneoSede).HasMaxLength(200);
+        // El vehículo del plan sellado en el tramo (20261208_VehiculoEnTramo.sql): INT NULL y
+        // NVARCHAR(15) NULL; las filas de antes quedan sin vehículo.
+        b.Property(x => x.PlacaVehiculoAlMomento).HasMaxLength(15);
+        b.HasIndex(x => x.VehiculoId)
+            .HasDatabaseName("IX_AsignacionesChofer_Vehiculo")
+            .HasFilter("[VehiculoId] IS NOT NULL");
 
         // Un token por entrega y un solo tramo vivo por envío: la base lo garantiza aunque el
         // código se equivoque o dos peticiones lleguen a la vez.
@@ -49,5 +55,8 @@ public sealed class AsignacionChoferConfiguration : IEntityTypeConfiguration<Asi
         b.HasOne(x => x.EntregadoPorChofer).WithMany().HasForeignKey(x => x.EntregadoPorChoferInternoId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.EstadoOrigen).WithMany().HasForeignKey(x => x.EstadoOrigenId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Incidencia).WithMany().HasForeignKey(x => x.IncidenciaId).OnDelete(DeleteBehavior.NoAction);
+        // Los vehículos se deshabilitan, no se borran: sin cascada.
+        b.HasOne(x => x.Vehiculo).WithMany().HasForeignKey(x => x.VehiculoId)
+            .HasConstraintName("FK_AsignacionesChofer_Vehiculos").OnDelete(DeleteBehavior.NoAction);
     }
 }

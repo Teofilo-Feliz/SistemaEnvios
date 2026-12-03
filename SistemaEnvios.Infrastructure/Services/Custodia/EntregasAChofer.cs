@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using SistemaEnvios.Application.Common;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Transportes;
 
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
@@ -30,6 +32,12 @@ public sealed class EntregasAChofer(SistemaEnviosDbContext db)
         Guid usuarioId, DateTime fecha, CancellationToken ct, int? entregadoPorChoferId = null)
     {
         var minutos = await VigenciaCodigo.MinutosAsync(db, ParametrosSistemaCodigos.MinVencimientoQrChofer, ct);
+        // El vehículo del plan de hoy (día de RD de la entrega, no el UTC), sin terminar, con la
+        // placa de este momento. Sin plan, el tramo sale sin vehículo. No mira el interruptor.
+        var vehiculo = await RutaDelDia.Vigentes(db, DiaRd.De(fecha))
+            .Where(p => p.ChoferInternoId == chofer.ChoferInternoId)
+            .Select(p => new { p.VehiculoId, p.Vehiculo!.Placa })
+            .FirstOrDefaultAsync(ct);
         var asignacion = new AsignacionChofer
         {
             EnvioId = envio.EnvioId,
@@ -43,6 +51,8 @@ public sealed class EntregasAChofer(SistemaEnviosDbContext db)
             FechaEntrega = fecha,
             VenceQr = VigenciaCodigo.VenceEn(fecha, minutos),
             Resultado = ResultadoAsignacionChoferEnum.Pendiente,
+            VehiculoId = vehiculo?.VehiculoId,
+            PlacaVehiculoAlMomento = vehiculo?.Placa,
             Activa = true
         };
         db.AsignacionesChofer.Add(asignacion);

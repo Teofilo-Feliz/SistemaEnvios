@@ -30,9 +30,12 @@ import { filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
 import { isInternalTransport, isPrivateTransport } from "@/utils/transport";
-import { etiquetaDocumento } from "@/utils/documento";
+import { TIPO_CEDULA, etiquetaDocumento } from "@/utils/documento";
+import { planDiaService } from "@/services/planDiaService";
+import { pedirViajeEmergencia, textoSolicitudAbierta } from "@/utils/viajeEmergencia";
 import { confirmAction, escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { useAvisoSinPlan } from "@/composables/useAvisoSinPlan";
 import { AMBITO_TRAMO, cargarTiposIncidencia, tiposActivos } from "@/utils/tiposIncidencia";
 // El diálogo de entrega usa .confirm-overlay/.confirm-dialog, que viven en esta hoja. Sin el
 // import, al abrir el detalle directamente (sin pasar antes por una pantalla de crear) el
@@ -43,6 +46,7 @@ const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
 const auth = useAuthStore();
+const { confirmarSinPlan } = useAvisoSinPlan();
 const deliveryOpen = ref(false);
 const delivering = ref(false);
 const registeringArrival = ref(false);
@@ -241,7 +245,18 @@ async function load() {
 }
 // Envío interno listo para salir: la filial lo entrega en la ida (EN_FILIAL) y Transportación
 // en la vuelta (EN_TRANSPORTACION, con el chofer ya asignado).
+// La ida que la filial está por entregar (hacia Tecnología, todavía en la filial).
+const idaEnFilial = computed(
+  () =>
+    Boolean(shipment.value) &&
+    !esEnvioHaciaFilial.value &&
+    stateCode(shipment.value.estadoEnvioId) === "EN_FILIAL",
+);
+// Se creó sin transporte porque ese día no había chofer para la filial: espera chofer, que se
+// elige al entregar entre los de la ruta de hoy.
+const esperaChofer = computed(() => idaEnFilial.value && !transport.value);
 const puedeEntregarAChofer = computed(() => {
+  if (esperaChofer.value) return auth.can("transportes.gestionar");
   if (!shipment.value || !transport.value || !isInternalTransport(transport.value.estrategia))
     return false;
   const codigo = stateCode(shipment.value.estadoEnvioId);
@@ -391,6 +406,9 @@ async function cambiarChoferEnRuta() {
     },
   });
   if (!isConfirmed) return;
+  // Con el plan del día obligatorio, un chofer sin plan hoy se avisa pero no se bloquea.
+  const nuevo = disponibles.find((x) => x.choferInternoId === value.choferInternoId);
+  if (!(await confirmarSinPlan(nuevo))) return;
   cambiandoChofer.value = true;
   try {
     const { data } = await custodiaService.cambiarChoferEnRuta(route.params.id, value);
@@ -435,7 +453,167 @@ async function continuarEnRuta() {
 const equiposParaImprimir = computed(() =>
   mappedEquipment.value.map((x) => `${x.equipment} · Activo ${x.asset} · Serie ${x.serial}`),
 );
+const opcionesDeChofer = (choferes) =>
+  choferes
+    .map(
+      (x) =>
+        `<option value="${x.choferInternoId}">${escapeHtml(x.nombreCompleto)} · ${escapeHtml(x.numeroEmpleado)}</option>`,
+    )
+    .join("");
+
+/** Elegir uno de los choferes de hoy en un select. Devuelve su id, o null si se canceló. */
+async function elegirChoferDeHoy(choferes, { title, texto, confirmText }) {
+  const { isConfirmed, value } = await Swal.fire({
+    title,
+    html: `<p>${escapeHtml(texto)}</p>
+      <label class="swal-campo">Chofer
+        <select id="chofer-de-hoy" class="swal2-select"><option value="">Selecciona el chofer</option>${opcionesDeChofer(choferes)}</select>
+      </label>`,
+    showCancelButton: true,
+    confirmButtonText: confirmText,
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+    confirmButtonColor: "#3d5f70",
+    cancelButtonColor: "#6b7c87",
+    focusConfirm: false,
+    preConfirm: () => {
+      const choferInternoId = Number(document.getElementById("chofer-de-hoy").value);
+      if (!choferInternoId) return Swal.showValidationMessage("Selecciona el chofer.");
+      return choferInternoId;
+    },
+  });
+  return isConfirmed ? value : null;
+}
+
+/** Plan requerido y nadie pasa hoy por la filial: se dice y se ofrece el viaje de emergencia. */
+async function sinChoferHoy(solicitud, origenId) {
+  if (solicitud) {
+    await Swal.fire({
+      title: "Sin chofer hoy",
+      text: `Hoy no hay chofer programado para tu filial. ${textoSolicitudAbierta(solicitud)}.`,
+      icon: "info",
+      confirmButtonText: "Entendido",
+      confirmButtonColor: "#3d5f70",
+    });
+    return;
+  }
+  const { isConfirmed } = await Swal.fire({
+    title: "Sin chofer hoy",
+    text: "Hoy no hay chofer programado para tu filial.",
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonText: "Solicitar viaje de emergencia",
+    cancelButtonText: "Cerrar",
+    reverseButtons: true,
+    confirmButtonColor: "#3d5f70",
+    cancelButtonColor: "#6b7c87",
+  });
+  if (isConfirmed) await pedirViajeEmergencia(origenId);
+}
+
+/** El envío espera chofer: se elige uno de la ruta de hoy y se entrega con él (crea el transporte). */
+async function elegirChoferYEntregar(ruta, origenId) {
+  const choferes = ruta?.choferes ?? [];
+  if (!choferes.length) {
+    if (ruta?.requerido) return sinChoferHoy(ruta.solicitudAbierta, origenId);
+    return ui.showToast("No hay choferes activos para entregar el envío.", "warning");
+  }
+  const choferInternoId = await elegirChoferDeHoy(choferes, {
+    title: "Entregar a chofer",
+    texto:
+      "Elige el chofer que se lleva el envío. Se mostrará un QR para que lo escanee y confirme cada equipo; no entregues los equipos hasta ver su confirmación en pantalla.",
+    confirmText: "Mostrar QR",
+  });
+  if (choferInternoId) await deliverToTransport(choferInternoId);
+}
+
+/** El chofer del envío no tiene hoy la filial en su ruta: se avisa y se ofrece cambiarlo. Nunca bloquea. */
+async function avisarChoferFueraDeRuta(choferes) {
+  const chofer = transport.value?.nombreChofer || "El chofer";
+  const filial = locationName(shipment.value.ubicacionOrigenId);
+  const hayDeHoy = choferes.length > 0;
+  const respuesta = await Swal.fire({
+    title: "Chofer fuera de la ruta de hoy",
+    html: `<p>${escapeHtml(chofer)} no tiene a ${escapeHtml(filial)} en su ruta de hoy.</p>
+      <p>No entregues los equipos hasta ver su confirmación en pantalla.</p>`,
+    icon: "warning",
+    showConfirmButton: hayDeHoy,
+    confirmButtonText: "Cambiar por un chofer de hoy",
+    showDenyButton: true,
+    denyButtonText: `Entregar a ${escapeHtml(chofer)} igual`,
+    showCancelButton: true,
+    cancelButtonText: "Cancelar",
+    confirmButtonColor: "#3d5f70",
+    denyButtonColor: "#4e7186",
+    cancelButtonColor: "#6b7c87",
+  });
+  if (respuesta.isDenied) return deliverToTransport();
+  if (respuesta.isConfirmed) return cambiarPorChoferDeHoy(choferes);
+}
+
+/** Cambia el chofer del transporte por uno de hoy y entrega con él. */
+async function cambiarPorChoferDeHoy(choferes) {
+  const choferInternoId = await elegirChoferDeHoy(choferes, {
+    title: "Cambiar por un chofer de hoy",
+    texto:
+      "Elige uno de los choferes que hoy tienen tu filial en su ruta. Luego se mostrará el QR. No entregues los equipos hasta ver su confirmación en pantalla.",
+    confirmText: "Cambiar y mostrar QR",
+  });
+  if (!choferInternoId) return;
+  delivering.value = true;
+  try {
+    await transporteService.update(transport.value.transporteId, {
+      transporteId: transport.value.transporteId,
+      tipoTransporteId: transport.value.tipoTransporteId,
+      choferInternoId,
+      nombreResponsable: null,
+      parentesco: null,
+      tipoDocumento: TIPO_CEDULA,
+      documentoResponsable: null,
+      placaVehiculo: null,
+      observaciones: transport.value.observaciones || null,
+    });
+  } catch (error) {
+    delivering.value = false;
+    return ui.showToast(error.userMessage || "No fue posible cambiar el chofer.", "error");
+  }
+  await deliverToTransport();
+}
+
+/**
+ * La filial entrega la ida. Los choferes de hoy salen del plan del día: sin transporte se elige
+ * uno; con transporte, si el chofer no tiene hoy la filial en su ruta, se avisa (nunca se bloquea).
+ */
+async function entregarDesdeFilial() {
+  const origenId = shipment.value.ubicacionOrigenId;
+  let ruta = null;
+  try {
+    ruta = (await planDiaService.choferesDeRuta(origenId)).data;
+  } catch (error) {
+    // Sin la ruta no hay a quién elegir; con chofer ya puesto, la ruta solo avisaba: se sigue.
+    if (!transport.value)
+      return ui.showToast(
+        error.userMessage || "No fue posible cargar los choferes de hoy.",
+        "error",
+      );
+  }
+  if (!transport.value) return elegirChoferYEntregar(ruta, origenId);
+  const choferes = ruta?.choferes ?? [];
+  if (
+    ruta?.requerido &&
+    !choferes.some((x) => x.choferInternoId === transport.value.choferInternoId)
+  )
+    return avisarChoferFueraDeRuta(choferes);
+  return confirmarEntrega();
+}
+
 async function requestDelivery() {
+  if (!isPrivateTransport(transport.value?.estrategia) && idaEnFilial.value)
+    return entregarDesdeFilial();
+  return confirmarEntrega();
+}
+
+async function confirmarEntrega() {
   const privado = isPrivateTransport(transport.value?.estrategia);
   const accepted = await confirmAction({
     title: privado ? "Entregar a transporte privado" : "Entregar a chofer",
@@ -446,14 +624,18 @@ async function requestDelivery() {
   });
   if (accepted) await deliverToTransport();
 }
-async function deliverToTransport() {
+// Con `choferInternoId`: el envío esperaba chofer y se entrega con ese (el servidor crea el transporte).
+async function deliverToTransport(choferInternoId = null) {
   deliveryOpen.value = false;
   delivering.value = true;
   try {
     const privado = isPrivateTransport(transport.value?.estrategia);
     await (privado
       ? envioService.deliverPrivate(route.params.id)
-      : custodiaService.entregarAChofer(route.params.id));
+      : custodiaService.entregarAChofer(
+          route.params.id,
+          typeof choferInternoId === "number" ? { choferInternoId } : {},
+        ));
     ui.showToast(
       privado
         ? "Entrega privada registrada. El envío quedó en tránsito."
@@ -463,6 +645,8 @@ async function deliverToTransport() {
     await load();
   } catch (error) {
     ui.showToast(error.userMessage || "No fue posible registrar la entrega.", "error");
+    // Si antes se cambió el chofer, ese cambio sí quedó: se recarga para no mostrar el anterior.
+    await load();
   } finally {
     delivering.value = false;
   }
@@ -840,7 +1024,7 @@ useRefrescoAlVolver(load);
           class="btn btn-primary"
           type="button"
           :disabled="delivering"
-          @click="deliverToTransport"
+          @click="deliverToTransport()"
         >
           {{ delivering ? "Procesando…" : "Confirmar entrega" }}
         </button>

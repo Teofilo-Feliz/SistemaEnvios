@@ -543,7 +543,7 @@ public sealed class ChoferServiceTests
         var deRamon = await CerradaHoyAsync(e, e.Chofer);
         var dePedro = await CerradaHoyAsync(e, otro);
 
-        var todos = await ServicioGlobal(db).ListarHistorialAsync(null, null);
+        var todos = await ServicioGlobal(db).ListarHistorialAsync(null, null, todos: true);
         var soloPedro = await ServicioGlobal(db).ListarHistorialAsync(null, null, otro.ChoferInternoId);
 
         Assert.True(todos.IsSuccess, todos.Error);
@@ -648,10 +648,10 @@ public sealed class ChoferServiceTests
         var filial = FakeUserContext.ConRoles(Guid.NewGuid(), "Administrador", 1, "Administrador de Filial");
 
         var pantalla = await ServicioCon(db, transportacion).ListarMisEnviosAsync(e.Chofer.ChoferInternoId);
-        var historial = await ServicioCon(db, transportacion).ListarHistorialAsync(null, null);
+        var historial = await ServicioCon(db, transportacion).ListarHistorialAsync(null, null, todos: true);
         var choferes = await ServicioCon(db, transportacion).ListarChoferesDelHistorialAsync();
         var deFilial = await ServicioCon(db, filial).ListarChoferesDelHistorialAsync();
-        var historialFilial = await ServicioCon(db, filial).ListarHistorialAsync(null, null);
+        var historialFilial = await ServicioCon(db, filial).ListarHistorialAsync(null, null, todos: true);
 
         Assert.Equal(pendiente.EnvioId, Assert.Single(pantalla.Value!.PorConfirmar).EnvioId);
         Assert.Equal(Guid.Empty, pantalla.Value.PorConfirmar[0].TokenQr);
@@ -659,6 +659,35 @@ public sealed class ChoferServiceTests
         Assert.True(choferes.IsSuccess, choferes.Error);
         Assert.Equal(ErrorType.Forbidden, deFilial.ErrorType);
         Assert.Empty(historialFilial.Value!);
+    }
+
+    /// <summary>
+    /// Un chofer vinculado cuyo perfil resuelve a Transportación (su posición cae ahí) ve SU pantalla
+    /// y SU historial en el teléfono, no la supervisión. Pasó en QA: "Tu usuario aún no está
+    /// vinculado a un chofer" con el chofer vinculado.
+    /// </summary>
+    [Fact]
+    public async Task ChoferVinculadoConPerfilTransportacion_VeLoSuyo()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var usuarioId = Guid.NewGuid();
+        var amatos = new ChoferInterno { NombreCompleto = "Luis Amatos", NumeroEmpleado = "EMP-4110", Activo = true, UsuarioId = usuarioId };
+        db.ChoferesInternos.Add(amatos);
+        await db.SaveChangesAsync();
+        var pendiente = await AlcancePerfilChoferTests.AsignarAsync(e, await e.EnvioAsync(EstadoEnvioCodigos.EnFilial), amatos, activa: true);
+        var suya = await CerradaHoyAsync(e, amatos);
+        var ajena = await CerradaHoyAsync(e, e.Chofer);
+        var usuario = FakeUserContext.ConRoles(usuarioId, "Chofer", 1, "Encargado Transportación");
+
+        var pantalla = await ServicioCon(db, usuario).ListarMisEnviosAsync();
+        var historial = await ServicioCon(db, usuario).ListarHistorialAsync(null, null);
+
+        Assert.True(pantalla.Value!.Vinculado);
+        Assert.Equal(pendiente.EnvioId, Assert.Single(pantalla.Value.PorConfirmar).EnvioId);
+        Assert.NotEqual(Guid.Empty, pantalla.Value.PorConfirmar[0].TokenQr);
+        Assert.Equal(suya.EnvioId, Assert.Single(historial.Value!).EnvioId);
+        Assert.DoesNotContain(ajena.EnvioId, historial.Value!.Select(x => x.EnvioId));
     }
 
     private static ChoferService ServicioCon(SistemaEnviosDbContext db, IUserContext usuario) =>

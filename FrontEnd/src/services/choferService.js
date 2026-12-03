@@ -12,11 +12,13 @@ export const choferService = {
    * últimos DIAS_HISTORIAL_POR_DEFECTO días. El chofer ve lo suyo; el superadministrador (Global),
    * lo de todos los choferes o, con `choferId`, lo de uno.
    */
-  historial: (desde, hasta, choferId) => {
+  // todos: quien supervisa pide el de todos los choferes. Sin él ni choferId, el historial propio.
+  historial: (desde, hasta, choferId, { todos = false } = {}) => {
     const params = {};
     if (desde) params.desde = desde;
     if (hasta) params.hasta = hasta;
     if (choferId) params.choferId = choferId;
+    else if (todos) params.todos = true;
     return api.get("/chofer/historial", { params });
   },
   /** Los choferes para filtrar el historial. Solo Global. */

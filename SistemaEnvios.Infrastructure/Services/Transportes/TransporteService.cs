@@ -38,6 +38,11 @@ public sealed class TransporteService(
         if (envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATransportacion && tipo.Estrategia != EstrategiaTransporteEnum.TransportacionInstitucional) return Result<int>.Failure(SoloInternoFlujoAnterior, ErrorType.Validation);
         var detalle = await ValidarDetalleAsync(tipo.Estrategia, request.ChoferInternoId, request.NombreResponsable, request.Parentesco, request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable, request.PlacaVehiculo, cancellationToken);
         if (detalle.IsFailure) return Result<int>.Failure(detalle.Error!, detalle.ErrorType);
+        if (tipo.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
+        {
+            var ruta = await ValidarRutaDeHoyAsync(envio, request.ChoferInternoId!.Value, null, cancellationToken);
+            if (ruta.IsFailure) return Result<int>.Failure(ruta.Error!, ruta.ErrorType);
+        }
 
         var fecha = DateTime.UtcNow;
         var transporte = new Transporte { EnvioId = request.EnvioId, TipoTransporteId = tipo.TipoTransporteId, Observaciones = NormalizarOpcional(request.Observaciones), FechaCreacion = fecha, UsuarioCreacionId = usuarioId };
@@ -118,6 +123,11 @@ public sealed class TransporteService(
         if (detalle.IsFailure) return detalle;
         if (transporte.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer)
             return await CambiarChoferEntregadoAsync(transporte, tipo, request, usuarioId, cancellationToken);
+        if (tipo.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
+        {
+            var ruta = await ValidarRutaDeHoyAsync(transporte.Envio, request.ChoferInternoId!.Value, transporte.Interno?.ChoferInternoId, cancellationToken);
+            if (ruta.IsFailure) return ruta;
+        }
         if (transporte.Interno is not null) db.TransportesInternos.Remove(transporte.Interno);
         if (transporte.Privado is not null) db.TransportesPrivados.Remove(transporte.Privado);
         transporte.TipoTransporteId = tipo.TipoTransporteId; transporte.Observaciones = NormalizarOpcional(request.Observaciones); transporte.FechaModificacion = DateTime.UtcNow; transporte.UsuarioModificacionId = usuarioId;
@@ -194,9 +204,17 @@ public sealed class TransporteService(
                     return;
                 }
                 // El que espera confirmar ya es ese chofer (o un reintento que ya se guardó): nada que cambiar.
-                if ((anterior?.ChoferInternoId ?? interno.ChoferInternoId) == nuevoId)
+                var actualId = anterior?.ChoferInternoId ?? interno.ChoferInternoId;
+                if (actualId == nuevoId)
                 {
                     await db.SaveChangesAsync(ct);
+                    return;
+                }
+                // Dentro de la transacción y antes de reemplazar la asignación (tipo ya es institucional).
+                var ruta = await ValidarRutaDeHoyAsync(t.Envio, nuevoId, actualId, ct);
+                if (ruta.IsFailure)
+                {
+                    resultado = ruta;
                     return;
                 }
 
@@ -258,6 +276,32 @@ public sealed class TransporteService(
             ? EstadoEnvioCodigos.EnFilial
             : EstadoEnvioCodigos.EnTransportacion;
         return await db.EstadosEnvio.Where(x => x.Codigo == codigo).Select(x => x.EstadoEnvioId).SingleAsync(ct);
+    }
+
+    /// <summary>
+    /// Con PLAN_DIARIO_REQUERIDO encendido, la filial solo pone en un envío hacia Tecnología un chofer
+    /// que tiene a esa filial en su ruta de hoy (activo, plan con vehículo, sin terminar). Solo cuando
+    /// el chofer cambia: un envío que ya tenía un chofer fuera de ruta se sigue editando. Global,
+    /// Transportación y Tecnología no tienen esta regla. Quien llama ya comprobó que la estrategia es
+    /// la institucional.
+    /// </summary>
+    private async Task<Result> ValidarRutaDeHoyAsync(Envio envio, int choferNuevoId, int? choferActualId, CancellationToken ct)
+    {
+        if (choferNuevoId == choferActualId || envio.Direccion != DireccionEnvioEnum.HaciaTecnologia)
+            return Result.Success();
+        if (!await RutaDelDia.RequeridoAsync(db, ct) || await alcance.ResolverPerfilAsync(ct) != PerfilAlcance.Filial)
+            return Result.Success();
+        if (await RutaDelDia.ChoferesDeFilial(db, DiaRd.De(DateTime.UtcNow), envio.UbicacionOrigenId)
+                .AnyAsync(c => c.ChoferInternoId == choferNuevoId, ct))
+            return Result.Success();
+
+        var chofer = await db.ChoferesInternos.AsNoTracking()
+            .Where(c => c.ChoferInternoId == choferNuevoId).Select(c => c.NombreCompleto).FirstOrDefaultAsync(ct);
+        var filial = await db.Ubicaciones.AsNoTracking()
+            .Where(u => u.UbicacionId == envio.UbicacionOrigenId).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
+        return Result.Failure(
+            $"{chofer} no tiene a {filial} en su ruta de hoy. Elija uno de los choferes de hoy o solicite un viaje de emergencia.",
+            ErrorType.Validation);
     }
 
     private async Task<Result> ValidarDetalleAsync(EstrategiaTransporteEnum estrategia, int? choferId, string? nombre, string? parentesco, TipoDocumentoEnum tipoDocumento, string? documento, string? placa, CancellationToken ct)

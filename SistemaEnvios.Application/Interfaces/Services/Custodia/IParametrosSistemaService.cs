@@ -30,6 +30,12 @@ public interface IParametrosSistemaService
     /// <summary>Sección Notificaciones: el interruptor general del sonido (0 o 1). Solo el perfil Global.</summary>
     Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarNotificacionesAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Sección Plan del día: el interruptor <c>PLAN_DIARIO_REQUERIDO</c> (0 o 1). Lista vacía si
+    /// falta su fila (no se corrió el script): entonces vale apagado. Solo el perfil Global.
+    /// </summary>
+    Task<Result<IReadOnlyList<ParametroSistemaResponse>>> ListarPlanDiarioAsync(CancellationToken ct = default);
+
     /// <summary>Cambia el valor dentro de [Minimo, Maximo] y deja historial (anterior, nuevo, quién, cuándo).</summary>
     Task<Result> ActualizarAsync(string codigo, ActualizarParametroRequest request, CancellationToken ct = default);
 }

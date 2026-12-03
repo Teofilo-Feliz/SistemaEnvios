@@ -28,9 +28,6 @@ public sealed class MonitorCustodiaService(
     public const int RangoMaximoDias = 92;
     public const int MaximoExportacion = 50_000;
 
-    /// <summary>República Dominicana no tiene horario de verano: siempre UTC−4.</summary>
-    private static readonly TimeSpan DesfaseRd = TimeSpan.FromHours(-4);
-
     private static readonly string[] Columnas =
         ["Fecha", "Envío", "Evento", "Chofer asignado", "Usuario", "Origen", "Destino", "Latitud", "Longitud", "Observaciones"];
 
@@ -111,7 +108,7 @@ public sealed class MonitorCustodiaService(
         {
             string[] celdas =
             [
-                (f.Fecha + DesfaseRd).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                (f.Fecha + DiaRd.Desfase).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 Texto(f.NumeroEnvio), Texto(f.Titulo), Texto(f.NombreChofer), Texto(f.Usuario),
                 Texto(f.Origen), Texto(f.Destino),
                 f.Latitud?.ToString(CultureInfo.InvariantCulture) ?? "",
@@ -146,6 +143,10 @@ public sealed class MonitorCustodiaService(
                 x.EventoCustodiaId, x.Fecha, x.Tipo, x.UsuarioId, x.Observaciones, x.Latitud, x.Longitud,
                 NombreChofer = x.ChoferInterno != null ? x.ChoferInterno.NombreCompleto
                     : x.Asignacion != null ? x.Asignacion.ChoferInterno.NombreCompleto : null,
+                // El vehículo es del tramo: un evento sin asignación no lo tiene.
+                PlacaVehiculo = x.Asignacion != null ? x.Asignacion.PlacaVehiculoAlMomento : null,
+                Vehiculo = x.Asignacion != null && x.Asignacion.VehiculoId != null
+                    ? x.Asignacion.Vehiculo!.Marca + " " + x.Asignacion.Vehiculo.Modelo : null,
             })
             .ToListAsync(ct);
         var nombres = await NombresAsync(estados.Select(x => x.UsuarioId).Concat(eventos.Select(x => x.UsuarioId)), ct);
@@ -155,7 +156,7 @@ public sealed class MonitorCustodiaService(
                 Item: new LineaDeTiempoItem(x.Fecha, "ESTADO", x.Codigo, x.Nombre, NombreDe(x.UsuarioId, nombres), x.Observaciones)))
             .Concat(eventos.Select(x => (Orden: 1, Id: x.EventoCustodiaId,
                 Item: new LineaDeTiempoItem(x.Fecha, "EVENTO", x.Tipo, TiposEventoCustodia.Titulo(x.Tipo), NombreDe(x.UsuarioId, nombres), x.Observaciones,
-                    x.NombreChofer, x.Latitud, x.Longitud))))
+                    x.NombreChofer, x.Latitud, x.Longitud, x.PlacaVehiculo, x.Vehiculo))))
             // A igual fecha, primero el estado: el evento lo explica, no lo precede.
             .OrderBy(x => x.Item.Fecha).ThenBy(x => x.Orden).ThenBy(x => x.Id)
             .Select(x => x.Item)
@@ -288,10 +289,11 @@ public sealed class MonitorCustodiaService(
 
     // --- Fechas ---
 
-    private DateTime HoyRd() => (reloj.GetUtcNow().UtcDateTime + DesfaseRd).Date;
+    // El día de RD (UTC−4, sin horario de verano) lo cuenta DiaRd, igual que el plan del día.
+    private DateTime HoyRd() => DiaRd.Hoy(reloj).ToDateTime(TimeOnly.MinValue);
 
     private static DateTime InicioDelDiaUtc(DateTime diaRd) =>
-        DateTime.SpecifyKind(diaRd.Date - DesfaseRd, DateTimeKind.Utc);
+        DiaRd.InicioUtc(DateOnly.FromDateTime(diaRd));
 
     // --- CSV ---
 

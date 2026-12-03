@@ -21,6 +21,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { escapeHtml, notifyNotificationsChanged } from "@/utils/confirm";
 import { useConsultaPeriodica } from "@/composables/useConsultaPeriodica";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
+import { useAvisoSinPlan } from "@/composables/useAvisoSinPlan";
 import {
   AMBITO_TRAMO,
   cargarTiposIncidencia,
@@ -34,6 +35,7 @@ import {
 const router = useRouter();
 const ui = useUiStore();
 const auth = useAuthStore();
+const { confirmarSinPlan } = useAvisoSinPlan();
 const cargando = ref(true);
 const trabajando = ref(false);
 const envios = ref([]);
@@ -168,6 +170,9 @@ async function cambiarChofer(filas) {
     },
   });
   if (!isConfirmed) return;
+  // Con el plan del día obligatorio, un chofer sin plan hoy se avisa pero no se bloquea.
+  const nuevo = disponibles.find((x) => x.choferInternoId === value.choferInternoId);
+  if (!(await confirmarSinPlan(nuevo))) return;
   trabajando.value = true;
   try {
     const { data } = await custodiaService.cambiarChoferEnLote({

@@ -48,6 +48,10 @@ const TIPOS = [
   { valor: "CUSTODIA_FALTANTE_EN_CAMBIO", texto: "Faltan equipos tras un cambio de chofer" },
   { valor: "SEDE_POR_RECIBIR", texto: "Entrega del chofer por recibir (Transportación)" },
   { valor: "TRANSPORTACION_POR_ASIGNAR", texto: "Envío por asignar chofer (Transportación)" },
+  {
+    valor: "TRANSPORTACION_VIAJE_EMERGENCIA",
+    texto: "Viaje de emergencia solicitado (Transportación)",
+  },
   { valor: "SEDE_SIN_CONFIRMAR", texto: "Entrega del chofer sin confirmar (Transportación)" },
   {
     valor: "SEDE_PROBLEMA_EN_RECEPCION",

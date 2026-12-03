@@ -62,7 +62,8 @@ public sealed class NotificacionService(
 
         var todas = perfil == PerfilAlcance.Global && request.IncluirResueltas;
         var desdeProblema = await DesdeProblemaEnTecnologiaAsync(ct);
-        if (!todas) q = Pendientes(q, desdeProblema);
+        var hoyRd = DiaRd.Hoy(_reloj);
+        if (!todas) q = Pendientes(q, desdeProblema, hoyRd);
 
         if (!string.IsNullOrWhiteSpace(request.Tipo))
         {
@@ -80,7 +81,7 @@ public sealed class NotificacionService(
 
         // Con las resueltas mezcladas, cada fila dice si lo que avisaba sigue pendiente.
         var ids = pagina.Items.Select(x => x.NotificacionId).ToList();
-        var pendientes = (await Pendientes(db.Notificaciones.AsNoTracking().Where(x => ids.Contains(x.NotificacionId)), desdeProblema)
+        var pendientes = (await Pendientes(db.Notificaciones.AsNoTracking().Where(x => ids.Contains(x.NotificacionId)), desdeProblema, hoyRd)
             .Select(x => x.NotificacionId).ToListAsync(ct)).ToHashSet();
         return Result<PaginaResponse<NotificacionResponse>>.Success(pagina with
         {
@@ -92,7 +93,7 @@ public sealed class NotificacionService(
     {
         var lista = tipos.ToArray();
         var q = DelPerfil(await alcance.ResolverPerfilAsync(ct));
-        return await Pendientes(q, await DesdeProblemaEnTecnologiaAsync(ct))
+        return await Pendientes(q, await DesdeProblemaEnTecnologiaAsync(ct), DiaRd.Hoy(_reloj))
             .Where(x => lista.Contains(x.Tipo))
             .CountAsync(ct);
     }
@@ -204,10 +205,13 @@ public sealed class NotificacionService(
     /// - faltan equipos tras un cambio de chofer: cuando el envío llega;
     /// - ticket rechazado por GLPI: cuando se valida o se corrige;
     /// - tickets sin validar (solo Global): cuando ya no queda ninguno sin validar en el envío;
-    /// - GLPI responde de nuevo: cuando alguien enciende la validación.
+    /// - GLPI responde de nuevo: cuando alguien enciende la validación;
+    /// - a Transportación, viaje de emergencia solicitado: cuando Transportación agrega la filial al
+    ///   plan de hoy (la solicitud queda atendida) o cuando se acaba ese día de RD.
     /// </summary>
     /// <param name="desdeProblemaEnTecnologia">Ver <see cref="DesdeProblemaEnTecnologiaAsync"/>.</param>
-    private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q, DateTime desdeProblemaEnTecnologia)
+    /// <param name="hoyRd">Hoy en RD (<see cref="DiaRd"/>), calculado antes para que vaya a SQL como parámetro.</param>
+    private IQueryable<Notificacion> Pendientes(IQueryable<Notificacion> q, DateTime desdeProblemaEnTecnologia, DateOnly hoyRd)
     {
         return q.Where(x =>
         (x.Tipo == RevisionTicketGlpi.TipoAvisoRechazo
@@ -282,7 +286,11 @@ public sealed class NotificacionService(
             && (x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnFilial
                 || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.EnTransportacion
                 || x.Envio!.EstadoEnvio.Codigo == EstadoEnvioCodigos.IncidenciaEnTransportacion)
-            && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion)));
+            && !x.Envio!.AsignacionesChofer.Any(a => a.FechaEntrega > x.FechaCreacion))
+        // Viaje de emergencia: hasta que se atiende; si nadie lo atendió, solo el mismo día de RD.
+        || (x.Tipo == AvisosDeCustodia.TipoViajeEmergencia
+            && !x.SolicitudViajeEmergencia!.Atendida
+            && x.SolicitudViajeEmergencia.Fecha == hoyRd));
     }
 
     /// <summary>

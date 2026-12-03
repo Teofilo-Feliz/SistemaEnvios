@@ -213,14 +213,30 @@ const routes = [
         meta: { permission: "transportes.gestionar" },
       },
       {
-        // Los tipos de transporte y los choferes son de Transportación, no un catálogo
-        // general de Tecnología. Exige 'transportes.administrar', que es mantener la flota;
-        // 'transportes.gestionar' es otra cosa y lo tienen las filiales para sus envíos.
-        path: "transportacion/catalogos",
-        name: "transportacion-catalogos",
-        component: () => import("@/views/transportacion/TransportesCatalogos.vue"),
+        // Los vehículos de la institución (pantalla Transporte): también es mantener la flota.
+        path: "transportacion/vehiculos",
+        name: "transportacion-vehiculos",
+        component: () => import("@/views/transportacion/TransportacionVehiculos.vue"),
+        meta: { permission: "transportes.administrar", title: "Transporte" },
+      },
+      {
+        // Los choferes son de Transportación, no un catálogo general de Tecnología. Exige
+        // 'transportes.administrar', que es mantener la flota; 'transportes.gestionar' es otra
+        // cosa y lo tienen las filiales para sus envíos.
+        path: "transportacion/choferes-internos",
+        name: "transportacion-choferes-internos",
+        component: () => import("@/views/transportacion/TransportacionChoferesInternos.vue"),
         meta: { permission: "transportes.administrar" },
       },
+      {
+        // Solo la planificación del día: con qué vehículo sale cada chofer y qué filiales visita.
+        path: "transportacion/plan-del-dia",
+        name: "transportacion-plan-del-dia",
+        component: () => import("@/views/transportacion/TransportacionPlanDelDia.vue"),
+        meta: { permission: "transportes.administrar", title: "Plan del día" },
+      },
+      // La pantalla vieja de "Transportes y choferes" redirige para no romper enlaces guardados.
+      { path: "transportacion/catalogos", redirect: "/transportacion/vehiculos" },
       // El descarte de casos desapareció: se quita de la filial o se descarta desde Equipos.
       // La ruta vieja redirige para no romper enlaces guardados.
       { path: "tecnologia/descartes", redirect: "/equipos/descartes" },
@@ -323,7 +339,7 @@ const routes = [
         // La ruta vieja vivía en Catálogos. Se conserva como redirección para que no se
         // rompan los enlaces guardados ni las pestañas que alguien tenga abiertas.
         path: "catalogos/transportes",
-        redirect: { name: "transportacion-catalogos" },
+        redirect: "/transportacion/vehiculos",
       },
       {
         path: "catalogos/filiales",

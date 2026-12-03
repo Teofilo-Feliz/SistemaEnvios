@@ -22,9 +22,11 @@ internal static class ParametrosDePrueba
             [ParametrosSistemaCodigos.DiasHistorialPorDefecto] = (7, "días", 1, 92),
             [ParametrosSistemaCodigos.DiasRevalidacionRechazoGlpi] = (1, "días", 1, 30),
             [ParametrosSistemaCodigos.SonidoNotificacionesActivo] = (1, "sí/no", 0, 1),
+            // 20261208_PlanDelDia.sql: el interruptor del plan del día, apagado al empezar.
+            [ParametrosSistemaCodigos.PlanDiarioRequerido] = (0, "sí/no", 0, 1),
         };
 
-    /// <summary>Los siete con su valor inicial (el de antes de volverse configurables).</summary>
+    /// <summary>Todos con su valor inicial (el de antes de volverse configurables).</summary>
     internal static async Task SembrarMasConfigurablesAsync(SistemaEnviosDbContext db)
     {
         foreach (var (codigo, p) in MasConfigurables)

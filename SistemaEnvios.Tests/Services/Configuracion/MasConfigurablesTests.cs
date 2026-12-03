@@ -49,7 +49,7 @@ public sealed class MasConfigurablesTests
         string[][] secciones =
         [
             ParametrosSistemaCodigos.DeAlertas, ParametrosSistemaCodigos.DeGlpi, ParametrosSistemaCodigos.DeCodigosQr,
-            ParametrosSistemaCodigos.DeLimites, ParametrosSistemaCodigos.DeNotificaciones
+            ParametrosSistemaCodigos.DeLimites, ParametrosSistemaCodigos.DeNotificaciones, ParametrosSistemaCodigos.DePlanDiario
         ];
         var todos = secciones.SelectMany(x => x).ToList();
         Assert.Equal(todos.Count, todos.Distinct().Count());
@@ -214,6 +214,112 @@ public sealed class MasConfigurablesTests
         Assert.Equal(("Sonido de las notificaciones nuevas", "Encendido", "Apagado"), (sonido.Elemento, sonido.ValorAnterior, sonido.ValorNuevo));
         Assert.Equal("24 horas", Assert.Single(await De(SeccionesConfiguracion.Alertas)).ValorNuevo);
         Assert.Equal("3 días", Assert.Single(await De(SeccionesConfiguracion.Glpi)).ValorNuevo);
+    }
+
+    // ───────────── Plan del día (interruptor) ─────────────
+
+    [Fact]
+    public async Task PlanDiario_SeListaEnSuSeccion()
+    {
+        await using var db = await ConTodosAsync();
+
+        var r = await Parametros(db).ListarPlanDiarioAsync();
+
+        Assert.True(r.IsSuccess, r.Error);
+        var plan = Assert.Single(r.Value!);
+        Assert.Equal((ParametrosSistemaCodigos.PlanDiarioRequerido, 0, 0, 1, "sí/no"),
+            (plan.Codigo, plan.Valor, plan.Minimo, plan.Maximo, plan.Unidad));
+        Assert.Equal([ParametrosSistemaCodigos.PlanDiarioRequerido], ParametrosSistemaCodigos.DePlanDiario);
+        Assert.Contains(SeccionesConfiguracion.PlanDiario, SeccionesConfiguracion.Todas);
+        Assert.Equal(0, ParametrosSistemaPorOmision.PlanDiarioRequerido);
+    }
+
+    [Fact]
+    public async Task PlanDiario_SoloGlobal()
+    {
+        await using var db = await ConTodosAsync();
+        var sinPerfil = new FakeUserContext(Guid.NewGuid());
+        var servicio = new ParametrosSistemaService(db, new UnitOfWork(db), sinPerfil, AlcanceDePrueba.Crear(db, sinPerfil), TimeProvider.System);
+
+        Assert.True((await servicio.ListarPlanDiarioAsync()).IsFailure);
+        Assert.True((await servicio.ActualizarAsync(ParametrosSistemaCodigos.PlanDiarioRequerido,
+            new ActualizarParametroRequest { Valor = 1 })).IsFailure);
+        Assert.Empty(db.ParametrosSistemaHistorial);
+    }
+
+    [Fact]
+    public async Task PlanDiario_SeEnciendeYApaga()
+    {
+        await using var db = await ConTodosAsync();
+
+        var encender = await Parametros(db).ActualizarAsync(ParametrosSistemaCodigos.PlanDiarioRequerido,
+            new ActualizarParametroRequest { Valor = 1 });
+        var apagar = await Parametros(db).ActualizarAsync(ParametrosSistemaCodigos.PlanDiarioRequerido,
+            new ActualizarParametroRequest { Valor = 0 });
+
+        Assert.True(encender.IsSuccess, encender.Error);
+        Assert.True(apagar.IsSuccess, apagar.Error);
+        var historial = db.ParametrosSistemaHistorial.OrderBy(x => x.ParametroSistemaHistorialId).ToList();
+        Assert.Equal([(0, 1), (1, 0)], historial.Select(x => (x.ValorAnterior, x.ValorNuevo)));
+        Assert.All(historial, x => Assert.Equal(ParametrosSistemaCodigos.PlanDiarioRequerido, x.Codigo));
+    }
+
+    [Fact]
+    public async Task PlanDiario_Valor2_Rechazado()
+    {
+        await using var db = await ConTodosAsync();
+
+        var r = await Parametros(db).ActualizarAsync(ParametrosSistemaCodigos.PlanDiarioRequerido,
+            new ActualizarParametroRequest { Valor = 2 });
+
+        Assert.Equal((ErrorType.Validation, "El valor debe estar entre 0 y 1 sí/no."), (r.ErrorType, r.Error));
+        Assert.Empty(db.ParametrosSistemaHistorial);
+    }
+
+    [Fact]
+    public async Task Historial_PlanDiario_EnSuSeccionComoInterruptor()
+    {
+        await using var db = await ConTodosAsync();
+        Assert.True((await Parametros(db).ActualizarAsync(ParametrosSistemaCodigos.PlanDiarioRequerido,
+            new ActualizarParametroRequest { Valor = 1 })).IsSuccess);
+
+        var pagina = (await ModuloConfiguracionTests.Configuracion(db, Global).ListarHistorialAsync(
+            new ConsultarHistorialConfiguracionRequest { Seccion = SeccionesConfiguracion.PlanDiario })).Value!;
+
+        var fila = Assert.Single(pagina.Items);
+        Assert.Equal(("PLAN_DIARIO", "Plan del día obligatorio", "Apagado", "Encendido"),
+            (fila.Seccion, fila.Elemento, fila.ValorAnterior, fila.ValorNuevo));
+    }
+
+    [Fact]
+    public async Task Reglas_PlanDiarioRequerido_SinFila_EsFalse()
+    {
+        await using var db = EscenarioCustodiaContexto();
+
+        var r = await new ReglasOperacion(db).ObtenerAsync();
+
+        Assert.False(r.PlanDiarioRequerido);
+    }
+
+    [Fact]
+    public async Task Reglas_PlanDiarioRequerido_ConValor1_EsTrue()
+    {
+        await using var db = await ConTodosAsync();
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.PlanDiarioRequerido, 1);
+
+        var r = await new ReglasOperacion(db).ObtenerAsync();
+
+        Assert.True(r.PlanDiarioRequerido);
+    }
+
+    [Fact]
+    public async Task PlanDiario_NoAparecePorAlertas()
+    {
+        await using var db = await ConTodosAsync();
+
+        var alertas = (await Parametros(db).ListarAsync()).Value!;
+
+        Assert.DoesNotContain(alertas, x => x.Codigo == ParametrosSistemaCodigos.PlanDiarioRequerido);
     }
 
     // ───────────── Reglas para la interfaz ─────────────

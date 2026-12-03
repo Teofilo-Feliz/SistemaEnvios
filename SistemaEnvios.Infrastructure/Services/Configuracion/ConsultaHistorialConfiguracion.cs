@@ -35,8 +35,9 @@ public static class ConsultaHistorialConfiguracion
         var codigosQr = ParametrosSistemaCodigos.DeCodigosQr;
         var codigosLimites = ParametrosSistemaCodigos.DeLimites;
         var codigosNotificaciones = ParametrosSistemaCodigos.DeNotificaciones;
+        var codigosPlanDiario = ParametrosSistemaCodigos.DePlanDiario;
 
-        // Lo que no es de GLPI, de los códigos QR, de Límites ni de Notificaciones es una alerta,
+        // Lo que no es de GLPI, de los códigos QR, de Límites, de Notificaciones ni del Plan del día es una alerta,
         // incluido el historial del parámetro en horas que los tres vencimientos reemplazaron
         // (20261202_CodigosQrConfigurables.sql): se dejó tal cual.
         var parametros = db.ParametrosSistemaHistorial
@@ -48,6 +49,7 @@ public static class ConsultaHistorialConfiguracion
                     : codigosQr.Contains(x.Codigo) ? SeccionesConfiguracion.CodigosQr
                     : codigosLimites.Contains(x.Codigo) ? SeccionesConfiguracion.Limites
                     : codigosNotificaciones.Contains(x.Codigo) ? SeccionesConfiguracion.Notificaciones
+                    : codigosPlanDiario.Contains(x.Codigo) ? SeccionesConfiguracion.PlanDiario
                     : SeccionesConfiguracion.Alertas,
                 Elemento = null,
                 Anterior = null,

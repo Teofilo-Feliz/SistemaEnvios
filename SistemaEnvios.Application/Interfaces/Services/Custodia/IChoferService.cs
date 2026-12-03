@@ -20,11 +20,13 @@ public interface IChoferService
     /// <summary>
     /// Lo que terminó entre dos días incluidos (hora de República Dominicana): entregado,
     /// rechazado, reasignado o vencido. Sin fechas, los últimos DIAS_HISTORIAL_POR_DEFECTO días
-    /// hasta hoy. El chofer ve lo suyo; Global, lo de todos los choferes o, con
-    /// <paramref name="choferInternoId"/>, lo de uno. Un chofer que pide otro recibe Forbidden.
+    /// hasta hoy. Sin pedir otro, cada quien ve lo suyo (un chofer, aunque su perfil sea
+    /// Transportación). Quien supervisa (Global o Transportación) ve lo de todos con
+    /// <paramref name="todos"/> o, con <paramref name="choferInternoId"/>, lo de uno. Un chofer que
+    /// pide otro recibe Forbidden.
     /// </summary>
     Task<Result<IReadOnlyList<EntregaCerradaChofer>>> ListarHistorialAsync(
-        DateOnly? desde, DateOnly? hasta, int? choferInternoId = null, CancellationToken ct = default);
+        DateOnly? desde, DateOnly? hasta, int? choferInternoId = null, bool todos = false, CancellationToken ct = default);
 
     /// <summary>Los choferes para filtrar el historial. Solo Global.</summary>
     Task<Result<IReadOnlyList<ChoferDelHistorial>>> ListarChoferesDelHistorialAsync(CancellationToken ct = default);

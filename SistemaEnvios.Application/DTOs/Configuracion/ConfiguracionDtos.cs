@@ -89,6 +89,10 @@ public sealed class ActualizarTipoIncidenciaRequest
 /// Días con que abren los historiales (Monitor de custodia, Trámite y Archivo): las pantallas mandan
 /// las fechas, así que son ellas las que tienen que conocerlo.
 /// </param>
+/// <param name="PlanDiarioRequerido">
+/// Interruptor del plan del día: encendido, la filial solo ve a los choferes de su ruta de hoy.
+/// Apagado (o sin su fila en la base), todos los choferes activos.
+/// </param>
 public sealed record ReglasOperacionResponse(
     int MinCaracteresMotivo, int MaxEnviosPorSalida, int MaxEquiposPorAsignacion, bool SonidoNotificacionesActivo,
-    int DiasHistorialPorDefecto);
+    int DiasHistorialPorDefecto, bool PlanDiarioRequerido = false);

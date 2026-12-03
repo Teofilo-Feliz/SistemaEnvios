@@ -15,7 +15,9 @@ public static class SeccionesConfiguracion
     public const string Limites = "LIMITES";
     /// <summary>El sonido de las notificaciones (ParametrosSistemaCodigos.DeNotificaciones).</summary>
     public const string Notificaciones = "NOTIFICACIONES";
+    /// <summary>El interruptor del plan del día (ParametrosSistemaCodigos.DePlanDiario).</summary>
+    public const string PlanDiario = "PLAN_DIARIO";
 
     public static readonly string[] Todas =
-        [Alertas, Glpi, TransportePrivado, TiposEquipo, TiposIncidencia, CodigosQr, Limites, Notificaciones];
+        [Alertas, Glpi, TransportePrivado, TiposEquipo, TiposIncidencia, CodigosQr, Limites, Notificaciones, PlanDiario];
 }

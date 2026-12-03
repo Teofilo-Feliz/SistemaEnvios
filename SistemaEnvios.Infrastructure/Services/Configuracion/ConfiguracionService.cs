@@ -26,6 +26,7 @@ public sealed class ConfiguracionService(
     private const string ElementoGlpi = "Validación de tickets con GLPI";
     private const string ElementoPrivado = "Transporte privado";
     private const string ElementoSonido = "Sonido de las notificaciones nuevas";
+    private const string ElementoPlanDiario = "Plan del día obligatorio";
     private const string CambioSimultaneo =
         "Otro administrador cambió esta configuración mientras la editaba. Actualice e intente de nuevo.";
 
@@ -397,9 +398,12 @@ public sealed class ConfiguracionService(
         if (x.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva)
             return new CambioConfiguracionResponse(x.Seccion, ElementoGlpi,
                 ValidacionGlpi.Texto(x.NumeroAnterior ?? 0), ValidacionGlpi.Texto(x.NumeroNuevo ?? 0), x.Fecha, usuario);
-        // El sonido es un interruptor, no un número: "Encendido" / "Apagado", no "1 sí/no".
+        // El sonido y el plan del día son interruptores, no números: "Encendido" / "Apagado", no "1 sí/no".
         if (x.Codigo == ParametrosSistemaCodigos.SonidoNotificacionesActivo)
             return new CambioConfiguracionResponse(x.Seccion, ElementoSonido,
+                TextoSonido(x.NumeroAnterior), TextoSonido(x.NumeroNuevo), x.Fecha, usuario);
+        if (x.Codigo == ParametrosSistemaCodigos.PlanDiarioRequerido)
+            return new CambioConfiguracionResponse(x.Seccion, ElementoPlanDiario,
                 TextoSonido(x.NumeroAnterior), TextoSonido(x.NumeroNuevo), x.Fecha, usuario);
         return new CambioConfiguracionResponse(x.Seccion, descripcion ?? x.Codigo,
             $"{x.NumeroAnterior} {unidad}".Trim(), $"{x.NumeroNuevo} {unidad}".Trim(), x.Fecha, usuario);

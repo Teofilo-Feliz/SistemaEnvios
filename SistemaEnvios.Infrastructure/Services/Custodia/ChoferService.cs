@@ -41,22 +41,26 @@ public sealed class ChoferService(
         if (usuario.UserId is not Guid usuarioId)
             return Fallo("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
 
-        // Global (superadministrador) o Transportación supervisan: ven la pantalla del chofer que elijan, en solo
-        // consulta. No se registra como chofer: no lo es.
-        var supervision = await SupervisaChoferesAsync(ct);
+        // El registro y el vínculo del chofer se hacen al pedir el perfil (inicio de sesión), no aquí.
+        var propio = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Activo, ct);
+
+        // Supervisión (Global o Transportación) solo cuando se pide la pantalla de OTRO chofer: ven la
+        // de quien elijan, en solo consulta. Sin pedir uno, cada quien ve la suya: un chofer cuya
+        // posición resuelve a Transportación seguía siendo chofer y veía "no vinculado".
+        var supervision = choferInternoId is int elegido && elegido != propio?.ChoferInternoId
+            && await SupervisaChoferesAsync(ct);
         ChoferInterno? chofer;
         if (supervision)
         {
-            if (choferInternoId is not int elegido) return sinVincular;
-            chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.ChoferInternoId == elegido, ct);
+            chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.ChoferInternoId == choferInternoId, ct);
             if (chofer is null) return Fallo("El chofer no existe.", ErrorType.NotFound);
         }
         else
         {
-            chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Activo, ct);
-            if (choferInternoId is int pedido && pedido != chofer?.ChoferInternoId)
+            if (choferInternoId is int pedido && pedido != propio?.ChoferInternoId)
                 return Fallo("Solo puedes ver tu propia pantalla de chofer.", ErrorType.Forbidden);
-            if (chofer is null) return sinVincular;
+            if (propio is null) return sinVincular;
+            chofer = propio;
         }
 
         var asignaciones = await db.AsignacionesChofer.AsNoTracking()
@@ -168,7 +172,7 @@ public sealed class ChoferService(
     private static readonly TimeSpan DesfaseRepublicaDominicana = TimeSpan.FromHours(-4);
 
     public async Task<Result<IReadOnlyList<EntregaCerradaChofer>>> ListarHistorialAsync(
-        DateOnly? desde, DateOnly? hasta, int? choferInternoId = null, CancellationToken ct = default)
+        DateOnly? desde, DateOnly? hasta, int? choferInternoId = null, bool todos = false, CancellationToken ct = default)
     {
         static Result<IReadOnlyList<EntregaCerradaChofer>> Fallo(string error, ErrorType tipo) =>
             Result<IReadOnlyList<EntregaCerradaChofer>>.Failure(error, tipo);
@@ -176,15 +180,17 @@ public sealed class ChoferService(
             return Fallo("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
 
         var asignaciones = db.AsignacionesChofer.AsNoTracking().Where(x => !x.Activa);
-        if (await SupervisaChoferesAsync(ct))
+        var chofer = await db.ChoferesInternos.AsNoTracking()
+            .Where(x => x.UsuarioId == usuarioId).Select(x => (int?)x.ChoferInternoId).FirstOrDefaultAsync(ct);
+        // Supervisión solo cuando se pide: todos los choferes (todos=true) o uno que no es el propio.
+        // Sin pedirlo, el historial propio: el de un chofer, aunque su perfil sea Transportación.
+        var pideOtro = todos || (choferInternoId is int elegido && elegido != chofer);
+        if (pideOtro && await SupervisaChoferesAsync(ct))
         {
-            // Quien supervisa: lo de todos los choferes, o lo del que elija. No el suyo, que no tiene.
-            if (choferInternoId is int elegido) asignaciones = asignaciones.Where(x => x.ChoferInternoId == elegido);
+            if (choferInternoId is int uno) asignaciones = asignaciones.Where(x => x.ChoferInternoId == uno);
         }
         else
         {
-            var chofer = await db.ChoferesInternos.AsNoTracking()
-                .Where(x => x.UsuarioId == usuarioId).Select(x => (int?)x.ChoferInternoId).FirstOrDefaultAsync(ct);
             if (choferInternoId is int pedido && pedido != chofer)
                 return Fallo("Solo puedes consultar tu propio historial.", ErrorType.Forbidden);
             if (chofer is not int propio) return Result<IReadOnlyList<EntregaCerradaChofer>>.Success([]);
@@ -215,7 +221,8 @@ public sealed class ChoferService(
             .OrderByDescending(x => x.FechaEntregaDestino ?? x.FechaFin)
             .Select(x => new EntregaCerradaChofer(x.EnvioId, x.Envio.NumeroEnvio, x.Envio.UbicacionOrigen.Nombre,
                 x.Envio.UbicacionDestino.Nombre, x.Resultado, (x.FechaEntregaDestino ?? x.FechaFin)!.Value, x.Motivo,
-                x.ChoferInterno.NombreCompleto))
+                x.ChoferInterno.NombreCompleto, x.PlacaVehiculoAlMomento,
+                x.VehiculoId == null ? null : x.Vehiculo!.Marca + " " + x.Vehiculo.Modelo))
             .ToListAsync(ct);
         return Result<IReadOnlyList<EntregaCerradaChofer>>.Success(historial);
     }
@@ -857,7 +864,6 @@ public sealed class ChoferService(
             return Result.Failure(YaProcesada, ErrorType.Conflict);
         return Result.Success();
     }
-
 
     private async Task<Result> GuardarAsync(CancellationToken ct)
     {
