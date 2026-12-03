@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using SistemaEnvios.Api.Security;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.Interfaces.Security;
@@ -10,6 +11,7 @@ using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Seguridad;
+using SistemaEnvios.Infrastructure.Services.Transportes;
 using SistemaEnvios.Tests.Security;
 
 namespace SistemaEnvios.Tests.Services.Custodia;
@@ -148,7 +150,8 @@ public sealed class AlcancePerfilTramiteTests
         await EscenarioCustodia.CrearAsync(db);
         var usuario = Usuario();
 
-        var resultado = await new PerfilUsuarioService(db, usuario, Alcance(db, usuario)).ObtenerAsync();
+        var resultado = await new PerfilUsuarioService(db, usuario, Alcance(db, usuario),
+            new VinculoChoferService(db, new UnitOfWork(db), usuario, TimeProvider.System, NullLogger<VinculoChoferService>.Instance)).ObtenerAsync();
 
         Assert.True(resultado.IsSuccess, resultado.Error);
         Assert.Equal("TramiteArchivo", resultado.Value!.Perfil);

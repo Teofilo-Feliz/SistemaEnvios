@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Security;
 using SistemaEnvios.Domain.Entities;
@@ -6,6 +7,7 @@ using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Security;
 using SistemaEnvios.Infrastructure.Services.Seguridad;
+using SistemaEnvios.Infrastructure.Services.Transportes;
 using SistemaEnvios.Tests.Security;
 
 namespace SistemaEnvios.Tests.Services;
@@ -135,7 +137,8 @@ public sealed class PerfilUsuarioServiceTests
     }
 
     private static PerfilUsuarioService Servicio(SistemaEnviosDbContext db, IUserContext usuario) =>
-        new(db, usuario, AlcanceDePrueba.Crear(db, usuario));
+        new(db, usuario, AlcanceDePrueba.Crear(db, usuario),
+            new VinculoChoferService(db, new UnitOfWork(db), usuario, TimeProvider.System, NullLogger<VinculoChoferService>.Instance));
 
     private static async Task<SistemaEnviosDbContext> CrearContextoAsync(
         params (string Posicion, PerfilAlcance Perfil)[] mapeo)

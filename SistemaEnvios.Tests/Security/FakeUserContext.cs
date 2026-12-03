@@ -7,7 +7,8 @@ internal sealed class FakeUserContext(
     string? affiliate = null,
     IReadOnlyCollection<string>? roles = null,
     IReadOnlyCollection<string>? permissions = null,
-    string? position = null) : IUserContext
+    string? position = null,
+    string? employeeCode = null) : IUserContext
 {
     public bool IsAuthenticated => userId.HasValue;
     public Guid? UserId => userId;
@@ -15,6 +16,7 @@ internal sealed class FakeUserContext(
     public string? Email => null;
     public string? Name => null;
     public string? Position => position;
+    public string? EmployeeCode => employeeCode;
     public string? Affiliate => affiliate;
 
     public int? AffiliateId =>

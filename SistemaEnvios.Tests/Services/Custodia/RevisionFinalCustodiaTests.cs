@@ -119,7 +119,11 @@ public sealed class RevisionFinalCustodiaTests
         var envio = await EnCaminoAsync(e);
         await Entregas(db, Transportacion()).CambiarChoferEnRutaAsync(envio.EnvioId, Pedido(e.OtroChofer));
 
-        var r = await Catalogo(db).VincularUsuarioAsync(e.Chofer.ChoferInternoId, null);
+        // Con un código con el que nadie ha entrado se quedaría sin usuario: sería cambiar su persona.
+        var r = await Catalogo(db).ActualizarChoferAsync(new SistemaEnvios.Application.DTOs.Transportes.GuardarChoferInternoRequest
+        {
+            ChoferInternoId = e.Chofer.ChoferInternoId, NombreCompleto = e.Chofer.NombreCompleto, NumeroEmpleado = "EMP-9999"
+        });
 
         Assert.Equal(SistemaEnvios.Application.Common.ErrorType.Conflict, r.ErrorType);
     }
@@ -207,10 +211,7 @@ public sealed class RevisionFinalCustodiaTests
     }
 
     private static SistemaEnvios.Infrastructure.Services.Transportes.CatalogoTransporteService Catalogo(
-        SistemaEnvios.Infrastructure.Persistence.SistemaEnviosDbContext db) =>
-        new(db, new SistemaEnvios.Infrastructure.Persistence.UnitOfWork(db),
-            SistemaEnvios.Tests.Security.FakeUserContext.Global(Guid.NewGuid()),
-            SistemaEnvios.Tests.Security.AlcanceDePrueba.Crear(db, SistemaEnvios.Tests.Security.FakeUserContext.Global(Guid.NewGuid())));
+        SistemaEnvios.Infrastructure.Persistence.SistemaEnviosDbContext db) => VinculoChoferUsuarioTests.Servicio(db);
 
     // --- Menores de la revisión ---
 

@@ -261,7 +261,9 @@ public sealed class ModuloConfiguracionTests
         await using var db = await ContextoAsync();
         var privado = await PrivadoAsync(db);
 
-        var r = await new CatalogoTransporteService(db, new UnitOfWork(db), DeTransportacion, AlcanceDePrueba.Crear(db, DeTransportacion))
+        var r = await new CatalogoTransporteService(db, new UnitOfWork(db), DeTransportacion, AlcanceDePrueba.Crear(db, DeTransportacion),
+                new VinculoChoferService(db, new UnitOfWork(db), DeTransportacion, TimeProvider.System,
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<VinculoChoferService>.Instance))
             .CambiarTipoActivoAsync(privado.TipoTransporteId, false);
 
         Assert.Equal(ErrorType.Forbidden, r.ErrorType);

@@ -1,6 +1,7 @@
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.DTOs.Common;
+using SistemaEnvios.Application.DTOs.Transportes;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Transportes;
@@ -9,83 +10,136 @@ using SistemaEnvios.Tests.Security;
 namespace SistemaEnvios.Tests.Services.Custodia;
 
 /// <summary>
-/// El chofer entra una vez, queda registrado como usuario chofer, y el administrador de la flota
-/// lo elige de una lista para vincularlo a su ChoferInterno. Un usuario es un solo chofer.
+/// Nadie elige a mano el usuario de un chofer: crear, editar y habilitar al chofer re-evalúan el
+/// vínculo por código de empleado, y el resultado dice con quién quedó vinculado.
 /// </summary>
 public sealed class VinculoChoferUsuarioTests
 {
     private static readonly Guid Admin = Guid.Parse("adadadad-0000-4000-8000-000000000001");
 
     [Fact]
-    public async Task Vincular_UsuarioLibre_QuedaVinculado()
+    public async Task Crear_UsuarioYaEntro_QuedaVinculadoYLoDice()
     {
         await using var db = EscenarioCustodia.CrearContexto();
-        var e = await EscenarioCustodia.CrearAsync(db);
-        var nuevo = await UsuarioChoferAsync(db, "Wilkin Rosario");
-        var sinUsuario = await ChoferSinUsuarioAsync(db);
+        await EscenarioCustodia.CrearAsync(db);
+        var usuario = await UsuarioChoferAsync(db, "Wilkin Rosario", codigo: "3007", correo: "wrosario@adr.com");
 
-        var r = await Servicio(db).VincularUsuarioAsync(sinUsuario.ChoferInternoId, nuevo.UsuarioExternoId);
+        var r = await Servicio(db).CrearChoferAsync(new GuardarChoferInternoRequest { NombreCompleto = "Wilkin Rosario Núñez", NumeroEmpleado = " 3007 " });
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(nuevo.UsuarioExternoId, (await db.ChoferesInternos.FindAsync(sinUsuario.ChoferInternoId))!.UsuarioId);
+        Assert.True(r.Value!.Vinculado);
+        Assert.Equal("Wilkin Rosario", r.Value.NombreUsuario);
+        Assert.Equal("wrosario@adr.com", r.Value.CorreoUsuario);
+        Assert.Equal(usuario.UsuarioExternoId, (await db.ChoferesInternos.FindAsync(r.Value.ChoferInternoId))!.UsuarioId);
     }
 
     [Fact]
-    public async Task Vincular_UsuarioDeOtroChofer_Conflicto()
+    public async Task Crear_NadieConEseCodigo_QuedaEsperando()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        await EscenarioCustodia.CrearAsync(db);
+
+        var r = await Servicio(db).CrearChoferAsync(new GuardarChoferInternoRequest { NombreCompleto = "Wilkin Rosario Núñez", NumeroEmpleado = "3007" });
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.False(r.Value!.Vinculado);
+        Assert.Null(r.Value.NombreUsuario);
+        Assert.Null(r.Value.CorreoUsuario);
+        Assert.Null((await db.ChoferesInternos.FindAsync(r.Value.ChoferInternoId))!.UsuarioId);
+    }
+
+    [Fact]
+    public async Task Editar_CorrigeCodigo_DesvinculaYVinculaAlCorrecto()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
-        await UsuarioChoferAsync(db, "Ramón Castillo", EscenarioCustodia.UsuarioChofer);
-        var sinUsuario = await ChoferSinUsuarioAsync(db);
+        await UsuarioChoferAsync(db, "Ramón (otro)", EscenarioCustodia.UsuarioChofer, codigo: "EMP-4101");
+        var correcto = await UsuarioChoferAsync(db, "Ramón Castillo", codigo: "3007", correo: "rcastillo@adr.com");
 
-        var r = await Servicio(db).VincularUsuarioAsync(sinUsuario.ChoferInternoId, EscenarioCustodia.UsuarioChofer);
+        var r = await Servicio(db).ActualizarChoferAsync(Editar(e.Chofer, codigo: "3007"));
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal((true, "Ramón Castillo", "rcastillo@adr.com"), (r.Value!.Vinculado, r.Value.NombreUsuario, r.Value.CorreoUsuario));
+        Assert.Equal(correcto.UsuarioExternoId, (await db.ChoferesInternos.FindAsync(e.Chofer.ChoferInternoId))!.UsuarioId);
+    }
+
+    [Fact]
+    public async Task Editar_MismoCodigoVinculoViejoEquivocado_LoCorrige()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        await UsuarioChoferAsync(db, "Vinculado a mano", EscenarioCustodia.UsuarioChofer);
+        var correcto = await UsuarioChoferAsync(db, "Ramón Castillo", codigo: "EMP-4101");
+
+        var r = await Servicio(db).ActualizarChoferAsync(Editar(e.Chofer));
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(correcto.UsuarioExternoId, (await db.ChoferesInternos.FindAsync(e.Chofer.ChoferInternoId))!.UsuarioId);
+    }
+
+    [Fact]
+    public async Task Editar_SoloNombre_MismoUsuario_NoCambiaNada()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        await UsuarioChoferAsync(db, "Ramón Castillo", EscenarioCustodia.UsuarioChofer, codigo: "EMP-4101", correo: "rcastillo@adr.com");
+
+        var r = await Servicio(db).ActualizarChoferAsync(Editar(e.Chofer, nombre: "Ramón Castillo Peña"));
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal((true, "Ramón Castillo", "rcastillo@adr.com"), (r.Value!.Vinculado, r.Value.NombreUsuario, r.Value.CorreoUsuario));
+        var chofer = (await db.ChoferesInternos.FindAsync(e.Chofer.ChoferInternoId))!;
+        Assert.Equal((EscenarioCustodia.UsuarioChofer, "Ramón Castillo Peña"), (chofer.UsuarioId!.Value, chofer.NombreCompleto));
+    }
+
+    /// <summary>
+    /// Mientras el chofer tiene envíos a su cargo, cambiar su usuario le daría a otra persona el
+    /// poder de entregar por él.
+    /// </summary>
+    [Fact]
+    public async Task Editar_CambiariaUsuarioConEnviosACargo_Conflicto()
+    {
+        await using var db = EscenarioCustodia.CrearContexto();
+        var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(SistemaEnvios.Domain.Constants.EstadoEnvioCodigos.EnTransito);
+        await AlcancePerfilChoferTests.AsignarAsync(e, envio, e.Chofer, activa: true);
+        await UsuarioChoferAsync(db, "Otra persona", codigo: "EMP-4101");
+
+        var r = await Servicio(db).ActualizarChoferAsync(Editar(e.Chofer));
 
         Assert.Equal(ErrorType.Conflict, r.ErrorType);
-        Assert.Equal("Ese usuario ya está vinculado al chofer Ramón Castillo.", r.Error);
+        Assert.Equal("Ramón Castillo tiene envíos a su cargo. Para cambiar su código o su usuario, primero deben entregarse o pasarse a otro chofer.", r.Error);
+        Assert.Equal(EscenarioCustodia.UsuarioChofer, (await db.ChoferesInternos.FindAsync(e.Chofer.ChoferInternoId))!.UsuarioId);
     }
 
     [Fact]
-    public async Task Vincular_Null_Desvincula()
+    public async Task Editar_ConEnviosACargo_MismoUsuario_SePuede()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         var e = await EscenarioCustodia.CrearAsync(db);
+        var envio = await e.EnvioAsync(SistemaEnvios.Domain.Constants.EstadoEnvioCodigos.EnTransito);
+        await AlcancePerfilChoferTests.AsignarAsync(e, envio, e.Chofer, activa: true);
+        await UsuarioChoferAsync(db, "Ramón Castillo", EscenarioCustodia.UsuarioChofer, codigo: "EMP-4101");
 
-        var r = await Servicio(db).VincularUsuarioAsync(e.Chofer.ChoferInternoId, null);
+        var r = await Servicio(db).ActualizarChoferAsync(Editar(e.Chofer, nombre: "Ramón Castillo Peña"));
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Null((await db.ChoferesInternos.FindAsync(e.Chofer.ChoferInternoId))!.UsuarioId);
+        Assert.Equal(EscenarioCustodia.UsuarioChofer, (await db.ChoferesInternos.FindAsync(e.Chofer.ChoferInternoId))!.UsuarioId);
     }
 
     [Fact]
-    public async Task Vincular_UsuarioQueNoEsChofer_Validacion()
+    public async Task Habilitar_VinculaSiHayCandidato()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         await EscenarioCustodia.CrearAsync(db);
-        var sinUsuario = await ChoferSinUsuarioAsync(db);
+        var chofer = await ChoferSinUsuarioAsync(db, activo: false);
+        var usuario = await UsuarioChoferAsync(db, "Wilkin Rosario", codigo: "EMP-4103");
 
-        var r = await Servicio(db).VincularUsuarioAsync(sinUsuario.ChoferInternoId, Guid.NewGuid());
-
-        Assert.Equal(ErrorType.Validation, r.ErrorType);
-    }
-
-    [Fact]
-    public async Task Disponibles_ExcluyeVinculadosYNoChoferes()
-    {
-        await using var db = EscenarioCustodia.CrearContexto();
-        await EscenarioCustodia.CrearAsync(db);
-        var libre = await UsuarioChoferAsync(db, "Wilkin Rosario");
-        await UsuarioChoferAsync(db, "Ya vinculado", EscenarioCustodia.UsuarioChofer);
-        db.UsuariosReferencia.Add(new UsuarioReferencia
-        {
-            UsuarioExternoId = Guid.NewGuid(), NombreCompleto = "Técnico", EsTecnico = true, Activo = true,
-            FechaUltimaSincronizacion = DateTime.UtcNow
-        });
-        await db.SaveChangesAsync();
-
-        var r = await Servicio(db).ListarUsuariosChoferDisponiblesAsync();
+        var r = await Servicio(db).CambiarChoferActivoAsync(chofer.ChoferInternoId, true);
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal([libre.UsuarioExternoId], r.Value!.Select(x => x.UsuarioId));
+        var guardado = (await db.ChoferesInternos.FindAsync(chofer.ChoferInternoId))!;
+        Assert.Equal((true, usuario.UsuarioExternoId), (guardado.Activo, guardado.UsuarioId!.Value));
     }
 
     [Fact]
@@ -100,27 +154,6 @@ public sealed class VinculoChoferUsuarioTests
         var ramon = r.Value!.Items.Single(x => x.NumeroEmpleado == "EMP-4101");
         Assert.Equal(EscenarioCustodia.UsuarioChofer, ramon.UsuarioId);
         Assert.Equal("Ramón Castillo (AuthManager)", ramon.NombreUsuario);
-    }
-
-    /// <summary>
-    /// Mientras el chofer tiene envíos a su cargo, cambiar o quitar su usuario le daría a otra
-    /// persona el poder de entregar por él (o dejaría el envío sin nadie que pueda entregarlo).
-    /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CambiarUsuario_ConEnviosACargo_Conflicto(bool desvincular)
-    {
-        await using var db = EscenarioCustodia.CrearContexto();
-        var e = await EscenarioCustodia.CrearAsync(db);
-        var envio = await e.EnvioAsync(SistemaEnvios.Domain.Constants.EstadoEnvioCodigos.EnTransito);
-        await AlcancePerfilChoferTests.AsignarAsync(e, envio, e.Chofer, activa: true);
-        var otro = await UsuarioChoferAsync(db, "Wilkin Rosario");
-
-        var r = await Servicio(db).VincularUsuarioAsync(e.Chofer.ChoferInternoId, desvincular ? null : otro.UsuarioExternoId);
-
-        Assert.Equal(ErrorType.Conflict, r.ErrorType);
-        Assert.Equal(EscenarioCustodia.UsuarioChofer, (await db.ChoferesInternos.FindAsync(e.Chofer.ChoferInternoId))!.UsuarioId);
     }
 
     /// <summary>Desactivar a quien tiene envíos los deja varados: nadie podría entregarlos.</summary>
@@ -149,24 +182,36 @@ public sealed class VinculoChoferUsuarioTests
         Assert.True(r.IsSuccess, r.Error);
     }
 
-    private static CatalogoTransporteService Servicio(SistemaEnviosDbContext db) =>
-        new(db, new UnitOfWork(db), FakeUserContext.Global(Admin), AlcanceDePrueba.Crear(db, FakeUserContext.Global(Admin)));
+    internal static CatalogoTransporteService Servicio(SistemaEnviosDbContext db)
+    {
+        var usuario = FakeUserContext.Global(Admin);
+        return new(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario),
+            new VinculoChoferService(db, new UnitOfWork(db), usuario, TimeProvider.System, NullLogger<VinculoChoferService>.Instance));
+    }
 
-    private static async Task<UsuarioReferencia> UsuarioChoferAsync(SistemaEnviosDbContext db, string nombre, Guid? id = null)
+    private static GuardarChoferInternoRequest Editar(ChoferInterno chofer, string? nombre = null, string? codigo = null) => new()
+    {
+        ChoferInternoId = chofer.ChoferInternoId,
+        NombreCompleto = nombre ?? chofer.NombreCompleto,
+        NumeroEmpleado = codigo ?? chofer.NumeroEmpleado
+    };
+
+    private static async Task<UsuarioReferencia> UsuarioChoferAsync(
+        SistemaEnviosDbContext db, string nombre, Guid? id = null, string? codigo = null, string? correo = null)
     {
         var u = new UsuarioReferencia
         {
             UsuarioExternoId = id ?? Guid.NewGuid(), NombreCompleto = nombre, EsChofer = true, Activo = true,
-            FechaUltimaSincronizacion = DateTime.UtcNow
+            NumeroEmpleado = codigo, Correo = correo, FechaUltimaSincronizacion = DateTime.UtcNow
         };
         db.UsuariosReferencia.Add(u);
         await db.SaveChangesAsync();
         return u;
     }
 
-    private static async Task<ChoferInterno> ChoferSinUsuarioAsync(SistemaEnviosDbContext db)
+    private static async Task<ChoferInterno> ChoferSinUsuarioAsync(SistemaEnviosDbContext db, bool activo = true)
     {
-        var c = new ChoferInterno { NombreCompleto = "Wilkin Rosario Núñez", NumeroEmpleado = "EMP-4103", Activo = true };
+        var c = new ChoferInterno { NombreCompleto = "Wilkin Rosario Núñez", NumeroEmpleado = "EMP-4103", Activo = activo };
         db.ChoferesInternos.Add(c);
         await db.SaveChangesAsync();
         return c;

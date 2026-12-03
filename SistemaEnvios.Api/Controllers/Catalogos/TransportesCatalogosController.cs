@@ -28,17 +28,13 @@ public sealed class TransportesCatalogosController(ICatalogoTransporteService se
     public async Task<IActionResult> TipoActivo(int id,[FromBody] CambiarActivoRequest r,CancellationToken ct)=>(await service.CambiarTipoActivoAsync(id,r.Activo,ct)).ToActionResult(this);
     [HttpGet("api/choferes-internos")]
     public async Task<IActionResult> Choferes([FromQuery] ConsultarCatalogoRequest request,CancellationToken ct=default)=>(await service.ListarChoferesAsync(request,ct)).ToActionResult(this);
+    /// <summary>Choferes con el estado de su vínculo a su usuario y los conteos por estado, para la pantalla de la flota.</summary>
+    [HttpGet("api/choferes-internos/gestion")][Authorize(Policy=PermissionNames.TransportesAdministrar)]
+    public async Task<IActionResult> GestionChoferes([FromQuery] ConsultarGestionChoferesRequest request,CancellationToken ct=default)=>(await service.ListarGestionChoferesAsync(request,ct)).ToActionResult(this);
     [HttpPost("api/choferes-internos")][Authorize(Policy=PermissionNames.TransportesAdministrar)]
     public async Task<IActionResult> CrearChofer([FromBody] GuardarChoferInternoRequest r,CancellationToken ct){var x=await service.CrearChoferAsync(r,ct);return x.IsSuccess?StatusCode(201,x.Value):x.ToActionResult(this);}
     [HttpPut("api/choferes-internos/{id:int}")][Authorize(Policy=PermissionNames.TransportesAdministrar)]
     public async Task<IActionResult> ActualizarChofer(int id,[FromBody] GuardarChoferInternoRequest r,CancellationToken ct)=>(await service.ActualizarChoferAsync(new(){ChoferInternoId=id,NombreCompleto=r.NombreCompleto,NumeroEmpleado=r.NumeroEmpleado},ct)).ToActionResult(this);
     [HttpPatch("api/choferes-internos/{id:int}/activo")][Authorize(Policy=PermissionNames.TransportesAdministrar)]
     public async Task<IActionResult> ChoferActivo(int id,[FromBody] CambiarActivoRequest r,CancellationToken ct)=>(await service.CambiarChoferActivoAsync(id,r.Activo,ct)).ToActionResult(this);
-
-    /// <summary>Usuarios que entraron con el rol de chofer y esperan ser vinculados.</summary>
-    [HttpGet("api/choferes-internos/usuarios-disponibles")][Authorize(Policy=PermissionNames.TransportesAdministrar)]
-    public async Task<IActionResult> UsuariosDisponibles(CancellationToken ct)=>(await service.ListarUsuariosChoferDisponiblesAsync(ct)).ToActionResult(this);
-
-    [HttpPut("api/choferes-internos/{id:int}/usuario")][Authorize(Policy=PermissionNames.TransportesAdministrar)]
-    public async Task<IActionResult> VincularUsuario(int id,[FromBody] VincularUsuarioChoferRequest r,CancellationToken ct)=>(await service.VincularUsuarioAsync(id,r.UsuarioId,ct)).ToActionResult(this);
 }

@@ -5,7 +5,6 @@ using SistemaEnvios.Application.DTOs.Custodia;
 using SistemaEnvios.Application.Interfaces.Repositories;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services;
-using SistemaEnvios.Application.Security;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
@@ -54,10 +53,6 @@ public sealed class ChoferService(
         }
         else
         {
-            // Solo quien entra con el permiso del chofer queda en la lista para vincularlo. Antes era
-            // todo el que abría la pantalla; ahora también la consulta quien tiene envios.consultar.
-            if (usuario.Permissions.Contains(PermissionNames.TransportesChofer, StringComparer.OrdinalIgnoreCase))
-                await RegistrarUsuarioChoferAsync(usuarioId, ct);
             chofer = await db.ChoferesInternos.AsNoTracking().FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && x.Activo, ct);
             if (choferInternoId is int pedido && pedido != chofer?.ChoferInternoId)
                 return Fallo("Solo puedes ver tu propia pantalla de chofer.", ErrorType.Forbidden);
@@ -863,43 +858,6 @@ public sealed class ChoferService(
         return Result.Success();
     }
 
-    /// <summary>
-    /// Deja al usuario como chofer en UsuariosReferencia la primera vez que entra, para que el
-    /// administrador de la flota lo encuentre en la lista y lo vincule.
-    /// </summary>
-    private async Task RegistrarUsuarioChoferAsync(Guid usuarioId, CancellationToken ct)
-    {
-        var existente = await db.UsuariosReferencia.FirstOrDefaultAsync(x => x.UsuarioExternoId == usuarioId, ct);
-        var nombre = Recortar(usuario.Name ?? usuario.Email ?? "Chofer sin nombre", 150);
-        if (existente is null)
-        {
-            db.UsuariosReferencia.Add(new UsuarioReferencia
-            {
-                UsuarioExternoId = usuarioId,
-                NombreCompleto = nombre,
-                Correo = usuario.Email is null ? null : Recortar(usuario.Email, 254),
-                EsChofer = true,
-                Activo = true,
-                FechaUltimaSincronizacion = Ahora(),
-                Origen = "AUTHMANAGER"
-            });
-        }
-        else if (!existente.EsChofer)
-        {
-            existente.EsChofer = true;
-            existente.FechaUltimaSincronizacion = Ahora();
-        }
-        else return;
-        try
-        {
-            await unitOfWork.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            // Dos pantallas del mismo chofer entrando a la vez: la otra ya lo registró.
-            db.ChangeTracker.Clear();
-        }
-    }
 
     private async Task<Result> GuardarAsync(CancellationToken ct)
     {
@@ -957,6 +915,4 @@ public sealed class ChoferService(
     /// </summary>
     private IQueryable<EnvioEquipo> PorVerificar(int envioId) => db.EnvioEquipos.Where(x => x.EnvioId == envioId
         && !db.Incidencias.Any(i => i.EnvioEquipoId == x.EnvioEquipoId && i.Tipo == TiposIncidencia.Faltante));
-
-    private static string Recortar(string valor, int largo) => valor.Length <= largo ? valor : valor[..largo];
 }

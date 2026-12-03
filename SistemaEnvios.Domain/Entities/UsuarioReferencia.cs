@@ -6,6 +6,9 @@ public sealed class UsuarioReferencia
     public string NombreCompleto { get; set; } = null!;
     public string? NumeroEmpleado { get; set; }
     public string? Correo { get; set; }
+
+    /// <summary>Cargo que trae el token (claim <c>position</c>). Solo se guarda y se muestra; no decide nada.</summary>
+    public string? Posicion { get; set; }
     public bool EsTecnico { get; set; }
 
     /// <summary>

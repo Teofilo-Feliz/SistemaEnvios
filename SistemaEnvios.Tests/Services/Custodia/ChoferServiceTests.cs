@@ -24,8 +24,12 @@ public sealed class ChoferServiceTests
 {
     private static readonly DatosDispositivo Flota = new("10.1.2.3", "Android Chrome", 19.2221m, -70.5294m);
 
+    /// <summary>
+    /// El chofer se registra al pedir el perfil (inicio de sesión), no al abrir "Mis envíos": aquí
+    /// ni siquiera quien entra con el permiso del chofer queda registrado.
+    /// </summary>
     [Fact]
-    public async Task MisEnvios_UsuarioNuevo_LoRegistraComoChoferNoVinculado()
+    public async Task MisEnvios_YaNoRegistraUsuarios()
     {
         await using var db = EscenarioCustodia.CrearContexto();
         await EscenarioCustodia.CrearAsync(db);
@@ -34,26 +38,6 @@ public sealed class ChoferServiceTests
         var r = await Servicio(db, Chofer(nuevo, "Wilkin Rosario")).ListarMisEnviosAsync();
 
         Assert.True(r.IsSuccess, r.Error);
-        Assert.False(r.Value!.Vinculado);
-        var registrado = await db.UsuariosReferencia.SingleAsync(x => x.UsuarioExternoId == nuevo);
-        Assert.True(registrado.EsChofer);
-        Assert.Equal("Wilkin Rosario", registrado.NombreCompleto);
-    }
-
-    /// <summary>
-    /// "Mis envíos" también lo consulta quien tiene envios.consultar (el superadministrador). Quien no
-    /// entra con el permiso del chofer no queda en la lista de choferes por vincular.
-    /// </summary>
-    [Fact]
-    public async Task MisEnvios_SinPermisoDeChofer_NoLoRegistraComoChofer()
-    {
-        await using var db = EscenarioCustodia.CrearContexto();
-        await EscenarioCustodia.CrearAsync(db);
-        var nuevo = Guid.NewGuid();
-
-        var r = await Servicio(db, new FakeUserContextConNombre(nuevo, "Ana Filial", ["Administrador de Filial"]))
-            .ListarMisEnviosAsync();
-
         Assert.False(r.Value!.Vinculado);
         Assert.False(await db.UsuariosReferencia.AnyAsync(x => x.UsuarioExternoId == nuevo));
     }
@@ -718,14 +702,16 @@ public sealed class ChoferServiceTests
 
 /// <summary>FakeUserContext con nombre, para probar el registro del usuario chofer.</summary>
 internal sealed class FakeUserContextConNombre(
-    Guid usuario, string nombre, IReadOnlyCollection<string> roles, IReadOnlyCollection<string>? permisos = null) : IUserContext
+    Guid usuario, string nombre, IReadOnlyCollection<string> roles, IReadOnlyCollection<string>? permisos = null,
+    string? codigo = null, string? posicion = null) : IUserContext
 {
     public bool IsAuthenticated => true;
     public Guid? UserId => usuario;
     public string? Subject => usuario.ToString();
     public string? Email => null;
     public string? Name => nombre;
-    public string? Position => "Chofer";
+    public string? Position => posicion ?? "Chofer";
+    public string? EmployeeCode => codigo;
     public string? Affiliate => null;
     public int? AffiliateId => null;
     public IReadOnlyCollection<string> Roles => roles;
