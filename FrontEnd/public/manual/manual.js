@@ -81,6 +81,13 @@ const equipo = (si, tipo, det, p) => `<div class="mk-equipo${si?" si":""}"${p?` 
 const kpi = (t, n, p) => `<div class="mk-kpi"${p?` data-p="${p}"`:""}><small>${t}</small><b>${n}</b></div>`;
 const seg = (sel, p) => `<div class="mk-seg"${p?` data-p="${p}"`:""}>${["Recibido","Incompleto","Dañado","Falta"].map(o=>`<span class="${o===sel?(o==="Recibido"?"on":"mal"):""}">${o}</span>`).join("")}</div>`;
 const fila = (cols, celdas, p) => `<div${p?` data-p="${p}"`:""}>${celdas.join("")}</div>`;
+/* Tarjetas como en la app. tono = [color, fondo suave, color del texto del círculo]. */
+const TONO = { azul:null, oscuro:["#324f5d","#dde6eb"], rojo:["#cf4c55","#fdecea"], ambar:["#9a5b00","#fff3dc"], gris:["#58677d","#edf1f5"],
+  blanco:["#dfe4e8","#f7f8f9","var(--ink)"], azulv:["#2e6db4","#e2ecf6"], rojov:["#c0392b","#f8e5e3"] };
+const tarjeta = (tono, circ, titulo, sub, cuerpo, p) => `<div class="mk-tarjeta"${tono?` style="--t:${tono[0]};--ts:${tono[1]}${tono[2]?`;--tt:${tono[2]}`:""}"`:""}${p?` data-p="${p}"`:""}><div class="mk-cab"><span class="mk-circ">${circ}</span><span><b>${titulo}</b><small>${sub}</small></span></div>${cuerpo}</div>`;
+const fichas = (lista) => `<div class="mk-fichas">${lista.map(([t,em])=>`<span class="mk-ficha${em?" em":""}">${em?"⚠ ":""}${t}</span>`).join("")}</div>`;
+const filtros = (lista, p) => `<div class="mk-filtros"${p?` data-p="${p}"`:""}>${lista.map(([t,cls])=>`<span class="${cls||""}">${t}</span>`).join("")}</div>`;
+const buscador = (t) => `<span class="mk-buscar">${t}</span>`;
 const tabla = (cols, cab, filas, p) => `<div class="mk-tabla" style="--cols:${cols}"${p?` data-p="${p}"`:""}><div>${cab.map(c=>`<span>${c}</span>`).join("")}</div>${filas.join("")}</div>`;
 const panelCodigo = (titulo, seed, codigo, p1, p2) => `<div class="mk-card" style="align-items:center;text-align:center"><b>${titulo}</b><div${p1?` data-p="${p1}"`:""}>${qr(seed)}</div><div class="mk-codigo"${p2?` data-p="${p2}"`:""}>${codigo}</div><small style="color:var(--muted)">Vence en 30 min</small></div>`;
 
@@ -130,7 +137,7 @@ const PERFILES = [
    d:"Recibe y revisa los equipos que llegan, prepara los que vuelven a cada filial y administra el inventario de equipos.",
    entra:"Equipos pendientes (Tecnología)", disp:"Computadora y teléfono (para escanear)", mods:["tecnologia","envios","equipos","custodia"]},
   {id:"admin", n:"Administrador", i:"admin", s:"Superadministrador del sistema.",
-   d:"Ve todo el sistema en modo supervisión, vigila la custodia, administra las filiales y ajusta la configuración. No tiene el módulo Filial.",
+   d:"Tiene acceso completo: puede ver y hacer lo de cualquier puesto, vigila la custodia, administra las filiales y ajusta la configuración. No tiene el módulo Filial.",
    entra:"Dashboard operativo", disp:"Computadora", mods:["dashboard","envios","equipos","transportacion","tecnologia","custodia","tramite","catalogos","config"]}
 ];
 
@@ -372,53 +379,68 @@ T.asignarChofer = { t:"Asignar chofer a uno o varios envíos", c:"Cuando Tecnolo
   consejo:"Una salida tiene un tope de envíos (15 si el administrador no lo cambió). Si el chofer no tiene cuenta en el sistema no podrá escanear: confirma en su nombre desde la Recepción del chofer. Si el plan del día es obligatorio y el chofer no tiene plan hoy, el sistema te avisa, pero no te bloquea."};
 
 T.enRuta = { t:"Atender un problema en ruta o cambiar de chofer", c:"Cuando un chofer avisa un problema en el camino.",
-  pasos:["Entra a <q>Envíos en ruta</q>. Las filas en rojo tienen un problema; la columna <q>Último problema</q> dice qué avisó el chofer.",
-         "Si el chofer avisó por teléfono, regístralo con el ícono <q>Registrar un problema</q>: elige <q>Qué pasó</q> y escribe la <q>Descripción</q>.",
+  pasos:["Entra a <q>Envíos en ruta</q>. Cada envío es una tarjeta: azul si va normal, roja si tiene un problema y ámbar si espera a un chofer nuevo. Toca el aviso rojo de arriba para ver solo los que tienen problema.",
+         "Si el chofer avisó por teléfono, pulsa <q>Registrar problema</q> en su tarjeta: elige <q>Qué pasó</q> y escribe la <q>Descripción</q>.",
          "Si el mismo chofer puede seguir, pulsa <q>Sigue el mismo chofer</q>, escribe cómo se resolvió y pulsa <q>Continuar en tránsito</q>.",
-         "Si no, marca los envíos y pulsa <q>Cambiar chofer (N)</q>: elige el <q>Chofer nuevo</q>, <q>Qué pasó</q> y el <q>Motivo del cambio</q>.",
-         "El chofer nuevo debe confirmar en su teléfono. Hasta entonces responde el anterior; la fila dice <q>Esperando a…</q>."],
+         "Si no, pulsa <q>Cambiar chofer</q> en la tarjeta, o marca la casilla de varios envíos y pulsa <q>Cambiar chofer (N)</q>. Elige el <q>Chofer nuevo</q>, <q>Qué pasó</q> y el <q>Motivo del cambio</q>.",
+         "El chofer nuevo debe confirmar en su teléfono. Hasta entonces responde el anterior y la tarjeta queda en ámbar: <q>Esperando a que … confirme</q>."],
   estado:"INCIDENCIA_TRANSPORTACION",
-  pantalla:()=>web("transportacion","Envíos en ruta",`<div class="mk-fila"><div class="mk-h">Envíos en ruta</div>${btn("Cambiar chofer (2)",4)}</div>
-    <div class="mk-aviso" style="background:#fde7e9;color:var(--danger)">2 envíos con un problema en el camino esperan tu decisión.</div>
-    ${tabla("auto 1fr 1.3fr auto",["","Envío","Último problema",""],[fila("",[`<span class="mk-casilla si"></span>`,`<span>ENV-…1040</span>`,`<span>Avería del vehículo · se pinchó una goma</span>`,btn("Sigue el mismo chofer",3,"sec")],1),fila("",[`<span class="mk-casilla si"></span>`,`<span>ENV-…1041</span>`,`<span>Avería del vehículo</span>`,`<span></span>`])])}
-    <div class="mk-card" data-p="5">${campo("Chofer nuevo","Juan Rosario")}${campo("Motivo del cambio","Se dañó el camión en Bonao")}</div>`),
-  consejo:"Solo se puede cambiar a choferes activos que ya tienen su usuario vinculado."};
+  pantalla:()=>web("transportacion","Envíos en ruta",`<div class="mk-h">Envíos en ruta</div>
+    <div class="mk-aviso" data-p="1" style="background:#fdecea;color:#8a1c22">2 envíos con un problema en el camino esperan tu decisión. <u>Ver</u></div>
+    <div class="mk-fila">${buscador("Buscar por envío, chofer, origen o destino…")}${btn("Cambiar chofer (1)",4)}</div>
+    ${filtros([["Todos 5"],["En tránsito 2"],["Con problema 2","rojo on"],["Esperando chofer nuevo 1","ambar"]])}
+    <div class="mk-tarjetas">
+      ${tarjeta(TONO.rojo,"▣","ENV-…1040 <span class=\"mk-casilla si\"></span>","Hacia filial",`<span><b>Sede → Azua</b></span><span>Juan Rosario · <small>Avería del vehículo: se pinchó una goma</small></span><div class="mk-fila">${btn("Sigue el mismo chofer",3)}${btn("Cambiar chofer","","sec")}</div>`)}
+      ${tarjeta(TONO.ambar,"▣","ENV-…1043","Hacia filial",`<span><b>Sede → Baní</b></span><span style="color:#9a5b00;font-weight:700">Esperando a que Alexander Matos confirme.</span>${btn("Ver entrega y QR","","sec")}`,5)}
+      ${tarjeta(TONO.azul,"▣","ENV-…1036","Hacia Tecnología",`<span><b>Santiago → Sede</b></span><div class="mk-fila">${btn("Registrar problema",2,"sec")}${btn("Recibir en su nombre","","sec")}</div>`)}
+    </div>`),
+  consejo:"Solo se puede cambiar a choferes activos que ya tienen su usuario vinculado. «Elegir todos» marca solo las tarjetas que se ven con el filtro puesto."};
 
 T.recibirRespaldo = { t:"Recibir cuando el chofer no puede marcar la entrega", c:"El chofer ya dejó los equipos en la sede, pero no puede marcar «Entregué en la sede».",
   pasos:["Entra a <q>Envíos en ruta</q> y busca el envío.",
-         "Pulsa el ícono <q>Recibir en nombre del chofer</q>.",
+         "Pulsa <q>Recibir en su nombre</q> en la tarjeta del envío.",
          "Escribe <q>¿Por qué no lo marcó el chofer?</q>.",
          "Revisa cada equipo y pulsa <q>Confirmar recepción</q> y <q>Sí, lo recibí</q>."],
   estado:"RECIBIDO_TRANSPORTACION",
   consejo:"Es una vía de respaldo y queda registrada con tu motivo. Lo normal es que el chofer marque la entrega y tú escanees su código."};
 
 T.planDia = { t:"Hacer el plan del día", c:"Cada mañana, o el día antes, para decidir quién sale y adónde.",
-  pasos:["Entra a <q>Plan del día</q> y elige la fecha (hoy o un día futuro).",
+  pasos:["Entra a <q>Plan del día</q> y elige la fecha (hoy o un día futuro). Cada chofer tiene su tarjeta; arriba puedes buscarlo y filtrar por <q>Salen</q>, <q>No salen</q> o <q>Terminaron su ruta</q>.",
          "Para empezar rápido, pulsa <q>Copiar el plan de ayer</q>.",
-         "En cada chofer elige el <q>Vehículo</q> (o <q>— No sale hoy —</q>) y en <q>Ruta de hoy</q> marca las filiales que visitará.",
-         "Pulsa <q>Guardar</q> en cada chofer que cambiaste.",
-         "Cuando un chofer vuelva, pulsa <q>Terminó su ruta</q>: deja de aparecerle a las filiales y su vehículo queda libre. <q>Reabrir</q> lo vuelve a sacar."],
+         "En la tarjeta de cada chofer elige el <q>Vehículo</q> (o <q>No sale hoy</q>). La tarjeta se pinta del color del vehículo.",
+         "Pulsa <q>Elegir filiales</q> y marca las que visitará. Las elegidas se ven como fichas en <q>Ruta</q>.",
+         "Pulsa <q>Guardar</q> en cada tarjeta que dice <q>Sin guardar</q>.",
+         "Cuando un chofer vuelva, pulsa <q>Terminó su ruta</q>: deja de aparecerle a las filiales, su vehículo queda libre y la tarjeta pasa a gris. <q>Reabrir</q> lo vuelve a sacar."],
   pantalla:()=>web("transportacion","Plan del día",`<div class="mk-fila"><div class="mk-h">Plan del día</div>${btn("Copiar el plan de ayer",2,"sec")}</div>
-    <div class="mk-card"><div class="mk-fila">${campo("","Miércoles 3/12/2026",1)}<span class="mk-chip tone-primary">Hoy</span></div>
-    <div class="mk-fila" data-p="3"><span><b>Alexander Matos</b><br><small style="color:var(--muted)">1520</small></span>${campo("Vehículo","L-458392 · Toyota Hilux")}${campo("Ruta de hoy","3 filiales")}</div>
-    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar",4)}${btn("Terminó su ruta",5,"sec")}</div></div>`),
+    <div class="mk-fila" data-p="1">${campo("","Miércoles 3/12/2026")}<span class="mk-chip tone-primary">Hoy</span>${buscador("Buscar por chofer, código o placa…")}</div>
+    ${filtros([["Todos 3","on"],["Salen 2"],["No salen 1"]])}
+    <div class="mk-tarjetas">
+      ${tarjeta(TONO.blanco,"AM","Alexander Matos","Código 1520",`<span class="mk-chip tone-primary">Sin guardar</span><div data-p="3">${campo("Vehículo","L-458392 · Toyota Hilux")}</div><small style="color:var(--muted)">Ruta (3 filiales)</small>${fichas([["Baní"],["Azua"],["San Juan"]])}<div data-p="4">${btn("Elegir filiales","","sec")}</div><div class="mk-fila">${btn("Guardar",5)}${btn("Terminó su ruta",6,"sec")}</div>`)}
+      ${tarjeta(TONO.gris,"JR","Juan Rosario","Código 1533",`${campo("Vehículo","No sale hoy")}<small style="color:var(--muted)">Elige un vehículo para armar su ruta.</small>`)}
+    </div>`),
   consejo:"Un vehículo solo puede ir con un chofer a la vez. Sin vehículo no hay ruta. Los días pasados solo se consultan."};
 
 T.atenderEmergencia = { t:"Atender un viaje de emergencia", c:"Cuando una filial pide un viaje porque hoy no tiene chofer.",
   pasos:["Te llega el aviso <q>Viaje de emergencia solicitado</q>.",
          "En <q>Plan del día</q>, el bloque <q>Solicitudes de viaje de emergencia</q> muestra la filial, el motivo y la hora.",
-         "Agrega esa filial a la <q>Ruta de hoy</q> de un chofer y pulsa <q>Guardar</q>. El aviso se cierra solo y la parada queda marcada <q>Emergencia</q>."],
+         "En la tarjeta de un chofer que sale hoy, pulsa <q>Elegir filiales</q>, marca esa filial y pulsa <q>Guardar</q>. El aviso se cierra solo y la ficha de la filial queda en ámbar como <q>Emergencia</q>."],
   pantalla:()=>web("transportacion","Plan del día",`<div class="mk-h">Plan del día</div>
     <div class="mk-card" data-p="2" style="border-color:var(--warn)"><b>Solicitudes de viaje de emergencia</b><span>Filial Azua · El servidor no enciende · 9:40 a. m.</span><small style="color:var(--muted)">Agrega la filial a la ruta de un chofer: el aviso se cierra solo.</small></div>
-    <div class="mk-card" data-p="3"><div class="mk-fila"><span><b>Juan Rosario</b></span>${campo("Ruta de hoy","Baní, Azua (Emergencia)")}${btn("Guardar")}</div></div>`)};
+    <div class="mk-tarjetas">${tarjeta(TONO.rojov,"JR","Juan Rosario","Código 1533",`<span class="mk-chip tone-warning">Emergencia</span><small style="color:var(--muted)">Ruta (2 filiales)</small>${fichas([["Baní"],["Azua",1]])}<div class="mk-fila">${btn("Elegir filiales","","sec")}${btn("Guardar")}</div>`,3)}</div>`)};
 
 T.vehiculos = { t:"Registrar los vehículos", c:"Cuando entra o sale un vehículo de la flota.",
   pasos:["Entra a <q>Transporte</q>.",
-         "Pulsa <q>Agregar vehículo</q> y llena <q>Placa</q>, <q>Marca</q>, <q>Modelo</q>, <q>Color</q> y <q>Tipo de vehículo</q>.",
-         "Pulsa <q>Crear vehículo</q>. Para corregir uno, pulsa <q>Editar</q>.",
-         "Si un vehículo deja de usarse, pulsa <q>Deshabilitar</q>. No se borra y se puede volver a habilitar."],
+         "Pulsa <q>Agregar vehículo</q> y llena <q>Placa</q>, <q>Marca</q>, <q>Modelo</q>, <q>Color</q> y <q>Tipo de vehículo</q>. En <q>Color</q> escribe el nombre (Blanco, Azul marino, Gris plata…) o elige uno de la lista.",
+         "Pulsa <q>Crear vehículo</q>. Su tarjeta se pinta del color del vehículo. Para corregir uno, pulsa <q>Editar</q>.",
+         "Si un vehículo deja de usarse, pulsa <q>Deshabilitar</q>. No se borra, su tarjeta pasa a gris y se puede volver a habilitar."],
   pantalla:()=>web("transportacion","Transporte",`<div class="mk-fila"><div class="mk-h">Transporte</div>${btn("Agregar vehículo",2)}</div>
-    <div class="mk-fila"><div class="mk-card"><b>L-458392</b><span>Toyota Hilux · Camioneta · Blanco</span><div class="mk-fila">${btn("Editar",3,"sec")}${btn("Deshabilitar",4,"sec")}</div></div><div class="mk-card"><b>EL-03322</b><span>Isuzu NPR · Camión · Blanco</span><div class="mk-fila">${btn("Editar","","sec")}${btn("Deshabilitar","","sec")}</div></div></div>`)};
+    <div class="mk-fila">${buscador("Buscar por placa, marca o modelo…")}</div>
+    ${filtros([["Todos 3","on"],["Activos 2"],["Inactivos 1"]])}
+    <div class="mk-tarjetas">
+      ${tarjeta(TONO.blanco,"🚐","L-458392","Toyota Hilux",`<span>Camioneta · Blanco</span><div class="mk-fila">${btn("Editar",3,"sec")}${btn("Deshabilitar",4,"sec")}</div>`)}
+      ${tarjeta(TONO.rojov,"🚚","EL-03322","Isuzu NPR",`<span>Camión · Rojo</span><div class="mk-fila">${btn("Editar","","sec")}${btn("Deshabilitar","","sec")}</div>`)}
+    </div>`),
+  consejo:"Mientras escribes el color, la muestra a la izquierda del campo enseña cómo se verá la tarjeta. Si queda punteada, ese nombre no se reconoce y la tarjeta queda en el azul del sistema."};
 
 T.choferes = { t:"Agregar un chofer", c:"Cuando entra un chofer nuevo a la flota.",
   pasos:["Entra a <q>Choferes</q> y pulsa <q>Agregar chofer</q>.",
@@ -677,15 +699,19 @@ T.dashboard = { t:"Ver el tablero general", c:"Para conocer el movimiento de env
 
 /* Catálogos */
 T.filiales = { t:"Agregar o editar una filial", c:"Cuando abre un centro nuevo o cambia su nombre.",
-  pasos:["Entra a <q>Catálogos</q> y luego a <q>Filiales</q>.",
-         "En <q>Nuevo centro</q> llena <q>Nombre</q>, <q>Código de centro</q> y <q>Tipo</q>. Si es filial, también el <q>Id en AuthManager</q>.",
-         "Pulsa <q>Crear centro</q>. Para cambiar uno existente, pulsa <q>Editar</q> en su fila y luego <q>Guardar cambios</q>.",
-         "Para que una filial deje de aparecer en envíos nuevos, pulsa <q>Deshabilitar</q>. Los envíos que ya tiene no se tocan."],
+  pasos:["Entra a <q>Catálogos</q> y luego a <q>Filiales</q>. Cada centro tiene su tarjeta; arriba puedes buscar por nombre, código o id de AuthManager y filtrar por <q>Activos</q> o <q>Deshabilitados</q>.",
+         "Pulsa <q>Agregar centro</q>. En la ventana elige el <q>Tipo</q> (Filial o Tecnología) y llena <q>Nombre</q> y <q>Código de centro</q>. Si es filial, también el <q>Id en AuthManager</q>.",
+         "Pulsa <q>Crear centro</q>. Para cambiar uno existente, pulsa <q>Editar</q> en su tarjeta y luego <q>Guardar cambios</q>.",
+         "Para que una filial deje de aparecer en envíos nuevos, pulsa <q>Deshabilitar</q> en su tarjeta. Los envíos que ya tiene no se tocan."],
   pantalla:()=>web("admin","Filiales",`<div class="mk-h">Filiales</div>
-    <div class="mk-card" data-p="2"><b>Nuevo centro</b><div class="mk-fila">${campo("Nombre *","Higüey")}${campo("Código de centro *","HIG")}${campo("Tipo *","Filial")}${campo("Id en AuthManager *","27")}</div></div>
-    <div class="mk-fila" style="justify-content:flex-end">${btn("Crear centro",3)}</div>
-    ${tabla("1fr .6fr .8fr auto",["Nombre","Código","Estado",""],[fila("",[`<span>Santiago</span>`,`<span>STI</span>`,`<span class="mk-chip tone-success">Activo</span>`,`<span style="display:flex;gap:4px">${btn("Editar","","sec")}${btn("Deshabilitar","","sec")}</span>`],4)])}`),
-  consejo:"El Id en AuthManager es lo que permite que los usuarios de esa filial vean sus envíos. No se cambia al editar: lo ajusta Tecnología en la base de datos."};
+    <div class="mk-fila" data-p="1">${buscador("Buscar por nombre, código o id de AuthManager…")}${btn("Agregar centro",2)}</div>
+    ${filtros([["Todos 35","on"],["Activos 34"],["Deshabilitados 1"],["Sin id de AuthManager 1","rojo"]])}
+    <div class="mk-tarjetas">
+      ${tarjeta(TONO.azul,"🏢","Santiago","Código STI",`<span>Filial · AuthManager 12</span><div class="mk-fila">${btn("Editar",3,"sec")}${btn("Deshabilitar",4,"sec")}</div>`)}
+      ${tarjeta(TONO.oscuro,"▦","Tecnología","Código TEC",`<span>Tecnología</span><div class="mk-fila">${btn("Editar","","sec")}${btn("Deshabilitar","","sec")}</div>`)}
+    </div>
+    <div class="mk-card" data-p="2"><b>Agregar centro</b><div class="mk-seg"><span class="on">Filial</span><span>Tecnología</span></div><div class="mk-fila">${campo("Nombre *","Higüey")}${campo("Código de centro *","HIG")}${campo("Id en AuthManager *","27")}</div></div>`),
+  consejo:"El Id en AuthManager es lo que permite que los usuarios de esa filial vean sus envíos. No se cambia al editar: lo ajusta Tecnología en la base de datos. Si aparece el filtro rojo «Sin id de AuthManager», esas filiales no tienen id y sus usuarios no pueden entrar: avísale a Tecnología."};
 
 /* Configuración */
 T.configValores = { t:"Cambiar un tiempo o un límite", c:"Por ejemplo, cuánto dura un código o cuántos envíos lleva una salida.",

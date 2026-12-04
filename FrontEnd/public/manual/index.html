@@ -228,6 +228,21 @@ h2{font-size:28px;letter-spacing:-.01em;margin:0 0 6px}
 .mk-kpi{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
 .mk-kpi small{color:var(--muted);font-size:10.5px}
 .mk-kpi b{font-size:19px}
+/* Tarjetas como en la app: franja y círculo del color de la tarjeta (--t), degradado suave (--ts). */
+.mk-tarjetas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.mk-tarjeta{--t:var(--nav);--ts:var(--soft);background:linear-gradient(135deg,var(--ts) 0,#fff 55%);border:1px solid var(--border);border-left:4px solid var(--t);border-radius:8px;padding:9px;display:flex;flex-direction:column;gap:6px;min-width:0;font-size:11.5px}
+.mk-tarjeta .mk-cab{display:flex;align-items:center;gap:7px;min-width:0}
+.mk-tarjeta .mk-cab small{display:block;color:var(--muted);font-size:10.5px}
+.mk-circ{width:26px;height:26px;border-radius:50%;background:var(--t);color:var(--tt,#fff);display:grid;place-items:center;font-size:10px;font-weight:800;flex:none;box-shadow:0 0 0 3px var(--ts)}
+.mk-fichas{display:flex;flex-wrap:wrap;gap:3px}
+.mk-ficha{border:1px solid var(--border);border-radius:10px;padding:1px 7px;background:#fff;font-size:10.5px}
+.mk-ficha.em{background:var(--warn-bg);border-color:#f0d49a;color:var(--warn);font-weight:700}
+.mk-buscar{flex:1;border:1px solid var(--border);border-radius:5px;padding:5px 8px;background:#fff;color:var(--muted);font-size:11.5px}
+.mk-filtros{display:flex;flex-wrap:wrap;gap:4px}
+.mk-filtros span{border:1px solid var(--border);border-radius:10px;padding:2px 8px;font-size:10.5px;background:#fff}
+.mk-filtros span.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.mk-filtros span.rojo{border-color:#cf4c55;color:#cf4c55}
+.mk-filtros span.ambar{border-color:#9a5b00;color:#9a5b00}
 .mk-seg{display:flex;gap:4px;flex-wrap:wrap}
 .mk-seg span{border:1px solid var(--border);border-radius:5px;padding:4px 7px;font-size:11px;background:#fff;color:var(--muted);font-weight:600}
 .mk-seg span.on{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
@@ -304,6 +319,7 @@ footer{padding:30px 0 50px;color:var(--muted);font-size:14px;border-top:1px soli
   .estados{grid-template-columns:1fr}
   .pantallas dl{grid-template-columns:1fr}
   .pantallas dd{margin-bottom:6px}
+  .mk-tarjetas{grid-template-columns:minmax(0,1fr)}
   .ruta{padding:20px 16px 10px}
   .ruta-linea{display:none}
   .paradas{grid-template-columns:1fr;gap:10px}
