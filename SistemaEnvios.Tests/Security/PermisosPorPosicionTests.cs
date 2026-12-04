@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using SistemaEnvios.Api.Security;
+using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Security;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Infrastructure.Persistence;
@@ -84,6 +85,45 @@ public sealed class PermisosPorPosicionTests
         var dosVeces = await transformacion.TransformAsync(unaVez);
 
         Assert.Single(dosVeces.FindAll("permissions"), x => x.Value == PermissionNames.EnviosConsultar);
+    }
+
+    [Fact]
+    public async Task RolGlobal_TieneTodosLosPermisosAunqueLeFalteLaFila()
+    {
+        await using var db = await CrearContextoAsync(("SuperAdministrador", PermissionNames.EnviosConsultar));
+        db.PerfilesPorPosicion.Add(new PerfilPosicion { Posicion = "SuperAdministrador", Perfil = (byte)PerfilAlcance.Global });
+        await db.SaveChangesAsync();
+
+        var permisos = await TransformarAsync(db, "SuperAdministrador", "");
+
+        Assert.Contains(PermissionNames.TransportesAdministrar, permisos);
+        Assert.Contains(PermissionNames.CatalogosAdministrar, permisos);
+        Assert.Contains(PermissionNames.ParametrosAdministrar, permisos);
+        // No se vuelve chofer: ese permiso lo registraría en la flota al cargar su perfil.
+        Assert.DoesNotContain(PermissionNames.TransportesChofer, permisos);
+    }
+
+    [Fact]
+    public async Task AlcanceGlobalPorPermiso_TambienTieneTodosLosPermisos()
+    {
+        await using var db = await CrearContextoAsync();
+
+        var permisos = await TransformarAsync(db, "Cargo Desconocido", PermissionNames.AlcanceGlobal);
+
+        Assert.Contains(PermissionNames.TransportesAdministrar, permisos);
+        Assert.DoesNotContain(PermissionNames.TransportesChofer, permisos);
+    }
+
+    [Fact]
+    public async Task RolNoGlobal_NoRecibePermisosDeMas()
+    {
+        await using var db = await CrearContextoAsync(("Encargado Transportación", PermissionNames.TransportesConfirmar));
+        db.PerfilesPorPosicion.Add(new PerfilPosicion { Posicion = "Encargado Transportación", Perfil = (byte)PerfilAlcance.Transportacion });
+        await db.SaveChangesAsync();
+
+        var permisos = await TransformarAsync(db, "Encargado Transportación", "");
+
+        Assert.Equal([PermissionNames.TransportesConfirmar], permisos);
     }
 
     private static async Task<string[]> TransformarAsync(SistemaEnviosDbContext db, string rol, string permisos)

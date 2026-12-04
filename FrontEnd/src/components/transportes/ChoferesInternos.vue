@@ -173,7 +173,7 @@ defineExpose({ cargar });
         v-for="c in choferes"
         :key="c.choferInternoId"
         class="tarjeta"
-        :class="{ inactivo: !c.activo }"
+        :class="{ inactivo: !c.activo, conflicto: c.estado === 'Conflicto' }"
       >
         <div class="cabeza">
           <span class="iniciales" aria-hidden="true">{{ iniciales(c.nombreCompleto) }}</span>
@@ -284,8 +284,22 @@ defineExpose({ cargar });
   border-radius: var(--radius);
   background: #fff;
 }
+/* Mismo color que las tarjetas de Filiales, de la paleta institucional: azul pizarra del menú.
+   El conflicto toma el rojo de avisos que ya lleva su etiqueta; deshabilitado pasa a gris. */
+.tarjeta {
+  --tono: var(--nav);
+  --tono-suave: #e6eef2;
+  border-left: 4px solid var(--tono);
+  background: linear-gradient(135deg, var(--tono-suave) 0, #fff 55%);
+}
+.tarjeta.conflicto {
+  --tono: #cf4c55;
+  --tono-suave: #fdecea;
+}
 .tarjeta.inactivo {
-  opacity: 0.6;
+  --tono: #58677d;
+  --tono-suave: #edf1f5;
+  opacity: 0.7;
 }
 .cabeza {
   display: flex;
@@ -305,9 +319,10 @@ defineExpose({ cargar });
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--nav);
+  background: var(--tono);
   color: #fff;
   font-weight: 700;
+  box-shadow: 0 0 0 4px var(--tono-suave);
 }
 .tarjeta small {
   display: block;
@@ -326,7 +341,7 @@ defineExpose({ cargar });
 }
 .dato {
   padding-top: 7px;
-  border-top: 1px solid #eef2f4;
+  border-top: 1px solid color-mix(in srgb, var(--tono) 18%, #fff);
   color: var(--ink);
   font-size: 12px;
   overflow-wrap: anywhere;

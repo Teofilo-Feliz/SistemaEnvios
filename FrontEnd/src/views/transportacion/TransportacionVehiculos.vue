@@ -260,8 +260,18 @@ async function cambiarActivo(v) {
   border-radius: var(--radius);
   background: #fff;
 }
+/* Mismo color que las tarjetas de Filiales, de la paleta institucional: azul pizarra del menú;
+   deshabilitado pasa a gris. */
+.tarjeta {
+  --tono: var(--nav);
+  --tono-suave: #e6eef2;
+  border-left: 4px solid var(--tono);
+  background: linear-gradient(135deg, var(--tono-suave) 0, #fff 55%);
+}
 .tarjeta.inactivo {
-  opacity: 0.6;
+  --tono: #58677d;
+  --tono-suave: #edf1f5;
+  opacity: 0.7;
 }
 .cabeza {
   display: flex;
@@ -282,8 +292,9 @@ async function cambiarActivo(v) {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--nav);
+  background: var(--tono);
   color: #fff;
+  box-shadow: 0 0 0 4px var(--tono-suave);
 }
 .placa {
   font-size: 18px;
@@ -300,7 +311,7 @@ async function cambiarActivo(v) {
   align-items: center;
   gap: 6px 12px;
   padding-top: 7px;
-  border-top: 1px solid #eef2f4;
+  border-top: 1px solid color-mix(in srgb, var(--tono) 18%, #fff);
   color: var(--ink);
   font-size: 12px;
 }

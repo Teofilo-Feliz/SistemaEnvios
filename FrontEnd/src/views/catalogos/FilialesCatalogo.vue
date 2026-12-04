@@ -1,304 +1,373 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { Plus, RefreshCw } from "lucide-vue-next";
-import PageHeader from "@/components/common/PageHeader.vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { Plus, RefreshCw, Search } from "lucide-vue-next";
 import BaseCard from "@/components/common/BaseCard.vue";
+import PageHeader from "@/components/common/PageHeader.vue";
 import Pagination from "@/components/common/Pagination.vue";
+import FilialFormulario from "@/components/catalogos/FilialFormulario.vue";
 import { catalogoService } from "@/services/catalogoService";
-import { aPagina, filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
+import { TIPO_FILIAL, tipoCentro } from "@/utils/centros";
 
-// En la base la tabla se llama Ubicaciones y aqui se les dice filiales: son lo mismo. La
-// pantalla lista todos los centros, incluido Tecnologia, que es el otro extremo de cada envio.
-const TIPO_FILIAL = 1;
-const TIPO_TECNOLOGIA = 2;
-const TIPOS = [
-  { valor: TIPO_FILIAL, etiqueta: "Filial" },
-  { valor: TIPO_TECNOLOGIA, etiqueta: "Tecnología" },
-];
-const nombreTipo = (t) => TIPOS.find((x) => x.valor === t)?.etiqueta || "—";
-
+// En la base la tabla se llama Ubicaciones y aquí se les dice filiales: son lo mismo. La
+// pantalla lista todos los centros, incluido Tecnología, que es el otro extremo de cada envío.
+// Son pocos: se traen todos una vez y la búsqueda, los filtros y las páginas se resuelven aquí.
+// Se deshabilitan, nunca se borran.
 const ui = useUiStore();
-const formulario = ref(null);
-const loading = ref(true);
-const guardando = ref(false);
-const ubicaciones = ref([]);
-const total = ref(0);
+const pageSize = 12; // Cabe completo en 3, 2 y 1 columnas.
+const centros = ref([]);
 const page = ref(1);
-const pageSize = 10;
+const busqueda = ref("");
+const filtro = ref("todos");
+const cargando = ref(true);
+const formularioAbierto = ref(false);
+const enEdicion = ref(null);
 
-// El formulario sirve para crear y para editar: con id, actualiza.
-const form = reactive({
-  ubicacionId: 0,
-  nombre: "",
-  codigoCentro: "",
-  tipo: TIPO_FILIAL,
-  filialExternaId: "",
+// Una filial sin id de AuthManager deja a sus usuarios sin acceso: se marca para corregirla.
+const sinId = (c) => tipoCentro(c.tipo).valor === TIPO_FILIAL && !c.filialExternaId;
+
+const CRITERIOS = {
+  todos: () => true,
+  activos: (c) => c.activo,
+  inactivos: (c) => !c.activo,
+  sinId,
+};
+
+const filtros = computed(() => {
+  const lista = [
+    { clave: "todos", texto: "Todos" },
+    { clave: "activos", texto: "Activos" },
+    { clave: "inactivos", texto: "Deshabilitados" },
+    { clave: "sinId", texto: "Sin id de AuthManager", alerta: true },
+  ].map((f) => ({ ...f, conteo: centros.value.filter(CRITERIOS[f.clave]).length }));
+  // El aviso solo aparece si hay algo que corregir (o si es el filtro que se está mirando).
+  return lista.filter((f) => !f.alerta || f.conteo > 0 || filtro.value === f.clave);
 });
-const editando = computed(() => form.ubicacionId > 0);
-const esFilial = computed(() => Number(form.tipo) === TIPO_FILIAL);
 
-// Solo la filial lleva id de AuthManager; a Tecnologia darselo la meteria dentro del alcance de
-// esa filial. Al cambiar de tipo se limpia para no enviar un valor que el backend rechazaria.
-watch(esFilial, (ahora) => {
-  if (!ahora) form.filialExternaId = "";
+const visibles = computed(() => {
+  const termino = busqueda.value.trim().toLowerCase();
+  return centros.value
+    .filter(CRITERIOS[filtro.value])
+    .filter(
+      (c) =>
+        !termino ||
+        c.nombre.toLowerCase().includes(termino) ||
+        c.codigoCentro.toLowerCase().includes(termino) ||
+        String(c.filialExternaId ?? "").includes(termino),
+    );
+});
+const enPagina = computed(() =>
+  visibles.value.slice((page.value - 1) * pageSize, page.value * pageSize),
+);
+
+// Cambiar de filtro o de búsqueda vuelve a la primera página.
+watch([busqueda, filtro], () => (page.value = 1));
+// Deshabilitar el último de la página con un filtro activo la deja vacía: se va a la última.
+watch(visibles, (lista) => {
+  const ultima = Math.max(1, Math.ceil(lista.length / pageSize));
+  if (page.value > ultima) page.value = ultima;
 });
 
-async function load() {
-  loading.value = true;
+async function cargar() {
+  cargando.value = true;
   try {
     // soloActivos en false: deshabilitar un centro no puede hacerlo desaparecer de la pantalla
     // donde se vuelve a habilitar.
-    const pagina = await catalogoService.locations({
-      soloActivos: false,
-      page: page.value,
-      pageSize,
-    });
-    ubicaciones.value = filas(pagina);
-    total.value = aPagina(pagina).totalItems;
+    centros.value = await catalogoService.allLocations({ soloActivos: false });
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible cargar los centros.", "error");
   } finally {
-    loading.value = false;
+    cargando.value = false;
   }
 }
+onMounted(cargar);
 
-function limpiar() {
-  form.ubicacionId = 0;
-  form.nombre = "";
-  form.codigoCentro = "";
-  form.tipo = TIPO_FILIAL;
-  form.filialExternaId = "";
+function abrirFormulario(centro = null) {
+  enEdicion.value = centro;
+  formularioAbierto.value = true;
+}
+function cerrarFormulario() {
+  formularioAbierto.value = false;
+  enEdicion.value = null;
+}
+async function alGuardar(editado) {
+  cerrarFormulario();
+  ui.notify(editado ? "Centro actualizado." : "Centro creado.", "success");
+  await cargar();
 }
 
-function editar(centro) {
-  form.ubicacionId = centro.ubicacionId;
-  form.nombre = centro.nombre;
-  form.codigoCentro = centro.codigoCentro;
-  form.tipo = centro.tipo;
-  form.filialExternaId = centro.filialExternaId ?? "";
-  // El formulario está arriba del listado: al editar una fila del final se rellenaba fuera de
-  // pantalla y parecía que el botón no hacía nada.
-  formulario.value?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-async function guardar() {
-  const nombre = form.nombre.trim();
-  const codigo = form.codigoCentro.trim();
-  const externa = Number.parseInt(form.filialExternaId, 10);
-
-  if (!nombre || !codigo) return ui.notify("Completa el nombre y el código de centro.", "warning");
-  // El id de AuthManager es lo que ata la filial con sus usuarios: sin el, nadie la alcanza y el
-  // error aparece el dia que alguien de esa filial intenta entrar. Tecnologia no lo lleva.
-  if (esFilial.value && (!Number.isInteger(externa) || externa <= 0))
-    return ui.notify(
-      "El id de AuthManager es obligatorio para una filial y debe ser mayor que cero.",
-      "warning",
-    );
-
-  guardando.value = true;
-  try {
-    const datos = {
-      nombre,
-      codigoCentro: codigo,
-      tipo: Number(form.tipo),
-      filialExternaId: esFilial.value ? externa : null,
-    };
-    if (editando.value) {
-      await catalogoService.updateLocation(form.ubicacionId, {
-        ...datos,
-        ubicacionId: form.ubicacionId,
-      });
-      ui.notify("Centro actualizado.", "success");
-    } else {
-      await catalogoService.createLocation(datos);
-      ui.notify("Centro creado.", "success");
-    }
-    limpiar();
-    await load();
-  } catch (e) {
-    ui.notify(e.userMessage || "No fue posible guardar el centro.", "error");
-  } finally {
-    guardando.value = false;
-  }
-}
-
-async function alternar(centro) {
-  const deshabilitando = centro.activo;
+async function cambiarActivo(c) {
+  const deshabilitando = c.activo;
   const confirmado = await confirmAction({
-    title: `${deshabilitando ? "Deshabilitar" : "Habilitar"} ${escapeHtml(centro.nombre)}`,
+    title: `${deshabilitando ? "Deshabilitar" : "Habilitar"} ${escapeHtml(c.nombre)}`,
     html: deshabilitando
-      ? "<p>Dejará de ofrecerse como origen o destino en envíos nuevos. Los envíos que ya lo referencian no se tocan.</p>"
+      ? "<p>Dejará de ofrecerse como origen o destino en envíos nuevos. Los envíos que ya lo usan no se tocan.</p>"
       : "<p>Volverá a estar disponible para envíos nuevos.</p>",
     confirmText: deshabilitando ? "Deshabilitar" : "Habilitar",
   });
   if (!confirmado) return;
   try {
-    await catalogoService.toggleLocation(centro.ubicacionId, !centro.activo);
+    await catalogoService.toggleLocation(c.ubicacionId, !c.activo);
     ui.notify(deshabilitando ? "Centro deshabilitado." : "Centro habilitado.", "success");
-    await load();
+    await cargar();
   } catch (e) {
     ui.notify(e.userMessage || "No fue posible cambiar el estado del centro.", "error");
   }
 }
-
-onMounted(load);
-watch(page, load);
 </script>
 
 <template>
   <div>
-    <PageHeader title="Filiales" subtitle="Centros del sistema: alta, edición y baja">
-      <button class="btn btn-ghost" :disabled="loading" @click="load">
-        <RefreshCw :size="15" /> Actualizar
-      </button>
-    </PageHeader>
+    <PageHeader title="Filiales" subtitle="Centros del sistema: filiales y Tecnología"
+      ><button class="btn btn-secondary" :disabled="cargando" @click="cargar()">
+        <RefreshCw :size="16" /> Actualizar
+      </button></PageHeader
+    >
+    <BaseCard title="Centros">
+      <div class="barra">
+        <label class="filter-search buscador">
+          <Search :size="16" aria-hidden="true" />
+          <span class="sr-only">Buscar centro</span>
+          <input
+            v-model="busqueda"
+            type="search"
+            placeholder="Buscar por nombre, código o id de AuthManager…"
+          />
+        </label>
+        <button type="button" class="btn btn-primary" @click="abrirFormulario()">
+          <Plus :size="16" /> Agregar centro
+        </button>
+      </div>
+      <div class="chips" role="group" aria-label="Filtrar centros">
+        <button
+          v-for="f in filtros"
+          :key="f.clave"
+          type="button"
+          class="chip"
+          :class="{ activo: filtro === f.clave, alerta: f.alerta }"
+          :aria-pressed="filtro === f.clave"
+          @click="filtro = f.clave"
+        >
+          {{ f.texto }} <b>{{ f.conteo }}</b>
+        </button>
+      </div>
 
-    <div ref="formulario">
-      <BaseCard :title="editando ? `Editar ${form.nombre || 'centro'}` : 'Nuevo centro'">
-        <div class="filial-form">
-          <label>
-            Nombre *
-            <input v-model.trim="form.nombre" class="form-control" placeholder="Santo Domingo" />
-          </label>
-          <label>
-            Código de centro *
-            <input v-model.trim="form.codigoCentro" class="form-control" placeholder="SDQ" />
-          </label>
-          <label>
-            Tipo *
-            <select v-model="form.tipo" class="form-control">
-              <option v-for="t in TIPOS" :key="t.valor" :value="t.valor">{{ t.etiqueta }}</option>
-            </select>
-          </label>
-          <label v-if="esFilial">
-            Id en AuthManager *
-            <input
-              v-model.trim="form.filialExternaId"
-              class="form-control"
-              :class="{ 'input-heredado': editando }"
-              :readonly="editando"
-              inputmode="numeric"
-              placeholder="30"
-              @input="form.filialExternaId = form.filialExternaId.replace(/\D/g, '')"
-            />
-            <small class="field-hint">
-              <template v-if="editando">
-                No se cambia desde aquí: decide qué envíos ve esa filial. Lo ajusta Tecnología
-                directamente en la base.
-              </template>
-              <template v-else>
-                El número que AuthManager envía en el claim <strong>affiliate</strong>. Es lo que
-                permite que los usuarios de esa filial vean sus envíos.
-              </template>
-            </small>
-          </label>
-          <div class="filial-acciones">
-            <button class="btn btn-primary" type="button" :disabled="guardando" @click="guardar">
-              <Plus v-if="!editando" :size="15" />
-              {{ guardando ? "Guardando…" : editando ? "Guardar cambios" : "Crear centro" }}
+      <div v-if="cargando && !centros.length" class="loading-state">Cargando…</div>
+      <div v-else-if="!visibles.length" class="empty-state">
+        {{
+          busqueda.trim() || filtro !== "todos"
+            ? "No hay centros que coincidan con la búsqueda."
+            : "Aún no hay centros registrados."
+        }}
+      </div>
+      <div v-else class="tarjetas" :aria-busy="cargando">
+        <article
+          v-for="c in enPagina"
+          :key="c.ubicacionId"
+          class="tarjeta"
+          :class="[`tono-${tipoCentro(c.tipo).tono}`, { inactivo: !c.activo }]"
+        >
+          <div class="cabeza">
+            <span class="icono" aria-hidden="true">
+              <component :is="tipoCentro(c.tipo).icono" :size="20" />
+            </span>
+            <div>
+              <strong class="nombre">{{ c.nombre }}</strong>
+              <span class="codigo">Código {{ c.codigoCentro }}</span>
+            </div>
+          </div>
+          <div class="dato">
+            <span>{{ tipoCentro(c.tipo).texto }}</span>
+            <span v-if="c.filialExternaId">AuthManager {{ c.filialExternaId }}</span>
+            <span v-else-if="sinId(c)" class="sin-id" title="Sus usuarios no pueden entrar">
+              Sin id de AuthManager
+            </span>
+            <span v-if="!c.activo" class="status-badge tone-neutral">Deshabilitado</span>
+          </div>
+          <div class="acciones">
+            <button type="button" class="btn btn-secondary" @click="abrirFormulario(c)">
+              Editar
             </button>
-            <button v-if="editando" class="btn btn-ghost" type="button" @click="limpiar">
-              Cancelar
+            <button type="button" class="btn btn-secondary" @click="cambiarActivo(c)">
+              {{ c.activo ? "Deshabilitar" : "Habilitar" }}
             </button>
           </div>
-        </div>
-      </BaseCard>
-    </div>
-
-    <BaseCard title="Centros registrados" :padded="false">
-      <div class="table-responsive">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Nombre</th>
-              <th>Código</th>
-              <th>Tipo</th>
-              <th>Id AuthManager</th>
-              <th>Estado</th>
-              <th class="actions-cell">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="loading">
-              <td colspan="6">Cargando…</td>
-            </tr>
-            <tr v-else-if="!ubicaciones.length">
-              <td colspan="6">No hay centros registrados.</td>
-            </tr>
-            <tr v-for="filial in ubicaciones" v-else :key="filial.ubicacionId">
-              <td data-label="Nombre">
-                <span class="cell-strong">{{ filial.nombre }}</span>
-              </td>
-              <td data-label="Código">{{ filial.codigoCentro }}</td>
-              <td data-label="Tipo">{{ nombreTipo(filial.tipo) }}</td>
-              <td data-label="Id AuthManager">
-                <span v-if="filial.filialExternaId">{{ filial.filialExternaId }}</span>
-                <span
-                  v-else-if="filial.tipo === TIPO_FILIAL"
-                  class="filial-sin-mapear"
-                  title="Sus usuarios no podrán entrar"
-                >
-                  sin asignar
-                </span>
-                <span v-else>—</span>
-              </td>
-              <td data-label="Estado">
-                <span class="status-badge" :class="filial.activo ? 'tone-success' : 'tone-neutral'">
-                  <i />{{ filial.activo ? "Activo" : "Deshabilitado" }}
-                </span>
-              </td>
-              <td class="actions-cell" data-label="Acciones">
-                <button class="btn btn-ghost" type="button" @click="editar(filial)">Editar</button>
-                <button class="btn btn-secondary" type="button" @click="alternar(filial)">
-                  {{ filial.activo ? "Deshabilitar" : "Habilitar" }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        </article>
       </div>
+      <Pagination
+        v-if="visibles.length > pageSize"
+        :page="page"
+        :total="visibles.length"
+        :page-size="pageSize"
+        @update:page="page = $event"
+      />
+
+      <FilialFormulario
+        v-if="formularioAbierto"
+        :centro="enEdicion"
+        @guardado="alGuardar"
+        @cerrar="cerrarFormulario"
+      />
     </BaseCard>
-    <Pagination :page="page" :total="total" :page-size="pageSize" @update:page="page = $event" />
   </div>
 </template>
 
 <style scoped>
-.filial-form {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 14px;
-  align-items: start;
-}
-.filial-form label {
+.barra {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-  color: #68758b;
-}
-.filial-acciones {
-  display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
   align-items: center;
-  padding-top: 17px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
-/* Teléfono (la tabla se vuelve tarjetas en main.css): el nombre largo se parte y los dos
-   botones bajan a otra línea si no caben junto a la etiqueta. */
-@media (max-width: 720px) {
-  .data-table td > span:not(.status-badge) {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .data-table td.actions-cell {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
+.buscador {
+  flex: 1;
+  min-width: 180px;
+  height: 36px;
+  background: #fff;
 }
-.filial-sin-mapear {
-  color: #c7535b;
+.buscador input {
+  height: 34px;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: #fff;
+  color: var(--ink);
   font-size: 12px;
+}
+.chip b {
   font-weight: 700;
+}
+.chip:hover:not(.activo) {
+  background: #eef2f4;
+}
+.chip.activo {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+/* El aviso usa el mismo rojo que ya marcaba las filiales sin id. */
+.chip.alerta:not(.activo) {
+  border-color: #c7535b;
+  color: #c7535b;
+}
+.chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.tarjetas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.tarjeta {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+}
+/* Un color por tipo de centro, de la paleta institucional: azul pizarra del menú para filial,
+   el primario (más oscuro) para Tecnología. Deshabilitado pasa a gris. */
+.tarjeta {
+  --tono: var(--nav);
+  --tono-suave: #e6eef2;
+  border-left: 4px solid var(--tono);
+  background: linear-gradient(135deg, var(--tono-suave) 0, #fff 55%);
+}
+.tarjeta.tono-tecnologia {
+  --tono: var(--primary-hover);
+  --tono-suave: #dde6eb;
+}
+.tarjeta.inactivo {
+  --tono: #58677d;
+  --tono-suave: #edf1f5;
+  opacity: 0.7;
+}
+.cabeza {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cabeza > div {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.icono {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--tono);
+  color: #fff;
+  box-shadow: 0 0 0 4px var(--tono-suave);
+}
+.nombre {
+  font-size: 16px;
+  color: var(--ink);
+}
+.codigo {
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.dato {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--tono) 18%, #fff);
+  color: var(--ink);
+  font-size: 12px;
+}
+.sin-id {
+  color: #c7535b;
+  font-weight: 700;
+}
+.status-badge {
+  white-space: normal;
+}
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.acciones .btn {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.pagination {
+  margin-top: 12px;
+}
+@media (max-width: 1023px) {
+  .tarjetas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 599px) {
+  .tarjetas {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

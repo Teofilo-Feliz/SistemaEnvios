@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Security;
 using SistemaEnvios.Infrastructure.Persistence;
 
@@ -30,6 +31,16 @@ public sealed class PermisosPorPosicionTransformation(
         .Select(x => (string)x.GetRawConstantValue()!)
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Todo menos 'transportes.chofer': ese no abre una pantalla sino que identifica a la persona
+    /// como chofer, y al cargar el perfil la registraría en la flota. Global ya consulta la
+    /// pantalla de cualquier chofer sin serlo.
+    /// </summary>
+    private static readonly string[] PermisosDeGlobal = [.. PermisosConocidos
+        .Where(x => !string.Equals(x, PermissionNames.TransportesChofer, StringComparison.OrdinalIgnoreCase))];
+
+    private const byte PerfilGlobal = (byte)PerfilAlcance.Global;
+
     public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
         if (principal.HasClaim(MarcaAplicada, "1")) return principal;
@@ -40,8 +51,15 @@ public sealed class PermisosPorPosicionTransformation(
             .Where(PermisosConocidos.Contains)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var rol in ClavesDeAcceso.Roles(principal))
+        var roles = ClavesDeAcceso.Roles(principal);
+        foreach (var rol in roles)
             permisos.UnionWith(await PermisosDePosicionAsync(rol));
+
+        // El perfil Global es el superadministrador del sistema: tiene todos los permisos, aunque
+        // a su rol le falte alguna fila en PermisosPorPosicion. Así un permiso nuevo no lo deja
+        // fuera de una pantalla hasta que alguien siembre la fila.
+        if (permisos.Contains(PermissionNames.AlcanceGlobal) || await EsGlobalAsync(roles))
+            permisos.UnionWith(PermisosDeGlobal);
 
         if (permisos.Count == 0)
         {
@@ -63,6 +81,20 @@ public sealed class PermisosPorPosicionTransformation(
             destino.AddClaim(new Claim(ClaimPermisos, permiso));
         destino.AddClaim(new Claim(MarcaAplicada, "1"));
         return resultado;
+    }
+
+    /// <summary>Si alguno de los roles está mapeado al perfil Global en PerfilesPorPosicion.</summary>
+    private async Task<bool> EsGlobalAsync(IReadOnlyList<string> roles)
+    {
+        if (roles.Count == 0) return false;
+        var clave = $"rol-global::{string.Join('|', roles.Select(x => x.ToUpperInvariant()).Order())}";
+        if (cache.TryGetValue(clave, out bool cacheado)) return cacheado;
+
+        var esGlobal = await db.PerfilesPorPosicion.AsNoTracking()
+            .AnyAsync(x => roles.Contains(x.Posicion) && x.Perfil == PerfilGlobal);
+
+        cache.Set(clave, esGlobal, VigenciaCache);
+        return esGlobal;
     }
 
     private async Task<IReadOnlyCollection<string>> PermisosDePosicionAsync(string posicion)
