@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import { X } from "lucide-vue-next";
 import { vehiculoService } from "@/services/vehiculoService";
-import { TIPOS_VEHICULO } from "@/utils/vehiculos";
+import { COLORES_VEHICULO, TIPOS_VEHICULO, colorVehiculo } from "@/utils/vehiculos";
 
 // Crear o editar un vehículo. Todo es obligatorio; la placa la normaliza el servidor (sin
 // espacios y en mayúsculas) y aquí ya se ve en mayúsculas.
@@ -23,6 +23,8 @@ const form = reactive({
   tipo: props.vehiculo?.tipo ?? "",
 });
 const editando = computed(() => !!props.vehiculo);
+// La muestra junto al campo: el color con que se pintará la tarjeta, o vacía si no se reconoce.
+const muestra = computed(() => colorVehiculo(form.color)?.tono ?? null);
 
 // El padre lo monta al abrir y lo desmonta al cerrar: se abre como modal en cuanto existe.
 onMounted(() => dialogo.value?.showModal());
@@ -130,14 +132,25 @@ async function guardar() {
       </div>
       <div class="pareja">
         <label
-          >Color *<input
-            v-model="form.color"
-            class="form-control"
-            maxlength="30"
-            placeholder="Ej. Blanco"
-            autocomplete="off"
-            required
-        /></label>
+          >Color *<span class="campo-color"
+            ><i
+              class="muestra"
+              :class="{ vacia: !muestra }"
+              :style="muestra ? { background: muestra } : null"
+              aria-hidden="true"
+            ></i
+            ><input
+              v-model="form.color"
+              class="form-control"
+              maxlength="30"
+              placeholder="Ej. Blanco"
+              list="vehiculo-colores"
+              autocomplete="off"
+              required /></span
+        ></label>
+        <datalist id="vehiculo-colores">
+          <option v-for="c in COLORES_VEHICULO" :key="c.nombre" :value="c.nombre" />
+        </datalist>
         <label
           >Tipo de vehículo *<select v-model="form.tipo" class="form-control" required>
             <option value="" disabled>Selecciona…</option>
@@ -214,6 +227,36 @@ async function guardar() {
 .placa {
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+/* La muestra va dentro del campo, a la izquierda, y cambia mientras se escribe. */
+.campo-color {
+  position: relative;
+  display: block;
+}
+.campo-color .form-control {
+  width: 100%;
+  padding-left: 32px;
+}
+.muestra {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgb(0 0 0 / 0.15);
+  border-radius: 50%;
+  transform: translateY(-50%);
+  transition: background-color 0.15s;
+}
+.muestra.vacia {
+  border-style: dashed;
+  border-color: var(--border);
+  background: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .muestra {
+    transition: none;
+  }
 }
 .pareja {
   display: grid;

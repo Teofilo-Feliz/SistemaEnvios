@@ -9,7 +9,7 @@ import { vehiculoService } from "@/services/vehiculoService";
 import { aPagina } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
 import { confirmAction } from "@/utils/confirm";
-import { tipoVehiculo } from "@/utils/vehiculos";
+import { colorVehiculo, tipoVehiculo } from "@/utils/vehiculos";
 
 // Vehículos de la institución en tarjetas. Se deshabilitan, nunca se borran.
 const ui = useUiStore();
@@ -90,6 +90,22 @@ async function alGuardar() {
   await cargar();
 }
 
+// La tarjeta toma el color del vehículo cuando su nombre se reconoce; si no, queda con el azul
+// institucional. Deshabilitado sigue en gris, pero el puntito conserva el color real.
+function estiloColor(v) {
+  const c = colorVehiculo(v.color);
+  if (!c) return {};
+  const punto = { "--punto": c.tono };
+  if (!v.activo) return punto;
+  return {
+    ...punto,
+    "--tono": c.tono,
+    "--tono-suave": `color-mix(in srgb, ${c.tono} 16%, #fff)`,
+    // Sobre un color claro (blanco, amarillo, plata) el ícono blanco no se lee.
+    "--tinta": c.claro ? "var(--ink)" : "#fff",
+  };
+}
+
 async function cambiarActivo(v) {
   if (
     !(await confirmAction({
@@ -154,6 +170,7 @@ async function cambiarActivo(v) {
           :key="v.vehiculoId"
           class="tarjeta"
           :class="{ inactivo: !v.activo }"
+          :style="estiloColor(v)"
         >
           <div class="cabeza">
             <span class="icono" aria-hidden="true">
@@ -260,8 +277,8 @@ async function cambiarActivo(v) {
   border-radius: var(--radius);
   background: #fff;
 }
-/* Mismo color que las tarjetas de Filiales, de la paleta institucional: azul pizarra del menú;
-   deshabilitado pasa a gris. */
+/* Por defecto, el azul pizarra institucional, como Filiales y Choferes. Si el color del vehículo
+   se reconoce, estiloColor() lo sustituye por la pintura del vehículo. Deshabilitado, gris. */
 .tarjeta {
   --tono: var(--nav);
   --tono-suave: #e6eef2;
@@ -293,7 +310,7 @@ async function cambiarActivo(v) {
   height: 40px;
   border-radius: 50%;
   background: var(--tono);
-  color: #fff;
+  color: var(--tinta, #fff);
   box-shadow: 0 0 0 4px var(--tono-suave);
 }
 .placa {
@@ -321,14 +338,14 @@ async function cambiarActivo(v) {
   gap: 5px;
   overflow-wrap: anywhere;
 }
-/* Puntito neutro: el nombre del color es texto libre y no se pinta fuera de la paleta. */
+/* Muestra del color del vehículo; blanco con borde si el nombre no se reconoce. */
 .punto {
   flex: none;
   width: 10px;
   height: 10px;
   border: 1px solid var(--border);
   border-radius: 50%;
-  background: #fff;
+  background: var(--punto, #fff);
 }
 .status-badge {
   white-space: normal;
