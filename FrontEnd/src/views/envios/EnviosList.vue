@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { Plus, RefreshCw } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
@@ -22,6 +22,7 @@ import {
 } from "@/composables/useFiltroAvanzado";
 
 const router = useRouter();
+const route = useRoute();
 const ui = useUiStore();
 const auth = useAuthStore();
 const loading = ref(true);
@@ -48,7 +49,25 @@ const alcanceTexto = computed(() => {
 });
 const states = ref([]);
 const transportTypes = ref([]);
-const { buscar, limpiar, parametroFiltro } = useFiltroAvanzado({ page, cargar: () => load() });
+// Acceso directo desde el tablero de Transportación (?estado=RECIBIDO_TRANSPORTACION): abre la
+// lista ya filtrada por esa etapa.
+const { buscar, limpiar, parametroFiltro } = useFiltroAvanzado({
+  page,
+  cargar: () => load(),
+  inicial: route.query.estado
+    ? {
+        logic: "AND",
+        rules: [
+          {
+            type: "rule",
+            field: "estadoCodigo",
+            operator: "equals",
+            value: String(route.query.estado),
+          },
+        ],
+      }
+    : null,
+});
 const columns = [
   { key: "number", label: "Número", sortable: true },
   { key: "origin", label: "Origen", sortable: true },

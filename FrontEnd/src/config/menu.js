@@ -61,7 +61,6 @@ export const GRUPOS = [
         to: "/transportacion/en-ruta",
         permission: "transportes.gestionar",
       },
-      { label: "Operaciones", to: "/transportacion/operaciones" },
       {
         label: "Asignar chofer a envíos",
         to: "/transportacion/nuevo",

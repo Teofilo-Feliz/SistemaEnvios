@@ -62,7 +62,7 @@ function qr(seed){
 /* El menú lateral que ve cada puesto (config/menu.js). */
 const MENU = {
   filial:[["Dashboard"],["Filial",1],["Crear envío"],["Mis envíos"],["Recibir envíos"],["Mis equipos"]],
-  transportacion:[["Dashboard"],["Transportación",1],["Recepción del chofer"],["Envíos en ruta"],["Operaciones"],["Asignar chofer a envíos"],["Transporte"],["Choferes"],["Plan del día"],["Vista del chofer"],["Historial de los choferes"],["Custodia",1],["Monitor de custodia"]],
+  transportacion:[["Dashboard"],["Transportación",1],["Recepción del chofer"],["Envíos en ruta"],["Asignar chofer a envíos"],["Transporte"],["Choferes"],["Plan del día"],["Vista del chofer"],["Historial de los choferes"],["Custodia",1],["Monitor de custodia"]],
   tecnologia:[["Dashboard"],["Tecnología",1],["Notificaciones"],["Nuevo envío a filial"],["Por recibir"],["En revisión"],["Revisados"],["Equipos en Tecnología"],["Incidencias"],["Envíos",1],["Equipos",1],["Custodia",1]],
   equipos:[["Dashboard"],["Envíos",1],["Equipos",1],["Todos los equipos"],["Registrar equipo"],["Descarte de equipos"],["Tecnología",1],["Custodia",1]],
   envios:[["Dashboard"],["Envíos",1],["Todos los envíos"],["Crear envío"],["Equipos",1],["Transportación",1],["Tecnología",1]],
@@ -442,8 +442,7 @@ T.vistaChofer = { t:"Ver lo que tiene un chofer y su historial", c:"Para saber q
 
 T.seguimientoTransp = { t:"Seguir la operación del día", c:"Para ver qué está pendiente en cada etapa.",
   pasos:["En <q>Dashboard</q> ves los envíos por etapa: <q>Filial → Tecnología</q> y <q>Tecnología → Filial</q>. Si hay alertas de custodia, salen arriba en rojo.",
-         "Toca un mosaico para abrir la lista de esos envíos.",
-         "En <q>Operaciones</q> filtras todos los envíos de Transportación por estado, origen, destino o dirección."],
+         "Toca un mosaico para abrir la pantalla donde se trabajan esos envíos: <q>Recepción del chofer</q>, <q>Envíos en ruta</q> o <q>Asignar chofer a envíos</q>."],
   pantalla:()=>web("transportacion","Dashboard",`<div class="mk-h">Dashboard de Transportación</div>
     <div class="mk-card" data-p="1"><b>Filial → Tecnología</b><div class="mk-fila">${kpi("Entregados al chofer, sin confirmar",1)}${kpi("En tránsito a Tecnología",4)}${kpi("Entregados por el chofer, por confirmar",2)}</div></div>
     <div class="mk-card"><b>Tecnología → Filial</b><div class="mk-fila">${kpi("Esperan asignación de chofer",3,2)}${kpi("En tránsito a la filial",2)}</div></div>`)};
@@ -739,7 +738,7 @@ const MODULOS = [
   { id:"transportacion", n:"Transportación", i:"transportacion", s:"Sede, choferes, flota y plan del día.",
     resumen:"Transportación recibe en la sede lo que traen los choferes, asigna choferes a los envíos que vuelven a las filiales, atiende los problemas en ruta y organiza la flota y el plan de cada día.",
     quien:"Transportación y Administrador",
-    pantallas:[["Dashboard","Envíos por etapa en las dos direcciones."],["Recepción del chofer","Entregas por confirmar en la sede y envíos que el chofer no ha confirmado."],["Envíos en ruta","Lo que va en camino: problemas y cambios de chofer."],["Operaciones","Lista filtrable de todos los envíos de Transportación."],["Asignar chofer a envíos","Envíos que esperan chofer, agrupados por destino."],["Transporte","Vehículos de la institución."],["Choferes","Choferes internos y su vínculo con LogiTrack."],["Plan del día","Con qué vehículo sale cada chofer y qué filiales visita."],["Vista del chofer","Lo que tiene un chofer ahora, solo consulta."],["Historial de los choferes","Entregas terminadas por fecha y chofer."]],
+    pantallas:[["Dashboard","Envíos por etapa en las dos direcciones."],["Recepción del chofer","Entregas por confirmar en la sede y envíos que el chofer no ha confirmado."],["Envíos en ruta","Lo que va en camino: problemas y cambios de chofer."],["Asignar chofer a envíos","Envíos que esperan chofer, agrupados por destino."],["Transporte","Vehículos de la institución."],["Choferes","Choferes internos y su vínculo con LogiTrack."],["Plan del día","Con qué vehículo sale cada chofer y qué filiales visita."],["Vista del chofer","Lo que tiene un chofer ahora, solo consulta."],["Historial de los choferes","Entregas terminadas por fecha y chofer."]],
     tareas:["recibirSede","asignarChofer","enRuta","confirmarNombre","recibirRespaldo","planDia","atenderEmergencia","choferes","vehiculos","vistaChofer","seguimientoTransp"]},
   { id:"chofer", n:"Chofer (teléfono)", i:"chofer", s:"Recibir con QR y entregar con código.",
     resumen:"El chofer usa una pantalla de teléfono sin menú. Ve solo lo que tiene asignado: lo que debe confirmar, lo que lleva a su cargo y lo que entregó y espera que le reciban.",

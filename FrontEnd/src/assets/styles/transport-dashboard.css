@@ -129,6 +129,17 @@
   border-radius: 6px;
   font-size: 12px;
 }
+.transport-open-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+.transport-open-links .transport-open-button {
+  flex: 1;
+  min-width: 140px;
+  margin-top: 0;
+}
 .transport-open-button {
   display: flex;
   align-items: center;

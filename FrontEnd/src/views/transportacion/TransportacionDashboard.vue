@@ -17,6 +17,7 @@ import { envioService } from "@/services/envioService";
 import { dashboardService } from "@/services/dashboardService";
 import { filas } from "@/services/paginacion";
 import { useUiStore } from "@/stores/uiStore";
+import { useAuthStore } from "@/stores/authStore";
 import "@/assets/styles/transport-dashboard.css";
 import TransportationStageCard from "@/components/transportation/TransportationStageCard.vue";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
@@ -24,6 +25,7 @@ import { ESTRATEGIA_PRIVADA } from "@/utils/transport";
 
 const router = useRouter();
 const ui = useUiStore();
+const auth = useAuthStore();
 const loading = ref(true);
 // Los totales los cuenta la base y llegan ya sumados: la pantalla no recibe envíos para
 // contarlos por su cuenta, que era lo que obligaba a descargar la tabla completa.
@@ -46,21 +48,26 @@ const flujoDesdeFilial = computed(() => [
     title: "Entregados al chofer, sin confirmar",
     icon: PackageCheck,
     value: contar("ENTREGADO_CHOFER", HACIA_TECNOLOGIA),
+    to: "/transportacion/recepcion-chofer",
+    permiso: "transportes.confirmar",
   },
   {
     code: "EN_TRANSITO",
     title: "En tránsito a Tecnología",
     icon: Truck,
     value: contar("EN_TRANSITO", HACIA_TECNOLOGIA),
+    to: "/transportacion/en-ruta",
+    permiso: "transportes.gestionar",
   },
   {
     // El chofer dice que lo dejó en la sede; sigue a su cargo hasta que Transportación lo
-    // confirme. Lleva a la bandeja donde se confirma, no a la lista de operaciones.
+    // confirme. Lleva a la bandeja donde se confirma.
     code: "PENDIENTE_RECEPCION_TRANSPORTACION",
     title: "Entregados por el chofer, por confirmar",
     icon: ClipboardCheck,
     value: contar("PENDIENTE_RECEPCION_TRANSPORTACION"),
     to: "/transportacion/recepcion-chofer",
+    permiso: "transportes.confirmar",
   },
   {
     code: "RECIBIDO_TRANSPORTACION",
@@ -77,12 +84,16 @@ const flujoDesdeTecnologia = computed(() => [
     title: "Esperan asignación de chofer",
     icon: UserRound,
     value: contar("EN_TRANSPORTACION"),
+    to: "/transportacion/nuevo",
+    permiso: "transportes.gestionar",
   },
   {
     code: "EN_TRANSITO",
     title: "En tránsito a la filial",
     icon: Send,
     value: contar("EN_TRANSITO", 2),
+    to: "/transportacion/en-ruta",
+    permiso: "transportes.gestionar",
   },
 ]);
 
@@ -141,9 +152,11 @@ async function load() {
   }
 }
 
+// Cada etapa abre la pantalla donde se trabaja. Si no hay una (En punto logístico) o el usuario
+// no tiene el permiso de esa pantalla, abre la lista de Envíos filtrada por la etapa.
 function open(stage) {
-  if (stage.to) return router.push(stage.to);
-  router.push({ path: "/transportacion/operaciones", query: { estado: stage.code } });
+  if (stage.to && (!stage.permiso || auth.can(stage.permiso))) return router.push(stage.to);
+  router.push({ path: "/envios", query: { estado: stage.code } });
 }
 
 onMounted(load);
@@ -214,9 +227,22 @@ useRefrescoAlVolver(load);
           {{ pendientes }} envío{{ pendientes === 1 ? "" : "s" }} esperando a Transportación
         </div>
         <p v-else>Nada pendiente por ahora.</p>
-        <RouterLink class="transport-open-button" to="/transportacion/operaciones">
-          Abrir centro de operaciones
-        </RouterLink>
+        <div class="transport-open-links">
+          <RouterLink
+            v-if="auth.can('transportes.confirmar')"
+            class="transport-open-button"
+            to="/transportacion/recepcion-chofer"
+          >
+            Recepción del chofer
+          </RouterLink>
+          <RouterLink
+            v-if="auth.can('transportes.gestionar')"
+            class="transport-open-button"
+            to="/transportacion/nuevo"
+          >
+            Asignar chofer
+          </RouterLink>
+        </div>
       </div>
     </div>
   </div>

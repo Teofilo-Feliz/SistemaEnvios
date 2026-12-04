@@ -200,12 +200,9 @@ const routes = [
         component: () => import("@/views/transportacion/TransportacionRecibirChofer.vue"),
         meta: { permission: "transportes.confirmar" },
       },
-      {
-        path: "transportacion/operaciones",
-        name: "transportacion-operations",
-        component: () => import("@/views/transportacion/TransportacionView.vue"),
-        meta: { permission: "envios.consultar" },
-      },
+      // "Operaciones" se quitó: repetía lo que ya hacen el tablero, Recepción del chofer, En ruta
+      // y Asignar chofer. La ruta vieja lleva al tablero para no romper enlaces guardados.
+      { path: "transportacion/operaciones", redirect: "/transportacion" },
       {
         path: "transportacion/nuevo",
         name: "transportacion-create",
