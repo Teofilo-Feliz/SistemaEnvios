@@ -11,6 +11,7 @@ import { useAvisoDeNuevas } from "@/composables/useAvisoDeNuevas";
 import { CHEQUEO_TELEFONO_MS, useChequeoDeCampana } from "@/composables/useChequeoDeCampana";
 import { useUiStore } from "@/stores/uiStore";
 import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
+import BotonManual from "@/components/common/BotonManual.vue";
 import PanelAvisos from "@/components/tramite/PanelAvisos.vue";
 import ToastContainer from "@/components/common/ToastContainer.vue";
 import "@/assets/styles/pantalla-movil.css";
@@ -108,6 +109,7 @@ onBeforeUnmount(() => {
       >
         <ArrowLeft :size="18" />
       </router-link>
+      <BotonManual variante="movil" />
       <!-- El contador usa la misma clase que la campana del menú principal (notification-button). -->
       <button
         type="button"

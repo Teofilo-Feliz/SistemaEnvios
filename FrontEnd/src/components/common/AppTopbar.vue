@@ -11,6 +11,7 @@ import { useChequeoDeCampana } from "@/composables/useChequeoDeCampana";
 import { destinoDeVarias, destinoNotificacion } from "@/utils/destinoNotificacion";
 import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
 import AppBreadcrumb from "./AppBreadcrumb.vue";
+import BotonManual from "./BotonManual.vue";
 import NotificationDropdown from "./NotificationDropdown.vue";
 import UserMenu from "./UserMenu.vue";
 
@@ -136,6 +137,8 @@ onBeforeUnmount(() => {
       /><kbd>⌘ K</kbd>
     </form>
     <div class="topbar-actions">
+      <!-- Junto a la campana: es donde el usuario ya mira cuando busca ayuda o avisos. -->
+      <BotonManual />
       <div ref="notificationsWrap" class="dropdown-wrap">
         <button
           class="icon-btn notification-button"

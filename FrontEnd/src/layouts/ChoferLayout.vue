@@ -4,6 +4,7 @@ import logoIcono from "@/assets/img/rehabilitacion-icono.webp";
 import logoTexto from "@/assets/img/rehabilitacion-texto-blanco.png";
 import { useAuthStore } from "@/stores/authStore";
 import ToastContainer from "@/components/common/ToastContainer.vue";
+import BotonManual from "@/components/common/BotonManual.vue";
 import "@/assets/styles/pantalla-movil.css";
 
 // Pantalla para la flota del chofer: una columna, botones grandes y sin menú lateral. Todo lo
@@ -19,6 +20,7 @@ const auth = useAuthStore();
         <img class="chofer-marca-texto" :src="logoTexto" alt="" />
       </router-link>
       <span class="chofer-nombre">{{ auth.displayName }}</span>
+      <BotonManual variante="movil" />
       <button type="button" class="chofer-salir" @click="auth.logout">
         <LogOut :size="18" /><span class="sr-only">Cerrar sesión</span>
       </button>
