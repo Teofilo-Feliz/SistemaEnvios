@@ -1,7 +1,7 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import Swal from "sweetalert2";
-import { AlertTriangle, CalendarDays, Copy, RefreshCw } from "lucide-vue-next";
+import { AlertTriangle, CalendarDays, Copy, RefreshCw, Search } from "lucide-vue-next";
 import BaseCard from "@/components/common/BaseCard.vue";
 import PageHeader from "@/components/common/PageHeader.vue";
 import { planDiaService } from "@/services/planDiaService";
@@ -10,7 +10,7 @@ import { catalogoService } from "@/services/catalogoService";
 import { useUiStore } from "@/stores/uiStore";
 import { confirmAction, escapeHtml } from "@/utils/confirm";
 import { horaRD, partesDelDia } from "@/utils/fechas";
-import { tipoVehiculo } from "@/utils/vehiculos";
+import { colorVehiculo, tipoVehiculo } from "@/utils/vehiculos";
 
 // Plan del día: con qué vehículo sale cada chofer y qué filiales visita. Hoy y días futuros se
 // editan fila por fila; los pasados solo se consultan. El día inicial lo dice el servidor (RD).
@@ -32,6 +32,8 @@ const filas = computed(() => plan.value?.filas ?? []);
 // para hoy; se cierran solos cuando la filial entra en la ruta de un chofer.
 const solicitudes = computed(() => (esHoy.value ? (plan.value?.solicitudesAbiertas ?? []) : []));
 const esFilial = (x) => x.tipo === 1 || x.tipo === "Filial";
+const busqueda = ref("");
+const filtro = ref("todos");
 
 const ordenarIds = (ids) => [...ids].sort((a, b) => a - b);
 const vehiculoDelBorrador = (b) => (b.vehiculoId === "" ? null : Number(b.vehiculoId));
@@ -107,11 +109,89 @@ function opcionesVehiculo(fila) {
   return opciones;
 }
 
-function iconoVehiculo(fila) {
+// El vehículo elegido en el borrador (lo que se ve, aunque no se haya guardado).
+function vehiculoElegido(fila) {
   const id = vehiculoDelBorrador(borradores[fila.choferInternoId] ?? { vehiculoId: "" });
-  const v = vehiculos.value.find((x) => x.vehiculoId === id);
+  return id == null ? null : (vehiculos.value.find((x) => x.vehiculoId === id) ?? null);
+}
+
+function iconoVehiculo(fila) {
+  const v = vehiculoElegido(fila);
   return v ? tipoVehiculo(v.tipo).icono : null;
 }
+
+/** Iniciales de las dos primeras palabras del nombre. */
+function iniciales(nombre) {
+  return (nombre ?? "")
+    .trim()
+    .split(/s+/)
+    .slice(0, 2)
+    .map((p) => p.charAt(0))
+    .join("")
+    .toUpperCase();
+}
+
+// La tarjeta se pinta con el color del vehículo con que sale, como en Vehículos. Sin color
+// reconocido queda el azul institucional (CSS); si no sale, terminó o el chofer está inactivo,
+// gris (CSS, por clase).
+function estiloFila(fila) {
+  if (fila.terminoRuta || !fila.choferActivo || sinVehiculo(fila)) return {};
+  const c = colorVehiculo(vehiculoElegido(fila)?.color);
+  if (!c) return {};
+  return {
+    "--tono": c.tono,
+    "--tono-suave": `color-mix(in srgb, ${c.tono} 16%, #fff)`,
+    "--tinta": c.claro ? "var(--ink)" : "#fff",
+  };
+}
+
+// Las paradas elegidas en el borrador, en el orden de la lista de filiales, para mostrarlas como
+// fichas sin abrir el desplegable.
+function paradas(fila) {
+  const elegidas = new Set(borradores[fila.choferInternoId]?.ubicacionIds ?? []);
+  return opcionesFiliales(fila).filter((o) => elegidas.has(o.id));
+}
+
+const CRITERIOS = {
+  todos: () => true,
+  salen: (f) => !!f.vehiculoId && !f.terminoRuta,
+  noSalen: (f) => !f.vehiculoId && !f.terminoRuta,
+  terminaron: (f) => f.terminoRuta,
+  emergencia: (f) => conEmergencia(f),
+};
+const filtros = computed(() =>
+  [
+    { clave: "todos", texto: "Todos" },
+    { clave: "salen", texto: "Salen" },
+    { clave: "noSalen", texto: "No salen" },
+    { clave: "terminaron", texto: "Terminaron su ruta" },
+    { clave: "emergencia", texto: "Emergencia", alerta: true },
+  ]
+    .map((f) => ({ ...f, conteo: filas.value.filter(CRITERIOS[f.clave]).length }))
+    // Emergencia y Terminaron solo aparecen si hay alguno (o si es el filtro que se está mirando).
+    .filter(
+      (f) =>
+        !["emergencia", "terminaron"].includes(f.clave) || f.conteo > 0 || filtro.value === f.clave,
+    ),
+);
+const visibles = computed(() => {
+  const termino = busqueda.value.trim().toLowerCase();
+  return filas.value.filter(CRITERIOS[filtro.value]).filter(
+    (f) =>
+      !termino ||
+      f.nombreChofer.toLowerCase().includes(termino) ||
+      String(f.numeroEmpleado ?? "")
+        .toLowerCase()
+        .includes(termino) ||
+      String(f.placa ?? "")
+        .toLowerCase()
+        .includes(termino),
+  );
+});
+// Un filtro que se queda vacío (p. ej., Emergencia al atender la última) vuelve a Todos.
+watch(filtros, (lista) => {
+  if (!lista.some((f) => f.clave === filtro.value)) filtro.value = "todos";
+});
 
 function opcionesFiliales(fila) {
   const opciones = filiales.value.map((f) => ({ id: f.ubicacionId, nombre: f.nombre }));
@@ -129,11 +209,6 @@ const conEmergencia = (fila) => fila.esEmergencia || fila.ruta.some((r) => r.esE
 const soloLectura = (fila) => !editable.value || fila.terminoRuta || !fila.choferActivo;
 const sinVehiculo = (fila) => borradores[fila.choferInternoId]?.vehiculoId === "";
 
-function resumenRuta(fila) {
-  const n = borradores[fila.choferInternoId]?.ubicacionIds.length ?? 0;
-  return n === 1 ? "1 filial" : `${n} filiales`;
-}
-
 function cambio(fila) {
   const b = borradores[fila.choferInternoId];
   if (!b) return false;
@@ -148,10 +223,6 @@ const hayCambios = computed(() => filas.value.some((f) => !soloLectura(f) && cam
 function alCambiarVehiculo(fila) {
   const b = borradores[fila.choferInternoId];
   if (b.vehiculoId === "") b.ubicacionIds = [];
-}
-
-function abrirRuta(evento, fila) {
-  if (sinVehiculo(fila)) evento.preventDefault();
 }
 
 function reemplazar(nueva) {
@@ -336,29 +407,74 @@ async function reabrir(fila) {
           <Copy :size="16" /> Copiar el plan de ayer
         </button>
       </div>
+      <div class="barra">
+        <label class="filter-search buscador">
+          <Search :size="16" aria-hidden="true" />
+          <span class="sr-only">Buscar chofer</span>
+          <input
+            v-model="busqueda"
+            type="search"
+            placeholder="Buscar por chofer, código o placa…"
+          />
+        </label>
+      </div>
+      <div class="chips" role="group" aria-label="Filtrar choferes">
+        <button
+          v-for="f in filtros"
+          :key="f.clave"
+          type="button"
+          class="chip"
+          :class="{ activo: filtro === f.clave, alerta: f.alerta }"
+          :aria-pressed="filtro === f.clave"
+          @click="filtro = f.clave"
+        >
+          {{ f.texto }} <b>{{ f.conteo }}</b>
+        </button>
+      </div>
       <p v-if="plan && !editable" class="aviso">Los días pasados solo se consultan.</p>
 
       <div v-if="cargando && !plan" class="loading-state">Cargando…</div>
       <div v-else-if="!filas.length" class="empty-state">No hay choferes activos.</div>
-      <div v-else class="filas" :aria-busy="cargando">
+      <div v-else-if="!visibles.length" class="empty-state">
+        No hay choferes que coincidan con la búsqueda.
+      </div>
+      <div v-else class="tarjetas" :aria-busy="cargando">
         <article
-          v-for="fila in filas"
+          v-for="fila in visibles"
           :key="fila.choferInternoId"
-          class="fila"
-          :class="{ terminada: fila.terminoRuta }"
+          class="tarjeta"
+          :class="{
+            apagada: fila.terminoRuta || !fila.choferActivo || sinVehiculo(fila),
+            terminada: fila.terminoRuta,
+          }"
+          :style="estiloFila(fila)"
         >
-          <div class="chofer">
-            <strong>{{ fila.nombreChofer }}</strong>
-            <span class="codigo">{{ fila.numeroEmpleado }}</span>
-            <div class="etiquetas">
-              <span v-if="conEmergencia(fila)" class="status-badge tone-warning">Emergencia</span>
-              <span v-if="!fila.choferActivo" class="status-badge tone-neutral">Inactivo</span>
-              <span v-if="fila.terminoRuta" class="status-badge tone-neutral"
-                >Terminó su ruta<template v-if="fila.fechaTerminoRuta">
-                  · {{ horaRD(fila.fechaTerminoRuta) }}</template
-                ></span
-              >
+          <div class="cabeza">
+            <span class="iniciales" aria-hidden="true">{{ iniciales(fila.nombreChofer) }}</span>
+            <div>
+              <strong>{{ fila.nombreChofer }}</strong>
+              <small>Código {{ fila.numeroEmpleado }}</small>
             </div>
+          </div>
+          <div
+            v-if="
+              conEmergencia(fila) ||
+              !fila.choferActivo ||
+              fila.terminoRuta ||
+              (!soloLectura(fila) && cambio(fila))
+            "
+            class="etiquetas"
+          >
+            <span v-if="conEmergencia(fila)" class="status-badge tone-warning">Emergencia</span>
+            <span v-if="!fila.choferActivo" class="status-badge tone-neutral">Inactivo</span>
+            <span v-if="fila.terminoRuta" class="status-badge tone-neutral"
+              >Terminó su ruta<template v-if="fila.fechaTerminoRuta">
+                a las {{ horaRD(fila.fechaTerminoRuta) }}</template
+              ></span
+            >
+            <span v-if="!soloLectura(fila) && cambio(fila)" class="status-badge tone-primary"
+              >Sin guardar</span
+            >
           </div>
 
           <label class="campo">
@@ -373,29 +489,49 @@ async function reabrir(fila) {
                 :disabled="soloLectura(fila) || ocupada[fila.choferInternoId]"
                 @change="alCambiarVehiculo(fila)"
               >
-                <option value="">— No sale hoy —</option>
+                <option value="">No sale hoy</option>
                 <option
                   v-for="o in opcionesVehiculo(fila)"
                   :key="o.id"
                   :value="o.id"
                   :disabled="!!o.con"
                 >
-                  {{ o.texto }}<template v-if="o.con"> · con {{ o.con }}</template>
+                  {{ o.texto }}<template v-if="o.con"> (con {{ o.con }})</template>
                 </option>
               </select>
             </span>
           </label>
 
-          <div class="campo">
-            <span class="rotulo">Ruta de hoy</span>
-            <details class="ruta" :class="{ deshabilitada: sinVehiculo(fila) }">
-              <summary :aria-disabled="sinVehiculo(fila)" @click="abrirRuta($event, fila)">
-                {{ resumenRuta(fila) }}
-              </summary>
-              <fieldset
-                class="filiales"
-                :disabled="soloLectura(fila) || sinVehiculo(fila) || ocupada[fila.choferInternoId]"
+          <div class="campo ruta-campo">
+            <span class="rotulo">
+              Ruta
+              <template v-if="paradas(fila).length">
+                ({{ paradas(fila).length }}
+                {{ paradas(fila).length === 1 ? "filial" : "filiales" }})</template
               >
+            </span>
+            <ul v-if="paradas(fila).length" class="paradas">
+              <li
+                v-for="p in paradas(fila)"
+                :key="p.id"
+                :class="{ emergencia: p.emergencia, inactiva: p.inactiva }"
+              >
+                <AlertTriangle v-if="p.emergencia" :size="12" aria-label="Emergencia" />
+                {{ p.nombre }}
+              </li>
+            </ul>
+            <p v-else class="vacio">
+              {{
+                sinVehiculo(fila)
+                  ? soloLectura(fila)
+                    ? "No salió."
+                    : "Elige un vehículo para armar su ruta."
+                  : "Sin filiales en la ruta."
+              }}
+            </p>
+            <details v-if="!soloLectura(fila) && !sinVehiculo(fila)" class="ruta">
+              <summary>Elegir filiales</summary>
+              <fieldset class="filiales" :disabled="ocupada[fila.choferInternoId]">
                 <legend class="sr-only">Filiales de la ruta de {{ fila.nombreChofer }}</legend>
                 <label v-for="f in opcionesFiliales(fila)" :key="f.id" class="filial">
                   <input
@@ -412,7 +548,10 @@ async function reabrir(fila) {
             </details>
           </div>
 
-          <div class="acciones">
+          <div
+            v-if="!soloLectura(fila) || (esHoy && (fila.vehiculoId || fila.terminoRuta))"
+            class="acciones"
+          >
             <button
               v-if="!soloLectura(fila)"
               type="button"
@@ -498,7 +637,7 @@ async function reabrir(fila) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .campo-fecha {
   display: inline-flex;
@@ -520,6 +659,52 @@ async function reabrir(fila) {
 .copiar {
   margin-left: auto;
 }
+.buscador {
+  flex: 1;
+  min-width: 180px;
+  height: 36px;
+  background: #fff;
+}
+.buscador input {
+  height: 34px;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+}
+.chip b {
+  font-weight: 700;
+}
+.chip:hover:not(.activo) {
+  background: #eef2f4;
+}
+.chip.activo {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+/* Emergencia con el ámbar de los avisos del sistema. */
+.chip.alerta:not(.activo) {
+  border-color: #9a5b00;
+  color: #9a5b00;
+}
+.chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .aviso {
   margin: 0 0 12px;
   padding: 8px 12px;
@@ -529,54 +714,84 @@ async function reabrir(fila) {
   color: var(--ink);
   font-size: 13px;
 }
-.filas {
+.tarjetas {
   display: grid;
-  gap: 8px;
-}
-.fila {
-  display: grid;
-  grid-template-columns: minmax(170px, 1.1fr) minmax(210px, 1.2fr) minmax(200px, 1.2fr) auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 10px 14px;
+  gap: 10px;
+}
+/* Mismo estilo que Choferes y Vehículos: el color del vehículo con que sale (estiloFila), o el
+   azul institucional si su color no se reconoce. Si no sale, terminó o está inactivo, gris. */
+.tarjeta {
+  --tono: var(--nav);
+  --tono-suave: #e6eef2;
+  display: grid;
+  align-content: start;
+  gap: 10px;
   padding: 12px;
   border: 1px solid var(--border);
+  border-left: 4px solid var(--tono);
   border-radius: var(--radius);
-  background: #fff;
+  background: linear-gradient(135deg, var(--tono-suave) 0, #fff 55%);
+  transition: border-color 0.2s;
 }
-.fila.terminada {
-  background: #fafbfc;
+.tarjeta.apagada {
+  --tono: #58677d;
+  --tono-suave: #edf1f5;
 }
-.chofer {
+.tarjeta.terminada {
+  opacity: 0.75;
+}
+.cabeza {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cabeza > div {
   display: grid;
-  gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--ink);
 }
-.codigo {
+.cabeza small {
   color: var(--muted);
   font-size: 12px;
+}
+.iniciales {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--tono);
+  color: var(--tinta, #fff);
+  font-weight: 700;
+  box-shadow: 0 0 0 4px var(--tono-suave);
+  transition: background-color 0.2s;
 }
 .etiquetas {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 4px;
+  margin-top: -2px;
 }
 .status-badge {
   white-space: normal;
 }
 .campo {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--tono) 18%, #fff);
 }
 .rotulo {
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.035em;
+  font-size: 12px;
+  font-weight: 600;
 }
 .con-icono {
   display: flex;
@@ -587,6 +802,7 @@ async function reabrir(fila) {
 .con-icono select {
   flex: 1;
   width: 100%;
+  min-width: 0;
 }
 .icono {
   flex: none;
@@ -595,9 +811,45 @@ async function reabrir(fila) {
   justify-content: center;
   width: 30px;
   height: 30px;
+  border: 1px solid color-mix(in srgb, var(--tono) 35%, #fff);
   border-radius: 50%;
-  background: var(--nav);
-  color: #fff;
+  background: #fff;
+  color: var(--ink);
+}
+.paradas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.paradas li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--tono) 30%, #fff);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.paradas li.emergencia {
+  border-color: #f0d49a;
+  background: #fff3dc;
+  color: #9a5b00;
+  font-weight: 600;
+}
+.paradas li.inactiva {
+  border-style: dashed;
+  color: var(--muted);
+}
+.vacio {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 .ruta {
   border: 1px solid #d7dde7;
@@ -605,18 +857,14 @@ async function reabrir(fila) {
   background: #fff;
 }
 .ruta summary {
-  min-height: 34px;
+  min-height: 32px;
   display: flex;
   align-items: center;
   padding: 0 10px;
-  color: var(--ink);
-  font-size: 13px;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
-}
-.ruta.deshabilitada summary {
-  color: var(--muted);
-  cursor: not-allowed;
-  opacity: 0.7;
 }
 .ruta summary:focus-visible {
   outline: 2px solid var(--primary);
@@ -625,7 +873,7 @@ async function reabrir(fila) {
 .filiales {
   display: grid;
   gap: 2px;
-  max-height: 240px;
+  max-height: 220px;
   overflow: auto;
   margin: 0;
   padding: 6px 10px 8px;
@@ -645,44 +893,30 @@ async function reabrir(fila) {
 .filiales:disabled .filial {
   color: var(--muted);
 }
-.vacio {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-}
 .acciones {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 6px;
-  padding-top: 18px;
 }
 .acciones .btn {
-  min-height: 32px;
-  padding: 0 11px;
+  min-height: 30px;
+  padding: 0 10px;
   font-size: 12px;
 }
-@media (max-width: 1023px) {
-  .fila {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .chofer {
-    grid-column: 1 / -1;
-  }
-  .acciones {
-    grid-column: 1 / -1;
-    padding-top: 0;
+@media (prefers-reduced-motion: reduce) {
+  .tarjeta,
+  .iniciales {
+    transition: none;
   }
 }
-@media (max-width: 599px) {
-  .fila {
+@media (max-width: 1279px) {
+  .tarjetas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .tarjetas {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .acciones {
-    justify-content: stretch;
-  }
-  .acciones .btn {
-    flex: 1;
   }
   .copiar {
     margin-left: 0;
