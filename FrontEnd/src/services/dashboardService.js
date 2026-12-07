@@ -5,5 +5,8 @@ export const dashboardService = {
   transportacion: () => api.get("/dashboard/transportacion"),
   // Tablero de la filial del usuario: el servidor lo acota a sus propios envíos y equipos.
   filial: () => api.get("/dashboard/filial"),
-  summary: (months = 12) => api.get("/dashboard/resumen", { params: { meses: months } }),
+  // vista: "personal" (solo los que pidió el usuario) o vacío (todo lo de su perfil).
+  // modulo: general, transportes, tecnologia, incidencias o equipos.
+  summary: ({ months = 12, vista, modulo } = {}) =>
+    api.get("/dashboard/resumen", { params: { meses: months, vista, modulo } }),
 };

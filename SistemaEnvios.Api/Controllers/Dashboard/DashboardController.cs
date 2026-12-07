@@ -12,8 +12,12 @@ namespace SistemaEnvios.Api.Controllers.Dashboard;
 public sealed class DashboardController(IDashboardService service) : ControllerBase
 {
     [HttpGet("resumen")]
-    public async Task<IActionResult> Obtener([FromQuery] int meses = 12, CancellationToken cancellationToken = default) =>
-        (await service.ObtenerAsync(meses, cancellationToken)).ToActionResult(this);
+    public async Task<IActionResult> Obtener(
+        [FromQuery] int meses = 12,
+        [FromQuery] string? vista = null,
+        [FromQuery] string? modulo = null,
+        CancellationToken cancellationToken = default) =>
+        (await service.ObtenerAsync(meses, vista, modulo, cancellationToken)).ToActionResult(this);
 
     [HttpGet("filial")]
     public async Task<IActionResult> Filial(CancellationToken cancellationToken) =>

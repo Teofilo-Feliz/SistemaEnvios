@@ -10,15 +10,21 @@ export function useDashboard() {
   const loading = ref(true);
   const error = ref("");
   const summary = computed(() => data.value?.summary || {});
-  async function load() {
+  // Si se cambia de pestaña o de módulo rápido, solo vale la última respuesta.
+  let ultima = 0;
+  async function load(params = {}) {
+    const esta = ++ultima;
     loading.value = true;
     error.value = "";
     try {
-      data.value = (await dashboardService.summary()).data;
+      const respuesta = (await dashboardService.summary(params)).data;
+      if (esta !== ultima) return;
+      data.value = respuesta;
     } catch (exception) {
+      if (esta !== ultima) return;
       error.value = exception.userMessage || "No fue posible cargar el dashboard.";
     } finally {
-      loading.value = false;
+      if (esta === ultima) loading.value = false;
     }
   }
   return { data, summary, loading, error, load };

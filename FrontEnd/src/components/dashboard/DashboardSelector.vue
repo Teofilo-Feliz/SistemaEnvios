@@ -8,8 +8,8 @@ const emit = defineEmits(["update:modelValue"]);
     :value="modelValue"
     @change="emit('update:modelValue', $event.target.value)"
   >
+    <!-- Sin "Envíos": el general ya cuenta envíos y salía idéntico. -->
     <option value="general">Dashboard general</option>
-    <option value="envios">Envíos</option>
     <option value="equipos">Equipos</option>
     <option value="transportes">Transportación</option>
     <option value="incidencias">Incidencias</option>

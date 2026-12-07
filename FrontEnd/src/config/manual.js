@@ -12,7 +12,7 @@
  * public/manual/index.html. Hace dos cosas: evita que el navegador muestre la versión guardada,
  * y vuelve a llamar la atención sobre el librito ("El manual se actualizó").
  */
-export const MANUAL_VERSION = "2026-12-04.2";
+export const MANUAL_VERSION = "2026-12-07.1";
 
 /** Perfil del sistema (auth.perfilNombre) → puesto dentro del manual. Global no está: ve todo. */
 const PUESTO_DEL_PERFIL = {

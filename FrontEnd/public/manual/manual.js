@@ -690,12 +690,15 @@ T.custodiaMonitor = { t:"Vigilar la custodia", c:"Para saber quién tiene cada e
 /* Dashboard */
 T.dashboard = { t:"Ver el tablero general", c:"Para conocer el movimiento de envíos de todo el sistema.",
   pasos:["Entra a <q>Dashboard</q>: se abre el <q>Dashboard operativo</q>.",
-         "Las tarjetas cuentan los envíos: <q>Total de envíos</q>, <q>En tránsito</q>, <q>Incidencias</q>, <q>En revisión</q>… Toca una para ver la lista.",
-         "Los gráficos muestran la evolución de los últimos 12 meses, los envíos por origen y los equipos por tipo.",
+         "Arriba eliges de quién son los envíos: <q>Vista global</q> (o <q>Vista de grupo</q>, si tu puesto ve solo su área) cuenta todo lo que puedes ver; <q>Vista personal</q>, solo los envíos que solicitaste tú.",
+         "En <q>Tablero</q> eliges el módulo: <q>Dashboard general</q>, <q>Transportación</q> (los que pasan por Transportación), <q>Tecnología</q> (los que van hacia Tecnología), <q>Incidencias</q> (los que tienen alguna) o <q>Equipos</q>, que cuenta equipos en vez de envíos.",
+         "Las tarjetas cuentan lo elegido: <q>Total de envíos</q>, <q>En tránsito</q>, <q>Incidencias</q>, <q>Pendientes de recepción</q>… Toca una para abrir la lista de esos envíos.",
+         "Los gráficos y los <q>Últimos envíos</q> también siguen lo elegido.",
          "Usa <q>Pantalla completa</q> para proyectarlo en una reunión."],
-  pantalla:()=>web("admin","Dashboard",`<div class="mk-fila"><div class="mk-h">Dashboard operativo</div>${btn("Pantalla completa",4,"sec")}</div>
-    <div class="mk-fila" data-p="2">${kpi("Total de envíos",412)}${kpi("En tránsito",9)}${kpi("Incidencias",6)}</div>
-    <div class="mk-card" data-p="3"><b>Evolución de envíos en los últimos 12 meses</b><div style="display:flex;align-items:flex-end;gap:6px;height:64px">${[40,52,48,60,58,70,66,75,72,80,78,86].map(h=>`<span style="flex:1;height:${h}%;background:var(--nav);border-radius:3px 3px 0 0"></span>`).join("")}</div></div>`)};
+  pantalla:()=>web("admin","Dashboard",`<div class="mk-fila"><div class="mk-h">Dashboard operativo</div>${btn("Pantalla completa",6,"sec")}</div>
+    <div class="mk-fila">${filtros([["Vista global","on"],["Vista personal"]],2)}<span class="mk-buscar" data-p="3">Tablero: Transportación ▾</span></div>
+    <div class="mk-fila" data-p="4">${kpi("Total de envíos",412)}${kpi("En tránsito",9)}${kpi("Incidencias",6)}</div>
+    <div class="mk-card" data-p="5"><b>Evolución de envíos en los últimos 12 meses</b><div style="display:flex;align-items:flex-end;gap:6px;height:64px">${[40,52,48,60,58,70,66,75,72,80,78,86].map(h=>`<span style="flex:1;height:${h}%;background:var(--nav);border-radius:3px 3px 0 0"></span>`).join("")}</div></div>`)};
 
 /* Catálogos */
 T.filiales = { t:"Agregar o editar una filial", c:"Cuando abre un centro nuevo o cambia su nombre.",
@@ -789,7 +792,7 @@ const MODULOS = [
   { id:"dashboard", n:"Dashboard", i:"dashboard", s:"Tablero general del sistema.",
     resumen:"El tablero general resume toda la operación de envíos. Cada puesto tiene además su propio tablero: Mi filial, Dashboard de Transportación o Equipos pendientes de Tecnología.",
     quien:"Administrador",
-    pantallas:[["Dashboard operativo","Indicadores, gráficos y últimos envíos."]],
+    pantallas:[["Dashboard operativo","Indicadores, gráficos y últimos envíos; por vista (global o personal) y por módulo."]],
     tareas:["dashboard"]},
   { id:"catalogos", n:"Catálogos", i:"catalogos", s:"Filiales y centros.",
     resumen:"Los centros del sistema: cada filial y Tecnología. De aquí salen los orígenes y destinos de los envíos.",

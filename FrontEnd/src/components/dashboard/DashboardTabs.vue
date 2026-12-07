@@ -1,14 +1,13 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-const props = defineProps({ modelValue: { type: String, default: "dashboard" } });
+// Las pestañas las decide la pantalla: dependen del perfil (Global ve "Vista global"; los demás,
+// "Vista de grupo"). Antes eran fijas y no cambiaban nada.
+const props = defineProps({
+  modelValue: { type: String, default: "grupo" },
+  tabs: { type: Array, required: true },
+});
 const emit = defineEmits(["update:modelValue"]);
-const tabs = [
-  { key: "dashboard", label: "Tablero" },
-  { key: "personal", label: "Vista personal" },
-  { key: "group", label: "Vista de grupo" },
-  { key: "global", label: "Vista global" },
-];
 
 // La barra bajo la pestaña activa se desliza hasta la nueva al cambiar: así se ve de dónde
 // a dónde se movió la vista. Se mide el botón real porque cada etiqueta tiene su ancho.

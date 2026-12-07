@@ -98,11 +98,14 @@ public sealed class DashboardService(
             porEtapa.Sum(x => x.Total)));
     }
 
-    public async Task<Result<DashboardResponse>> ObtenerAsync(int meses = 12, CancellationToken cancellationToken = default)
+    public async Task<Result<DashboardResponse>> ObtenerAsync(
+        int meses = 12, string? vista = null, string? modulo = null, CancellationToken cancellationToken = default)
     {
         meses = Math.Clamp(meses, 1, 24);
         var desde = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1).AddMonths(-(meses - 1));
-        var envios = await alcance.FiltrarAsync(db.Envios.AsNoTracking(), cancellationToken);
+        // Primero el alcance del perfil; las pestañas y el módulo solo achican lo que ya ve.
+        var envios = FiltroTablero.Aplicar(
+            await alcance.FiltrarAsync(db.Envios.AsNoTracking(), cancellationToken), vista, modulo, usuario.UserId);
         var enAlcance = envios.Select(x => x.EnvioId);
 
         // El catálogo de estados es pequeño: se lee una vez y las etapas se traducen a sus ids. Así
@@ -112,15 +115,21 @@ public sealed class DashboardService(
             .ToListAsync(cancellationToken);
         var estados = catalogo.ToDictionary(x => x.EstadoEnvioId, x => x.Codigo);
         int[] Ids(params string[] codigos) => [.. catalogo.Where(x => codigos.Contains(x.Codigo)).Select(x => x.EstadoEnvioId)];
-        var enTransito = Ids(EstadoEnvioCodigos.EnTransito);
-        var pendientes = Ids(EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.EnEsperaDeTecnologia,
+        // Los códigos viajan también en cada mosaico, para que la pantalla abra Envíos filtrada.
+        string[] codigosEnTransito = [EstadoEnvioCodigos.EnTransito];
+        string[] codigosPendientes = [EstadoEnvioCodigos.PendienteRecepcionFilial, EstadoEnvioCodigos.EnEsperaDeTecnologia,
             EstadoEnvioCodigos.PendienteRecepcionTransportacion, EstadoEnvioCodigos.RecibidoPorTransportacion,
-            EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTramiteArchivo);
-        var recibidos = Ids(EstadoEnvioCodigos.RecibidoPorTecnologia, EstadoEnvioCodigos.RecibidoEnFilial,
-            EstadoEnvioCodigos.RecepcionValidadaEnFilial);
+            EstadoEnvioCodigos.EntregadoATecnologia, EstadoEnvioCodigos.RecibidoPorTramiteArchivo];
+        string[] codigosRecibidos = [EstadoEnvioCodigos.RecibidoPorTecnologia, EstadoEnvioCodigos.RecibidoEnFilial,
+            EstadoEnvioCodigos.RecepcionValidadaEnFilial];
+        string[] codigosEnRevision = [EstadoEnvioCodigos.EnProcesoDeRevision];
+        string[] codigosFinales = [.. catalogo.Where(x => x.EsFinal).Select(x => x.Codigo)];
+        var enTransito = Ids(codigosEnTransito);
+        var pendientes = Ids(codigosPendientes);
+        var recibidos = Ids(codigosRecibidos);
         var recibidosPorMes = Ids(EstadoEnvioCodigos.RecibidoPorTecnologia, EstadoEnvioCodigos.RecibidoEnFilial);
-        var enRevision = Ids(EstadoEnvioCodigos.EnProcesoDeRevision);
-        var finales = catalogo.Where(x => x.EsFinal).Select(x => x.EstadoEnvioId).ToArray();
+        var enRevision = Ids(codigosEnRevision);
+        var finales = Ids(codigosFinales);
 
         // Antes eran siete COUNT, un viaje a la base cada uno: ahora es un solo recorrido con
         // conteos condicionales (COUNT(CASE ...)). Sin envíos en alcance no vuelve ninguna fila.
@@ -144,6 +153,46 @@ public sealed class DashboardService(
             conteos?.Recibidos ?? 0,
             conteos?.EnRevision ?? 0,
             conteos?.Cerrados ?? 0);
+
+        IReadOnlyCollection<DashboardIndicador> indicadores;
+        if (FiltroTablero.Modulo(modulo) == FiltroTablero.ModuloEquipos)
+        {
+            // Equipos cuenta equipos dentro de los envíos, no envíos. Conteos sueltos y simples:
+            // SQL Server no deja agregar sobre una subconsulta (un Any dentro del COUNT).
+            var equipos = db.EnvioEquipos.AsNoTracking().Where(x => enAlcance.Contains(x.EnvioId));
+            int[] abiertos = [.. catalogo.Where(x => !x.EsFinal).Select(x => x.EstadoEnvioId)];
+            indicadores =
+            [
+                new("equipos", "Equipos en envíos", await equipos.CountAsync(cancellationToken), []),
+                new("equiposEnTransito", "Equipos en tránsito",
+                    await equipos.CountAsync(x => enTransito.Contains(x.Envio.EstadoEnvioId), cancellationToken), codigosEnTransito),
+                new("equiposConIncidencia", "Equipos con incidencia",
+                    await db.Incidencias.AsNoTracking()
+                        .Where(x => x.EnvioEquipoId != null && enAlcance.Contains(x.EnvioId))
+                        .Select(x => x.EnvioEquipoId).Distinct().CountAsync(cancellationToken), []),
+                new("equiposPendientes", "Equipos por recibir",
+                    await equipos.CountAsync(x => pendientes.Contains(x.Envio.EstadoEnvioId), cancellationToken), codigosPendientes),
+                new("equiposRecibidos", "Equipos recibidos",
+                    await equipos.CountAsync(x => x.RecepcionEquipo != null, cancellationToken), codigosRecibidos),
+                new("equiposEnRevision", "Equipos en revisión",
+                    await equipos.CountAsync(x => enRevision.Contains(x.Envio.EstadoEnvioId), cancellationToken), codigosEnRevision),
+                new("equiposAbiertos", "Equipos en envíos abiertos",
+                    await equipos.CountAsync(x => abiertos.Contains(x.Envio.EstadoEnvioId), cancellationToken), []),
+            ];
+        }
+        else
+        {
+            indicadores =
+            [
+                new("total", "Total de envíos", resumen.TotalEnvios, []),
+                new("enTransito", "En tránsito", resumen.EnTransito, codigosEnTransito),
+                new("incidencias", "Incidencias", resumen.Incidencias, []),
+                new("pendientes", "Pendientes de recepción", resumen.PendientesRecepcion, codigosPendientes),
+                new("recibidos", "Recibidos", resumen.Recibidos, codigosRecibidos),
+                new("enRevision", "En revisión", resumen.EnRevision, codigosEnRevision),
+                new("cerrados", "Cerrados", resumen.Cerrados, codigosFinales),
+            ];
+        }
 
         // Se agrupa en la base por mes y estado: viajan unas decenas de filas, no un envío por fila.
         var recientes = await envios.Where(x => x.FechaCreacion >= desde)
@@ -181,6 +230,15 @@ public sealed class DashboardService(
             .Take(10)
             .ToListAsync(cancellationToken);
         var byType = byTypeRows.Select(x => new DashboardLabelValue(x.Label, x.Total)).ToArray();
-        return Result<DashboardResponse>.Success(new DashboardResponse(resumen, evolution, statusByMonth, byOrigin, byType));
+
+        var ultimosRows = await envios
+            .OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.EnvioId)
+            .Take(5)
+            .Select(x => new { x.EnvioId, x.NumeroEnvio, x.EstadoEnvioId, x.FechaCreacion })
+            .ToListAsync(cancellationToken);
+        var ultimos = ultimosRows
+            .Select(x => new DashboardUltimoEnvio(x.EnvioId, x.NumeroEnvio, estados[x.EstadoEnvioId], x.FechaCreacion))
+            .ToArray();
+        return Result<DashboardResponse>.Success(new DashboardResponse(resumen, evolution, statusByMonth, byOrigin, byType, indicadores, ultimos));
     }
 }

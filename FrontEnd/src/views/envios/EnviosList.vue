@@ -49,20 +49,29 @@ const alcanceTexto = computed(() => {
 });
 const states = ref([]);
 const transportTypes = ref([]);
-// Acceso directo desde el tablero de Transportación (?estado=RECIBIDO_TRANSPORTACION): abre la
-// lista ya filtrada por esa etapa.
+// Acceso directo desde los tableros (?estado=RECIBIDO_TRANSPORTACION): abre la lista ya filtrada
+// por esa etapa. Varias separadas por coma (?estado=A,B) se unen con "O".
+const etapasDelEnlace = String(route.query.estado || "")
+  .split(",")
+  .map((x) => x.trim())
+  .filter(Boolean);
 const { buscar, limpiar, parametroFiltro } = useFiltroAvanzado({
   page,
   cargar: () => load(),
-  inicial: route.query.estado
+  inicial: etapasDelEnlace.length
     ? {
         logic: "AND",
         rules: [
           {
-            type: "rule",
-            field: "estadoCodigo",
-            operator: "equals",
-            value: String(route.query.estado),
+            type: "group",
+            logic: "OR",
+            rules: etapasDelEnlace.map((value) => ({
+              type: "rule",
+              logic: "OR",
+              field: "estadoCodigo",
+              operator: "equals",
+              value,
+            })),
           },
         ],
       }
