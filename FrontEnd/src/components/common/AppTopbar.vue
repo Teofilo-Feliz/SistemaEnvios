@@ -57,12 +57,34 @@ function toggleMenu() {
 function search() {
   if (query.value.trim()) ui.notify(`Búsqueda global: ${query.value}`, "info");
 }
+// La campana trae de a 10. Al bajar hasta el final del desplegable pide 10 más (hasta 100, el
+// máximo que da el servidor); al cerrarlo vuelve a 10. Antes llegaban todas de golpe y el panel,
+// sin barra, se salía de la pantalla.
+const POR_TANDA = 10;
+const limite = ref(POR_TANDA);
+const cargandoMas = ref(false);
+const hayMas = computed(
+  () => notifications.value.length < Math.min(totalNotificaciones.value, 100),
+);
+async function cargarMas() {
+  if (cargandoMas.value || !hayMas.value) return;
+  cargandoMas.value = true;
+  limite.value += POR_TANDA;
+  try {
+    await loadNotifications();
+  } finally {
+    cargandoMas.value = false;
+  }
+}
+watch(showNotifications, (abierto) => {
+  if (!abierto) limite.value = POR_TANDA;
+});
 async function loadNotifications() {
   try {
     // La campana muestra un puñado: se pide una página, no el historial completo.
     // Cada perfil ve lo suyo: el Global, todo; Tecnología, los envíos por retirar; la filial y
     // Transportación, las alertas de custodia (chofer sin confirmar, QR vencido, recepción pendiente).
-    const respuesta = await notificacionService.mias({ pageSize: 10 });
+    const respuesta = await notificacionService.mias({ pageSize: limite.value });
     notifications.value = filas(respuesta);
     totalNotificaciones.value = aPagina(respuesta).totalItems || notifications.value.length;
     registrar(notifications.value, totalNotificaciones.value);
@@ -152,6 +174,10 @@ onBeforeUnmount(() => {
         ><NotificationDropdown
           v-if="showNotifications"
           :items="notifications"
+          :total="notificationCount"
+          :hay-mas="hayMas"
+          :cargando-mas="cargandoMas"
+          @mas="cargarMas"
           :nuevas="nuevas"
           :apagando="apagando"
         />
