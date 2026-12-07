@@ -1,12 +1,37 @@
 import {
+  AlertTriangle,
   Archive,
+  ArrowRightLeft,
+  Bell,
   Boxes,
+  Building,
   Building2,
+  CalendarDays,
+  Car,
+  CheckCheck,
   ClipboardCheck,
+  Cpu,
+  History,
+  Inbox,
+  LayoutDashboard,
+  List,
+  Monitor,
+  PackageCheck,
+  PackagePlus,
   PackageSearch,
+  Radar,
+  Route,
+  ScanSearch,
+  Send,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  SquarePlus,
+  Trash2,
   Truck,
+  UserRoundPlus,
+  Users,
 } from "lucide-vue-next";
 
 /**
@@ -26,8 +51,13 @@ export const GRUPOS = [
     label: "Envíos",
     icon: PackageSearch,
     items: [
-      { label: "Todos los envíos", to: "/envios" },
-      { label: "Crear envío", to: "/envios/nuevo", permission: "canCreateShipment" },
+      { label: "Todos los envíos", icon: List, to: "/envios" },
+      {
+        label: "Crear envío",
+        icon: PackagePlus,
+        to: "/envios/nuevo",
+        permission: "canCreateShipment",
+      },
     ],
   },
   {
@@ -35,11 +65,17 @@ export const GRUPOS = [
     label: "Equipos",
     icon: Boxes,
     items: [
-      { label: "Todos los equipos", to: "/equipos" },
+      { label: "Todos los equipos", icon: Monitor, to: "/equipos" },
       // El inventario lo gobierna Tecnología: la filial no registra equipos, se los asignan.
-      { label: "Registrar equipo", to: "/equipos/nuevo", permission: "equipos.gestionar" },
+      {
+        label: "Registrar equipo",
+        icon: SquarePlus,
+        to: "/equipos/nuevo",
+        permission: "equipos.gestionar",
+      },
       {
         label: "Descarte de equipos",
+        icon: Trash2,
         to: "/equipos/descartes",
         permission: "equipos.gestionar",
       },
@@ -50,41 +86,51 @@ export const GRUPOS = [
     label: "Transportación",
     icon: Truck,
     items: [
-      { label: "Dashboard", to: "/transportacion" },
+      { label: "Dashboard", icon: LayoutDashboard, to: "/transportacion" },
       {
         label: "Recepción del chofer",
+        icon: PackageCheck,
         to: "/transportacion/recepcion-chofer",
         permission: "transportes.confirmar",
       },
       {
         label: "Envíos en ruta",
+        icon: Route,
         to: "/transportacion/en-ruta",
         permission: "transportes.gestionar",
       },
       {
         label: "Asignar chofer a envíos",
+        icon: UserRoundPlus,
         to: "/transportacion/nuevo",
         permission: "transportes.gestionar",
       },
       {
         label: "Transporte",
+        icon: Car,
         to: "/transportacion/vehiculos",
         permission: "transportes.administrar",
       },
       {
         label: "Choferes",
+        icon: Users,
         to: "/transportacion/choferes-internos",
         permission: "transportes.administrar",
       },
       {
         label: "Plan del día",
+        icon: CalendarDays,
         to: "/transportacion/plan-del-dia",
         permission: "transportes.administrar",
       },
       // La pantalla de cualquier chofer y su historial, en solo consulta (Transportación y el
       // superadministrador; el grupo solo lo ven ellos).
-      { label: "Vista del chofer", to: "/transportacion/choferes" },
-      { label: "Historial de los choferes", to: "/transportacion/choferes/historial" },
+      { label: "Vista del chofer", icon: Smartphone, to: "/transportacion/choferes" },
+      {
+        label: "Historial de los choferes",
+        icon: History,
+        to: "/transportacion/choferes/historial",
+      },
     ],
   },
   {
@@ -92,20 +138,26 @@ export const GRUPOS = [
     label: "Tecnología",
     icon: ClipboardCheck,
     items: [
-      { label: "Notificaciones", to: "/notificaciones" },
+      { label: "Notificaciones", icon: Bell, to: "/notificaciones" },
       {
         label: "Nuevo envío a filial",
+        icon: Send,
         to: "/tecnologia/envios/nuevo",
         permission: "canCreateShipment",
       },
       // El orden es el del recorrido real de un equipo que llega. Las dos primeras son las dos
       // formas de recibir: el privado llega solo desde la filial, el institucional llega por
       // Transportación. Desde cualquiera de las dos se marca conforme o con incidencia.
-      { label: "Por recibir", to: "/tecnologia/camino", permission: "recepciones.gestionar" },
-      { label: "En revisión", to: "/tecnologia/revision" },
-      { label: "Revisados", to: "/tecnologia/revisados" },
-      { label: "Equipos en Tecnología", to: "/tecnologia/equipos" },
-      { label: "Incidencias", to: "/incidencias" },
+      {
+        label: "Por recibir",
+        icon: Inbox,
+        to: "/tecnologia/camino",
+        permission: "recepciones.gestionar",
+      },
+      { label: "En revisión", icon: ScanSearch, to: "/tecnologia/revision" },
+      { label: "Revisados", icon: CheckCheck, to: "/tecnologia/revisados" },
+      { label: "Equipos en Tecnología", icon: Cpu, to: "/tecnologia/equipos" },
+      { label: "Incidencias", icon: AlertTriangle, to: "/incidencias" },
     ],
   },
   {
@@ -113,7 +165,7 @@ export const GRUPOS = [
     key: "custodia",
     label: "Custodia",
     icon: ShieldCheck,
-    items: [{ label: "Monitor de custodia", to: "/custodia/monitor" }],
+    items: [{ label: "Monitor de custodia", icon: Radar, to: "/custodia/monitor" }],
   },
   {
     key: "filial",
@@ -121,12 +173,22 @@ export const GRUPOS = [
     icon: Building2,
     items: [
       // Sin "Mi filial": es el tablero de la filial y ya se abre desde "Dashboard" (AppSidebar).
-      { label: "Crear envío", to: "/envios/nuevo", permission: "canCreateShipment" },
-      { label: "Mis envíos", to: "/envios" },
+      {
+        label: "Crear envío",
+        icon: PackagePlus,
+        to: "/envios/nuevo",
+        permission: "canCreateShipment",
+      },
+      { label: "Mis envíos", icon: List, to: "/envios" },
       // Todo lo que llega a la filial lo trae un chofer: se recibe con su QR o su código (o sin
       // ellos, con motivo). Antes había además "Recibir del chofer", que era lo mismo.
-      { label: "Recibir envíos", to: "/filial/recibir-chofer", permission: "canReceiveShipment" },
-      { label: "Mis equipos", to: "/filial/equipos" },
+      {
+        label: "Recibir envíos",
+        icon: PackageCheck,
+        to: "/filial/recibir-chofer",
+        permission: "canReceiveShipment",
+      },
+      { label: "Mis equipos", icon: Monitor, to: "/filial/equipos" },
       // "Equipos fuera" (/filial/equipos-fuera) se abre solo desde el tablero de la filial.
     ],
   },
@@ -141,12 +203,17 @@ export const GRUPOS = [
     items: [
       // Quien traslada abre su pantalla de teléfono; el superadministrador, la supervisión dentro
       // del sistema. `global` elige a cuál de los dos ve (igual en "Historial").
-      { label: "Por recoger y en traslado", to: "/tramite", global: false },
-      { label: "Por recoger y en traslado", to: "/tramite-archivo", global: true },
+      { label: "Por recoger y en traslado", icon: ArrowRightLeft, to: "/tramite", global: false },
+      {
+        label: "Por recoger y en traslado",
+        icon: ArrowRightLeft,
+        to: "/tramite-archivo",
+        global: true,
+      },
       // Un solo "Historial": quien traslada abre el suyo (pantalla del teléfono); el
       // superadministrador, el de todos dentro del sistema. `global` elige a cuál de los dos ve.
-      { label: "Historial", to: "/tramite/historial", global: false },
-      { label: "Historial", to: "/tramite-archivo/historial", global: true },
+      { label: "Historial", icon: History, to: "/tramite/historial", global: false },
+      { label: "Historial", icon: History, to: "/tramite-archivo/historial", global: true },
     ],
   },
   {
@@ -156,7 +223,7 @@ export const GRUPOS = [
     permission: "canManageCatalogs",
     // Solo filiales. Las demás entradas apuntaban a la pantalla de "módulo en construcción":
     // ofrecían un catálogo que no existía y no había forma de saberlo hasta entrar.
-    items: [{ label: "Filiales", to: "/catalogos/filiales" }],
+    items: [{ label: "Filiales", icon: Building, to: "/catalogos/filiales" }],
   },
   {
     // Solo lo ve el perfil Global: ningún otro perfil tiene el grupo "admin" en config/modulos.js.
@@ -165,7 +232,9 @@ export const GRUPOS = [
     key: "admin",
     label: "Administración",
     icon: Settings,
-    items: [{ label: "Configuración", to: "/administracion/configuracion" }],
+    items: [
+      { label: "Configuración", icon: SlidersHorizontal, to: "/administracion/configuracion" },
+    ],
   },
 ];
 

@@ -372,7 +372,7 @@ watch(asignacionesPage, loadAsignaciones);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
 }
 .inventario dd {
   margin: 3px 0 0;
@@ -380,7 +380,7 @@ watch(asignacionesPage, loadAsignaciones);
   font-weight: 600;
 }
 .inventario dd.ausente {
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
   font-weight: 400;
   font-style: italic;
 }
@@ -391,7 +391,7 @@ watch(asignacionesPage, loadAsignaciones);
 }
 .asignacion-pie {
   font-size: 12.5px;
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
 }
 .viajes {
   list-style: none;

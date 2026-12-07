@@ -73,7 +73,7 @@ defineEmits(["view", "edit", "sort", "confirm"]);
   padding: 2px 8px;
   border-radius: 999px;
   background: #fff1e0;
-  color: #b25e09;
+  color: #a75808;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;

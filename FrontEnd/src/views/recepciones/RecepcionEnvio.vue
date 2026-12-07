@@ -99,7 +99,7 @@ async function pedirMotivoSinTramite(numeroEnvio) {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     inputValidator: (v) => {
       const largo = v?.trim().length ?? 0;
       const minimo = reglas.minCaracteresMotivo;
@@ -401,7 +401,7 @@ onMounted(load);
             </div>
             <button
               v-if="!recepcionCerrada"
-              class="btn btn-primary"
+              class="btn btn-accion"
               type="button"
               :disabled="!puedeCompletar || saving"
               @click="completar"
@@ -434,7 +434,7 @@ onMounted(load);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-weight: 600;
-  color: var(--text-muted, #6b7c87);
+  color: var(--muted);
 }
 .reception-summary dd {
   margin: 2px 0 0;
@@ -457,11 +457,11 @@ onMounted(load);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-weight: 600;
-  color: var(--text-muted, #6b7c87);
+  color: var(--muted);
   margin-bottom: 3px;
 }
 .reception-description.empty {
-  color: var(--text-muted, #6b7c87);
+  color: var(--muted);
   font-style: italic;
 }
 .reception-list {
@@ -485,7 +485,7 @@ onMounted(load);
 }
 .reception-item-head small {
   display: block;
-  color: var(--text-muted, #6b7c87);
+  color: var(--muted);
   font-size: 0.8rem;
   margin-top: 2px;
 }
@@ -535,7 +535,7 @@ onMounted(load);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   font-weight: 600;
-  color: var(--text-muted, #6b7c87);
+  color: var(--muted);
   margin-bottom: 5px;
 }
 .reception-incident textarea {
@@ -561,7 +561,7 @@ onMounted(load);
 }
 .reception-footer small {
   display: block;
-  color: var(--text-muted, #6b7c87);
+  color: var(--muted);
   font-size: 0.82rem;
   margin-top: 2px;
 }

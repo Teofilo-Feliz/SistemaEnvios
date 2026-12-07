@@ -105,7 +105,7 @@ async function confirmar(row) {
     confirmButtonText: "Confirmar recepción",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     inputValidator: (v) => (v?.trim() ? undefined : "Escribe el motivo."),
   });
   if (!isConfirmed) return;
@@ -311,7 +311,7 @@ watch(page, () => {
               <LockOpen :size="15" />
               {{ liberando === lote.envios[0].envioId ? "Liberando…" : "Liberar" }}
             </button>
-            <router-link :to="rutaRecibir(lote)" class="btn btn-primary">
+            <router-link :to="rutaRecibir(lote)" class="btn btn-accion">
               <PackageCheck :size="15" /> Recibir
             </router-link>
           </div>

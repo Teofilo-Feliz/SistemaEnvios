@@ -325,7 +325,7 @@ watch(
       </RouterLink>
       <button
         v-if="vista.lote"
-        class="btn btn-primary"
+        class="btn btn-accion"
         :disabled="loading || recibiendoLote || !totalItems"
         title="Recibe conformes todos los envíos en espera; los que tienen incidencias se dejan para recibirlos uno a uno y los que entregó Trámite y Archivo, para «Recibir de Trámite»"
         @click="recibirLote"

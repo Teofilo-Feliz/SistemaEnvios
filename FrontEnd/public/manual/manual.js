@@ -63,7 +63,7 @@ function qr(seed){
 const MENU = {
   filial:[["Dashboard"],["Filial",1],["Crear envío"],["Mis envíos"],["Recibir envíos"],["Mis equipos"]],
   transportacion:[["Dashboard"],["Transportación",1],["Recepción del chofer"],["Envíos en ruta"],["Asignar chofer a envíos"],["Transporte"],["Choferes"],["Plan del día"],["Vista del chofer"],["Historial de los choferes"],["Custodia",1],["Monitor de custodia"]],
-  tecnologia:[["Dashboard"],["Tecnología",1],["Notificaciones"],["Nuevo envío a filial"],["Por recibir"],["En revisión"],["Revisados"],["Equipos en Tecnología"],["Incidencias"],["Envíos",1],["Equipos",1],["Custodia",1]],
+  tecnologia:[["Equipos",1],["Tecnología",1],["Notificaciones"],["Nuevo envío a filial"],["Por recibir"],["En revisión"],["Revisados"],["Equipos en Tecnología"],["Incidencias"],["Custodia",1]],
   equipos:[["Dashboard"],["Envíos",1],["Equipos",1],["Todos los equipos"],["Registrar equipo"],["Descarte de equipos"],["Tecnología",1],["Custodia",1]],
   envios:[["Dashboard"],["Envíos",1],["Todos los envíos"],["Crear envío"],["Equipos",1],["Transportación",1],["Tecnología",1]],
   admin:[["Dashboard"],["Envíos",1],["Equipos",1],["Transportación",1],["Tecnología",1],["Custodia",1],["Monitor de custodia"],["Trámite y Archivo",1],["Catálogos",1],["Filiales"],["Administración",1],["Configuración"]]
@@ -135,7 +135,7 @@ const PERFILES = [
    entra:"Por recoger y en traslado (pantalla de teléfono)", disp:"Teléfono", mods:["tramite"]},
   {id:"tecnologia", n:"Tecnología", i:"tecnologia", s:"Soporte técnico en la sede.",
    d:"Recibe y revisa los equipos que llegan, prepara los que vuelven a cada filial y administra el inventario de equipos.",
-   entra:"Equipos pendientes (Tecnología)", disp:"Computadora y teléfono (para escanear)", mods:["tecnologia","envios","equipos","custodia"]},
+   entra:"Equipos pendientes (Tecnología)", disp:"Computadora y teléfono (para escanear)", mods:["tecnologia","equipos","custodia"]},
   {id:"admin", n:"Administrador", i:"admin", s:"Superadministrador del sistema.",
    d:"Tiene acceso completo: puede ver y hacer lo de cualquier puesto, vigila la custodia, administra las filiales y ajusta la configuración. No tiene el módulo Filial.",
    entra:"Dashboard operativo", disp:"Computadora", mods:["dashboard","envios","equipos","transportacion","tecnologia","custodia","tramite","catalogos","config"]}
@@ -756,7 +756,7 @@ const MODULOS = [
     tareas:["tablero","crearEnvio","entregarChofer","recibirFilial","recibirSinCodigo","emergencia","privado","verEnvio","equiposFuera"]},
   { id:"envios", n:"Envíos", i:"envios", s:"Crear, entregar y seguir envíos.",
     resumen:"Aquí se crean los envíos, se entregan al chofer con el QR y se sigue su historia completa: estado, quién lo tiene, línea de tiempo e incidencias.",
-    quien:"Filial (como «Mis envíos»), Tecnología, Transportación y Administrador",
+    quien:"Filial (como «Mis envíos»), Transportación y Administrador. Tecnología abre el detalle de un envío desde sus propias pantallas",
     pantallas:[["Todos los envíos","Lista con filtro avanzado. La filial la ve como «Mis envíos»."],["Crear envío","Formulario del envío: general, transporte y equipos."],["Detalle del envío","Estado, quién lo tiene, entrega al chofer y las pestañas Resumen, Equipos, Transportación, Recepción, Historial, Línea de tiempo e Incidencias."]],
     tareas:["crearEnvio","entregarChofer","privado","emergencia","verEnvio","editarEnvio"]},
   { id:"equipos", n:"Equipos", i:"equipos", s:"Inventario, asignación y descarte.",

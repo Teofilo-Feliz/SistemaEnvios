@@ -155,7 +155,7 @@ defineExpose({ cargar });
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #6b7c87;
+  color: #5f6e78;
 }
 .meta {
   color: #5b6779;

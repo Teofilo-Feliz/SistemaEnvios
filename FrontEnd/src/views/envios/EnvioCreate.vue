@@ -1007,7 +1007,7 @@ onMounted(load);
       subtitle="Registra la información logística y los equipos asociados"
       ><button class="btn btn-secondary" type="button" @click="router.push('/envios')">
         <ArrowLeft :size="16" /> Cancelar</button
-      ><button class="btn btn-primary" type="button" :disabled="saving || loading" @click="submit">
+      ><button class="btn btn-accion" type="button" :disabled="saving || loading" @click="submit">
         <Save :size="16" /> {{ saving ? "Guardando…" : "Guardar envío" }}
       </button></PageHeader
     >
@@ -1131,7 +1131,7 @@ onMounted(load);
         <div class="confirm-actions">
           <button class="btn btn-secondary" type="button" @click="confirmOpen = false">
             Cancelar</button
-          ><button class="btn btn-primary" type="button" :disabled="saving" @click="save">
+          ><button class="btn btn-accion" type="button" :disabled="saving" @click="save">
             <Save :size="15" /> Confirmar y guardar
           </button>
         </div>

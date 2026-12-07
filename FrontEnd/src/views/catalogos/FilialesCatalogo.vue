@@ -261,7 +261,7 @@ async function cambiarActivo(c) {
 /* El aviso usa el mismo rojo que ya marcaba las filiales sin id. */
 .chip.alerta:not(.activo) {
   border-color: #c7535b;
-  color: #c7535b;
+  color: #bf5057;
 }
 .chip:focus-visible {
   outline: 2px solid var(--primary);
@@ -341,7 +341,7 @@ async function cambiarActivo(c) {
   font-size: 12px;
 }
 .sin-id {
-  color: #c7535b;
+  color: #bf5057;
   font-weight: 700;
 }
 .status-badge {

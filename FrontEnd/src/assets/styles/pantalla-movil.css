@@ -110,6 +110,14 @@ a.chofer-salir {
   opacity: 0.45;
   cursor: not-allowed;
 }
+/* El paso que hace avanzar el envío (lo tengo, entregué, confirmar): verde de acción, igual
+   que .btn-accion en la computadora. */
+.chofer-boton.accion {
+  background: var(--accion, #177f55);
+}
+.chofer-boton.accion:not(:disabled):active {
+  background: var(--accion-hover, #136a47);
+}
 .chofer-boton.secundario {
   background: #fff;
   color: var(--primary);

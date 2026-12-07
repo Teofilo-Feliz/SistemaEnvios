@@ -27,7 +27,7 @@ export async function confirmAction({
     reverseButtons: true,
     focusCancel: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
   });
   return result.isConfirmed;
 }

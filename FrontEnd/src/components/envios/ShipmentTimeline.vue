@@ -81,12 +81,12 @@ defineEmits(["ver-incidencia"]);
 }
 /* El envío volvió a quien lo entregó (el chofer lo rechazó o el QR venció): en naranja. */
 .timeline li.devolucion strong {
-  color: #b25e09;
+  color: #a75808;
 }
 .timeline li.devolucion :deep(.timeline-marker),
 .timeline li.devolucion.completed :deep(.timeline-marker) {
   background: #fff1e0;
-  color: #b25e09;
+  color: #a75808;
   box-shadow: 0 0 0 1px #b25e09;
 }
 .timeline li.incidencia :deep(.timeline-marker),

@@ -473,7 +473,7 @@ onMounted(async () => {
           <small v-if="lleno">Llegaste al máximo de {{ maximoPorSalida }} por salida.</small>
         </div>
         <button type="button" class="btn btn-ghost" @click="limpiarSeleccion">Desmarcar</button>
-        <button type="button" class="btn btn-primary" @click="abrirPopup(seleccionados)">
+        <button type="button" class="btn btn-accion" @click="abrirPopup(seleccionados)">
           <Truck :size="16" />
           {{
             seleccion.length === 1
@@ -571,7 +571,7 @@ onMounted(async () => {
         </button>
         <button
           type="button"
-          class="btn btn-primary"
+          class="btn btn-accion"
           :disabled="saving || !choferElegido"
           @click="asignar"
         >
@@ -683,7 +683,7 @@ onMounted(async () => {
   border: 1px solid #d7dde7;
   border-radius: var(--radius-sm, 6px);
   background: #fff;
-  color: #8993a4;
+  color: #6c7482;
 }
 .asignar-buscar:focus-within {
   border-color: var(--primary);
@@ -814,7 +814,7 @@ onMounted(async () => {
 .chofer-conteo {
   display: block;
   margin: -4px 0 8px;
-  color: var(--text-muted, #6b7c87);
+  color: var(--muted);
   font-size: 0.78rem;
 }
 .chofer-lista {
@@ -969,7 +969,7 @@ onMounted(async () => {
   white-space: nowrap;
 }
 .asignar-seleccion-texto small {
-  color: #9a6812;
+  color: #956511;
   font-size: 12px;
 }
 .asignar-seleccion-enter-active,
@@ -1043,7 +1043,7 @@ onMounted(async () => {
   padding: 8px 10px;
   border-radius: var(--radius-sm, 6px);
   background: #fff3dc;
-  color: #9a6812;
+  color: #956511;
 }
 .salida-envios {
   list-style: none;
@@ -1085,7 +1085,7 @@ onMounted(async () => {
   color: var(--muted);
 }
 .salida-estado.escaneado {
-  color: #9a6812;
+  color: #956511;
 }
 .salida-estado.ok {
   color: #227955;
@@ -1110,7 +1110,7 @@ onMounted(async () => {
   .asignar-seleccion {
     flex-wrap: wrap;
   }
-  .asignar-seleccion .btn-primary {
+  .asignar-seleccion .btn-accion {
     flex: 1 1 100%;
   }
 }

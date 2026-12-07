@@ -347,7 +347,7 @@ async function reabrir(fila) {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     inputValidator: (v) => (v ? undefined : "Selecciona un vehículo."),
   });
   if (!isConfirmed) return;

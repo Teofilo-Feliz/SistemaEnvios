@@ -52,7 +52,7 @@ const BOTONES_SWAL = {
   cancelButtonText: "Cancelar",
   reverseButtons: true,
   confirmButtonColor: "#3d5f70",
-  cancelButtonColor: "#6b7c87",
+  cancelButtonColor: "#5f6e78",
   focusConfirm: false,
 };
 
@@ -357,7 +357,7 @@ useConsultaPeriodica(cargar, 30000);
         </label>
         <button
           type="button"
-          class="btn btn-primary"
+          class="btn btn-accion"
           :disabled="trabajando || !seleccion.length"
           @click="cambiarChofer(seleccion)"
         >
@@ -444,7 +444,7 @@ useConsultaPeriodica(cargar, 30000);
             <button
               v-if="conProblema(x)"
               type="button"
-              class="btn btn-primary"
+              class="btn btn-accion"
               :disabled="trabajando"
               @click="siguePorElMismo(x)"
             >
@@ -567,7 +567,7 @@ useConsultaPeriodica(cargar, 30000);
 }
 .chip.rojo:not(.activo) {
   border-color: #cf4c55;
-  color: #cf4c55;
+  color: #b8444c;
 }
 .chip.ambar:not(.activo) {
   border-color: #9a5b00;
@@ -706,7 +706,7 @@ useConsultaPeriodica(cargar, 30000);
 .problema > svg {
   flex: none;
   margin-top: 1px;
-  color: #cf4c55;
+  color: #b8444c;
 }
 .problema > div {
   display: grid;

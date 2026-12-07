@@ -99,7 +99,7 @@ const identificadores = computed(() => [
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
   margin-bottom: 5px;
 }
 .equipo-placa strong {
@@ -112,7 +112,7 @@ const identificadores = computed(() => [
   word-break: break-all;
 }
 .equipo-placa strong.ausente {
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
   font-family: Inter, system-ui, sans-serif;
   font-size: 14px;
   font-weight: 400;
@@ -131,7 +131,7 @@ dt {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
 }
 dd {
   margin: 3px 0 0;
@@ -164,13 +164,13 @@ dd {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
 }
 /* Con quién va, en qué envío y de dónde salió: debajo, a lo ancho. */
 .equipo-ubicacion small {
   flex-basis: 100%;
   font-size: 12.5px;
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
   line-height: 1.45;
 }
 .equipo-ubicacion strong {
@@ -187,7 +187,7 @@ dd {
   white-space: pre-line;
 }
 .ausente {
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
   font-weight: 400;
   font-style: italic;
 }

@@ -285,7 +285,7 @@ function imprimir() {
     <title>Entrega ${escapeHtml(e.numeroEnvio)}</title>
     <style>body{font-family:system-ui,sans-serif;margin:32px;color:#2d3f4a}h1{font-size:20px}
     .qr{text-align:center;margin:24px 0}.qr img{width:300px;height:300px}
-    small{color:#6b7c87}ol{padding-left:20px}</style></head><body>
+    small{color:#5f6e78}ol{padding-left:20px}</style></head><body>
     <h1>Envío ${escapeHtml(e.numeroEnvio)}</h1>
     <p>Chofer: <strong>${escapeHtml(e.nombreChofer)}</strong></p>
     <div class="qr"><img src="${qr.value}" alt="QR de la entrega"></div>

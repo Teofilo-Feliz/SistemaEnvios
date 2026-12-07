@@ -200,7 +200,7 @@ onMounted(cargar);
         <p v-if="error" class="chofer-aviso" role="alert">{{ error }}</p>
         <button
           type="button"
-          class="chofer-boton"
+          class="chofer-boton accion"
           :disabled="!listo || enviando"
           @click="confirmar"
         >

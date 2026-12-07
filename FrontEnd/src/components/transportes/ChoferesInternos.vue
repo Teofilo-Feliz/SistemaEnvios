@@ -337,7 +337,7 @@ defineExpose({ cargar });
    su fondo claro, igual que las demás etiquetas de estado. */
 .estado-conflicto {
   background: #fdecea;
-  color: #cf4c55;
+  color: #b8444c;
 }
 .dato {
   padding-top: 7px;

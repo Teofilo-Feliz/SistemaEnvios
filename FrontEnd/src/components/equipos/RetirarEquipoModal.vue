@@ -160,7 +160,7 @@ async function confirmar() {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
 }
 .accion-form textarea {
   height: auto;
@@ -175,7 +175,7 @@ async function confirmar() {
 }
 .accion-equipo small,
 .accion-contador {
-  color: var(--muted, #6b7c87);
+  color: var(--muted, #5f6e78);
   font-size: 12px;
 }
 .accion-contador {

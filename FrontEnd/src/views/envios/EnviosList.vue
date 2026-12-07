@@ -224,7 +224,7 @@ watch(filialSeleccionada, () => volverAPrimeraPagina(page, load));
   align-items: center;
   gap: 8px;
   font-size: 0.82rem;
-  color: var(--text-muted, #64748b);
+  color: var(--muted);
 }
 .filial-scope span {
   text-transform: uppercase;

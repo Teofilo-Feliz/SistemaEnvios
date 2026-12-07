@@ -192,7 +192,7 @@ watch(token, () => {
         </div>
         <button
           type="button"
-          class="chofer-boton"
+          class="chofer-boton accion"
           :disabled="!todos || enviando"
           @click="confirmar"
         >

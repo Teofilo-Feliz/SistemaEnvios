@@ -81,7 +81,12 @@ export const MODULOS_POR_PERFIL = {
       "/preferencias",
       "/unauthorized",
     ],
-    grupos: ["tecnologia", "envios", "equipos", "custodia"],
+    // En el menú solo sus tres módulos. Sin "Envíos": su trabajo con los envíos está en el
+    // módulo Tecnología (Por recibir, En revisión, Nuevo envío a filial); la ruta /envios sigue
+    // abierta arriba para el detalle que se abre desde allí.
+    grupos: ["tecnologia", "equipos", "custodia"],
+    // Sin "Dashboard": /dashboard no es suyo y la entrada solo repetía "Por recibir".
+    sinDashboard: true,
   },
 
   Filial: {
@@ -157,6 +162,11 @@ export function rutaPermitida(perfil, ruta) {
       cubre(PERMITIDO_A_SIN_RESTRICCION, ruta) || !cubre(EXCLUIDO_DE_SIN_RESTRICCION.rutas, ruta)
     );
   return cubre(modulos.rutas, ruta);
+}
+
+/** Si el menú muestra la entrada "Dashboard" a este perfil. */
+export function veDashboard(perfil) {
+  return !modulosDe(perfil)?.sinDashboard;
 }
 
 /** Si el grupo del menú corresponde a este perfil. */

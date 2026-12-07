@@ -16,7 +16,7 @@ export async function pedirNombre({ title, actual, ayuda, maximo = 100 }) {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     inputValidator: (v) => (!v || !v.trim() ? "Escriba el nombre." : undefined),
   });
   const nombre = value?.trim();

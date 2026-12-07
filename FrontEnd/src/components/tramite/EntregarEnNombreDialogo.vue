@@ -69,7 +69,7 @@ function confirmar() {
       <div class="acciones">
         <button
           type="button"
-          class="chofer-boton"
+          class="chofer-boton accion"
           :disabled="!valido || enviando"
           @click="confirmar"
         >

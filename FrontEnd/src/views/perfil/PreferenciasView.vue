@@ -86,7 +86,7 @@ const sonido = usePreferenciaSonido();
   align-items: center;
   gap: 6px;
   margin-top: 8px !important;
-  color: #9a6812 !important;
+  color: #956511 !important;
 }
 .pref-control {
   display: flex;

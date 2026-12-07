@@ -31,7 +31,7 @@ export async function pedirViajeEmergencia(ubicacionId) {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     inputValidator: (v) => {
       const largo = (v ?? "").trim().length;
       if (largo < minimo) return `Escribe el motivo (mínimo ${minimo} caracteres).`;

@@ -832,7 +832,7 @@ useRefrescoAlVolver(() => {
         <p v-if="error" class="aviso" role="alert">{{ error }}</p>
         <button
           type="button"
-          class="btn btn-primary boton-grande"
+          class="btn btn-accion boton-grande"
           :disabled="!listo || enviando"
           @click="confirmar"
         >

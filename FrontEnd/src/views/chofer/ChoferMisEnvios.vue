@@ -423,7 +423,7 @@ useRefrescoAlVolver(cargar);
         </p>
         <button
           type="button"
-          class="chofer-boton"
+          class="chofer-boton accion"
           :disabled="reconociendo === envio.envioId"
           @click="reconocer(envio)"
         >
@@ -582,7 +582,7 @@ useRefrescoAlVolver(cargar);
         <button
           v-if="grupo.permiteLote && grupo.envios.some(entregable)"
           type="button"
-          class="chofer-boton"
+          class="chofer-boton accion"
           style="margin-top: 10px"
           :disabled="entregando || !marcadosDe(grupo).length"
           @click="esSede(grupo) ? entregarEnSede(grupo) : entregarEnFilial(grupo)"

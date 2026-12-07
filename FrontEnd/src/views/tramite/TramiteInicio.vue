@@ -206,7 +206,7 @@ useRefrescoAlVolver(cargar);
         <button
           v-else-if="!soloConsulta"
           type="button"
-          class="chofer-boton accion-tarjeta"
+          class="chofer-boton accion accion-tarjeta"
           :disabled="!elegidosParaRecoger.length"
           @click="verificarYRecoger"
         >
@@ -230,7 +230,7 @@ useRefrescoAlVolver(cargar);
           <button
             v-else
             type="button"
-            class="chofer-boton accion-tarjeta"
+            class="chofer-boton accion accion-tarjeta"
             :disabled="entregando || !elegidosParaEntregar.length"
             @click="entregarEnTecnologia"
           >

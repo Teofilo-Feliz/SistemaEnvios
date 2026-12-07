@@ -308,7 +308,7 @@ onMounted(cargar);
   text-decoration-color: #c4ccd3;
 }
 .flecha {
-  color: #9aa7b1;
+  color: #7d8a94;
 }
 .despues {
   color: #22323c;

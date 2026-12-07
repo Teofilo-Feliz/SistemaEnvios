@@ -9,6 +9,7 @@ import {
   Printer,
   RefreshCw,
   Route,
+  Send,
   Undo2,
   UserRoundCog,
 } from "lucide-vue-next";
@@ -329,7 +330,7 @@ async function deshacerEntregaFilial() {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     inputValidator: (v) => (v?.trim() ? undefined : "Escribe qué pasó."),
   });
   if (!isConfirmed) return;
@@ -393,7 +394,7 @@ async function cambiarChoferEnRuta() {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     focusConfirm: false,
     preConfirm: () => {
       const choferInternoId = Number(document.getElementById("cambio-chofer").value);
@@ -435,7 +436,7 @@ async function continuarEnRuta() {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     inputValidator: (v) => (v?.trim() ? undefined : "Escribe cómo se resolvió."),
   });
   if (!isConfirmed) return;
@@ -474,7 +475,7 @@ async function elegirChoferDeHoy(choferes, { title, texto, confirmText }) {
     cancelButtonText: "Cancelar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
     focusConfirm: false,
     preConfirm: () => {
       const choferInternoId = Number(document.getElementById("chofer-de-hoy").value);
@@ -506,7 +507,7 @@ async function sinChoferHoy(solicitud, origenId) {
     cancelButtonText: "Cerrar",
     reverseButtons: true,
     confirmButtonColor: "#3d5f70",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
   });
   if (isConfirmed) await pedirViajeEmergencia(origenId);
 }
@@ -545,7 +546,7 @@ async function avisarChoferFueraDeRuta(choferes) {
     cancelButtonText: "Cancelar",
     confirmButtonColor: "#3d5f70",
     denyButtonColor: "#4e7186",
-    cancelButtonColor: "#6b7c87",
+    cancelButtonColor: "#5f6e78",
   });
   if (respuesta.isDenied) return deliverToTransport();
   if (respuesta.isConfirmed) return cambiarPorChoferDeHoy(choferes);
@@ -712,46 +713,6 @@ watch(
 useRefrescoAlVolver(load);
 </script>
 <template>
-  <button
-    v-if="
-      !loading &&
-      shipment &&
-      transport &&
-      isPrivateTransport(transport.estrategia) &&
-      auth.can('envios.despachar') &&
-      stateCode(shipment.estadoEnvioId) === 'EN_FILIAL'
-    "
-    class="btn btn-primary shipment-delivery-action"
-    :disabled="delivering"
-    type="button"
-    @click="requestDelivery"
-  >
-    {{ delivering ? "Procesando…" : "Entregado a transporte privado" }}
-  </button>
-  <button
-    v-if="!loading && puedeEntregarAChofer"
-    class="btn btn-primary shipment-delivery-action"
-    :disabled="delivering"
-    type="button"
-    @click="requestDelivery"
-  >
-    {{ delivering ? "Procesando…" : "Entregar a chofer" }}
-  </button>
-  <button
-    v-if="
-      !loading &&
-      shipment &&
-      esEnvioHaciaFilial &&
-      auth.can('envios.despachar') &&
-      stateCode(shipment.estadoEnvioId) === 'PREPARACION_TECNOLOGIA'
-    "
-    class="btn btn-primary shipment-delivery-action"
-    :disabled="delivering"
-    type="button"
-    @click="deliverTechnologyToTransport"
-  >
-    {{ delivering ? "Procesando…" : "Entregado a transportación" }}
-  </button>
   <div v-if="loading" class="page-loading">Cargando envío…</div>
   <div v-else-if="shipment">
     <PageHeader
@@ -773,7 +734,7 @@ useRefrescoAlVolver(load);
         <Route :size="16" /> Sigue el mismo chofer</button
       ><button
         v-if="puedeCambiarChoferEnRuta"
-        class="btn btn-primary"
+        class="btn btn-accion"
         :disabled="cambiandoChofer"
         @click="cambiarChoferEnRuta"
       >
@@ -785,10 +746,48 @@ useRefrescoAlVolver(load);
         @click="deshacerEntregaFilial"
       >
         <Undo2 :size="16" /> Deshacer entrega en filial</button
-      ><button class="btn btn-ghost" @click="load">
-        <RefreshCw :size="16" /> Actualizar
-      </button></PageHeader
-    >
+      ><button class="btn btn-ghost" @click="load"><RefreshCw :size="16" /> Actualizar</button>
+      <!-- El paso que toca hacer va junto a Actualizar, en verde de acción: antes flotaba suelto
+           encima del encabezado. -->
+      <button
+        v-if="
+          shipment &&
+          transport &&
+          isPrivateTransport(transport.estrategia) &&
+          auth.can('envios.despachar') &&
+          stateCode(shipment.estadoEnvioId) === 'EN_FILIAL'
+        "
+        class="btn btn-accion shipment-delivery-action"
+        :disabled="delivering"
+        type="button"
+        @click="requestDelivery"
+      >
+        <Send :size="16" /> {{ delivering ? "Procesando…" : "Entregado a transporte privado" }}
+      </button>
+      <button
+        v-if="puedeEntregarAChofer"
+        class="btn btn-accion shipment-delivery-action"
+        :disabled="delivering"
+        type="button"
+        @click="requestDelivery"
+      >
+        <Send :size="16" /> {{ delivering ? "Procesando…" : "Entregar a chofer" }}
+      </button>
+      <button
+        v-if="
+          shipment &&
+          esEnvioHaciaFilial &&
+          auth.can('envios.despachar') &&
+          stateCode(shipment.estadoEnvioId) === 'PREPARACION_TECNOLOGIA'
+        "
+        class="btn btn-accion shipment-delivery-action"
+        :disabled="delivering"
+        type="button"
+        @click="deliverTechnologyToTransport"
+      >
+        <Send :size="16" /> {{ delivering ? "Procesando…" : "Entregado a transportación" }}
+      </button>
+    </PageHeader>
     <BaseCard class="shipment-hero"
       ><div class="shipment-title">
         <div>
@@ -934,7 +933,7 @@ useRefrescoAlVolver(load);
             !shipment.choferACargo &&
             auth.can('transportes.confirmar')
           "
-          class="btn btn-primary"
+          class="btn btn-accion"
           :disabled="registeringArrival"
           @click="registerTechnologyArrival"
         >
@@ -1021,7 +1020,7 @@ useRefrescoAlVolver(load);
         <button class="btn btn-secondary" type="button" @click="deliveryOpen = false">
           Cancelar</button
         ><button
-          class="btn btn-primary"
+          class="btn btn-accion"
           type="button"
           :disabled="delivering"
           @click="deliverToTransport()"

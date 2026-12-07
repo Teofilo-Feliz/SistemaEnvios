@@ -299,7 +299,7 @@ async function guardar() {
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: #fdecea;
-  color: #cf4c55;
+  color: #b8444c;
   font-size: 13px;
 }
 .acciones {

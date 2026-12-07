@@ -85,7 +85,7 @@ const titulo = tituloNotificacion;
   scrollbar-width: thin;
 }
 .notification-total {
-  color: #8a94a5;
+  color: #6d7582;
   font-size: 12px;
 }
 .notification-mas {
