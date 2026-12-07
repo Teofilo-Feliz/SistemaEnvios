@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Bell, Menu, PanelLeftClose, Search } from "lucide-vue-next";
+import { ArrowLeft, Bell, Menu, PanelLeftClose, Search } from "lucide-vue-next";
+import { inicioDe } from "@/config/modulos";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
 import { notificacionService } from "@/services/notificacionService";
@@ -26,6 +27,23 @@ const userWrap = ref(null);
 const route = useRoute();
 const router = useRouter();
 const desktopIcon = computed(() => (ui.collapsed ? Menu : PanelLeftClose));
+
+// "Volver": en cualquier pantalla que no sea la de inicio del perfil. Regresa a la pantalla
+// anterior del sistema; si se entró directo (enlace, recarga, pestaña nueva) y no hay anterior,
+// sube un nivel (de /envios/123 a /envios) o, si no hay pantalla arriba, va al inicio.
+const inicio = computed(() => inicioDe(auth.perfilNombre));
+const puedeVolver = computed(() => ![inicio.value, "/dashboard", "/"].includes(route.path));
+function volver() {
+  if (window.history.state?.back) return router.back();
+  const partes = route.path.split("/").filter(Boolean);
+  while (partes.length > 1) {
+    partes.pop();
+    const arriba = `/${partes.join("/")}`;
+    const resuelta = router.resolve(arriba);
+    if (resuelta.matched.length && resuelta.name !== "no-encontrado") return router.push(arriba);
+  }
+  router.push(inicio.value);
+}
 // El número de la campana es el total de pendientes del servidor, no solo las 10 que se piden.
 const totalNotificaciones = ref(0);
 const notificationCount = computed(() => totalNotificaciones.value);
@@ -149,6 +167,15 @@ onBeforeUnmount(() => {
     <div class="topbar-left">
       <button class="icon-btn" aria-label="Alternar menú" @click="toggleMenu">
         <component :is="desktopIcon" :size="21" /></button
+      ><button
+        v-if="puedeVolver"
+        type="button"
+        class="topbar-volver"
+        title="Volver a la pantalla anterior"
+        @click="volver"
+      >
+        <span class="topbar-volver-flecha" aria-hidden="true"><ArrowLeft :size="15" /></span
+        ><span class="topbar-volver-texto">Volver</span></button
       ><AppBreadcrumb />
     </div>
     <form class="global-search" @submit.prevent="search">

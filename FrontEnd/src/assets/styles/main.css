@@ -203,10 +203,21 @@
 .nav-submenu a.active,.nav-submenu a.router-link-active{background:#3b5565;color:#fff;font-weight:600;box-shadow:inset 3px 0 #fff}
 .nav-main:focus-visible,.nav-group-button:focus-visible,.nav-submenu a:focus-visible{outline:2px solid #fff;outline-offset:-2px}
 .sidebar-footer{color:#e8f1f5}
-/* Buscador del menú lateral: campo blanco sobre el azul del menú, como una barra de búsqueda
-   clásica. Se distingue de las opciones y el texto oscuro se lee bien (más de 10:1). */
-.sidebar-buscar{display:flex;align-items:center;gap:8px;margin:12px 12px 2px;height:38px;padding:0 12px;border:1px solid transparent;border-radius:999px;background:#fff;color:#5f6e78;box-shadow:0 2px 6px #1d2c4733}
-.sidebar-buscar:focus-within{border-color:#fff;box-shadow:0 0 0 3px #ffffff59,0 2px 6px #1d2c4733;color:var(--primary)}
-.sidebar-buscar input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font-size:13.5px}
-.sidebar-buscar input::placeholder{color:#5f6e78}
+/* Buscador del menú lateral: blanco translúcido sobre el azul, como la búsqueda de la barra
+   superior. Ni blanco sólido (resaltaba demasiado) ni azul oscuro (se veía apagado). */
+.sidebar-buscar{display:flex;align-items:center;gap:8px;margin:12px 12px 2px;height:36px;padding:0 11px;border:1px solid #ffffff33;border-radius:8px;background:#ffffff1a;color:#e8f1f5}
+.sidebar-buscar:focus-within{border-color:#ffffff80;background:#ffffff26;box-shadow:0 0 0 3px #ffffff1a;color:#fff}
+.sidebar-buscar input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#fff;font-size:13.5px}
+.sidebar-buscar input::placeholder{color:#dce9ef}
 .sidebar-sin-resultados{margin:6px 4px;color:#eef5f8;font-size:13px}
+/* Volver: discreto, del mismo lenguaje que la barra (borde y relleno blanco translúcido), con
+   la flecha en un círculo. Texto blanco sobre el azul (5:1). */
+.topbar-volver{flex:none;position:relative;display:inline-flex;align-items:center;gap:7px;height:32px;margin-right:12px;padding:0 12px 0 4px;border:1px solid #ffffff40;border-radius:999px;background:transparent;color:#fff;font-size:13px;font-weight:600;transition:background-color .15s,border-color .15s}
+.topbar-volver::after{content:"";position:absolute;right:-13px;top:6px;bottom:6px;width:1px;background:#ffffff40}
+.topbar-volver-flecha{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#ffffff26;color:#fff;transition:transform .18s ease}
+.topbar-volver:hover{background:#426072;border-color:#ffffff73}
+.topbar-volver:hover .topbar-volver-flecha{transform:translateX(-3px)}
+.topbar-volver:active .topbar-volver-flecha{transform:translateX(-5px)}
+.topbar-volver:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media(max-width:720px){.topbar-volver{width:32px;margin-right:4px;padding:0;justify-content:center}.topbar-volver::after,.topbar-volver-texto{display:none}}
+@media (prefers-reduced-motion:reduce){.topbar-volver-flecha{transition:none}}

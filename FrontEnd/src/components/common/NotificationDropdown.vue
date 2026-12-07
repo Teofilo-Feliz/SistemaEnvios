@@ -3,6 +3,7 @@ import { AlertTriangle, Bell } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/authStore";
 import { TIPO_TECNOLOGIA_SIN_CONFIRMAR } from "@/config/vistasTecnologia";
 import { destinoNotificacion, tituloNotificacion } from "@/utils/destinoNotificacion";
+import { haceCuanto } from "@/utils/fechas";
 
 defineProps({
   items: { type: Array, default: () => [] },
@@ -28,7 +29,9 @@ const esCustodia = (item) =>
   item.tipo === TIPO_TECNOLOGIA_SIN_CONFIRMAR;
 // A dónde lleva cada aviso: la misma regla que el toast de llegada (utils/destinoNotificacion).
 const destino = (item) => destinoNotificacion(item, auth.perfilNombre);
-const titulo = tituloNotificacion;
+// Sin título (avisos viejos) se usa el mensaje, para que la fila nunca quede vacía.
+const titulo = (item) => (item.titulo ? tituloNotificacion(item) : item.mensaje || "Notificación");
+const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO") : "");
 </script>
 
 <template>
@@ -54,12 +57,16 @@ const titulo = tituloNotificacion;
         }"
         :to="destino(item)"
       >
-        <AlertTriangle v-if="esCustodia(item)" class="warning" :size="18" />
-        <Bell v-else class="info" :size="18" />
-        <div>
-          <p>{{ titulo(item) }}</p>
-          <p v-if="esCustodia(item)" class="notification-detalle">{{ item.mensaje }}</p>
-          <small>{{ new Date(item.fechaCreacion).toLocaleString("es-DO") }}</small>
+        <span class="notification-icono" :class="esCustodia(item) ? 'es-alerta' : 'es-info'">
+          <AlertTriangle v-if="esCustodia(item)" :size="16" />
+          <Bell v-else :size="16" />
+        </span>
+        <div class="notification-texto">
+          <p class="notification-titulo">{{ titulo(item) }}</p>
+          <p v-if="item.titulo && item.mensaje" class="notification-detalle">{{ item.mensaje }}</p>
+          <small :title="fechaCompleta(item.fechaCreacion)">{{
+            haceCuanto(item.fechaCreacion)
+          }}</small>
         </div>
       </RouterLink>
       <button
@@ -77,6 +84,41 @@ const titulo = tituloNotificacion;
 </template>
 
 <style scoped>
+/* El panel cuelga de la barra superior, que tiene la letra blanca: sin un color propio el título
+   de cada notificación heredaba ese blanco y la fila se veía vacía. */
+.notifications {
+  color: var(--ink);
+}
+.notification-icono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.notification-icono.es-info {
+  background: #e6eef2;
+  color: var(--primary);
+}
+.notification-icono.es-alerta {
+  background: #fff3dc;
+  color: #956511;
+}
+.notification-texto {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.notification-titulo {
+  color: var(--ink);
+  font-size: 13px !important;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.notification-item:hover {
+  background: #f5f8fa;
+}
 /* La lista se desplaza dentro del panel: el encabezado y "Ver todas" quedan siempre a la vista. */
 .notification-list {
   max-height: min(60vh, 440px);
@@ -114,8 +156,11 @@ const titulo = tituloNotificacion;
   }
 }
 .notification-detalle {
-  color: #5b6779;
+  color: var(--muted);
   white-space: normal;
-  margin-top: 2px !important;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 </style>
