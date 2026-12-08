@@ -192,7 +192,7 @@ watch(filialSeleccionada, () => volverAPrimeraPagina(page, load));
         </select></label
       ><button class="btn btn-secondary" :disabled="loading" @click="load">
         <RefreshCw :size="16" /> Actualizar</button
-      ><RouterLink class="btn btn-primary" to="/envios/nuevo"
+      ><RouterLink class="btn btn-accion" to="/envios/nuevo"
         ><Plus :size="17" /> Nuevo envío</RouterLink
       ></PageHeader
     ><AdvancedFilter

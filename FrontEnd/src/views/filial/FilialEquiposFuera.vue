@@ -56,7 +56,7 @@ const rows = computed(() =>
     id: x.equipoId,
     envioId: x.envioId,
     tipo: x.tipoEquipo,
-    marcaModelo: `${x.marca} ${x.modelo}`,
+    marcaModelo: [x.marca, x.modelo].filter(Boolean).join(" / ") || "—",
     serial: x.numeroSerie || "—",
     activo: x.codigoActivo || "—",
     numeroTicket: x.numeroTicket,

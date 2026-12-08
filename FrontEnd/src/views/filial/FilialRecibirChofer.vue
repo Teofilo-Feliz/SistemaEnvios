@@ -649,7 +649,7 @@ useRefrescoAlVolver(() => {
               <router-link
                 v-if="!l.escaneadoPor"
                 :to="rutaSinCodigo(l.envios.map((x) => x.envioId))"
-                class="btn btn-ghost"
+                class="btn btn-secondary"
               >
                 Recibir sin código
               </router-link>
@@ -671,7 +671,7 @@ useRefrescoAlVolver(() => {
               >
             </p>
             <div class="lote-acciones">
-              <router-link :to="rutaSinCodigo([envio.envioId])" class="btn btn-ghost">
+              <router-link :to="rutaSinCodigo([envio.envioId])" class="btn btn-secondary">
                 Recibir sin código
               </router-link>
             </div>

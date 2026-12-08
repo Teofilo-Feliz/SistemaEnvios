@@ -351,8 +351,10 @@ async function validateAndAdd() {
 .equipment-ticket {
   grid-column: span 2;
 }
+/* En una línea: partido en dos ("Buscar / equipo") quedaba más alto que el campo del ticket. */
 .equipment-search-button {
   align-self: end;
+  white-space: nowrap;
 }
 .equipment-sin-inventario {
   grid-column: 1 / -1;

@@ -125,7 +125,8 @@ const rows = computed(() =>
     type:
       types.value.find((t) => t.tipoEquipoId === x.tipoEquipoId)?.nombre ||
       `Tipo #${x.tipoEquipoId}`,
-    brandModel: `${x.marca} ${x.modelo}`,
+    // Igual que el encabezado de la columna: "Dell / Latitude 5440" (sin uno de los dos, solo el otro).
+    brandModel: [x.marca, x.modelo].filter(Boolean).join(" / ") || "—",
     serial: x.numeroSerie || "—",
     asset: x.codigoActivo || "—",
     location: dondeEsta(x),

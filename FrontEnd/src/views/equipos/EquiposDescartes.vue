@@ -48,7 +48,7 @@ const rows = computed(() =>
       tipo:
         types.value.find((t) => t.tipoEquipoId === x.tipoEquipoId)?.nombre ||
         `Tipo #${x.tipoEquipoId}`,
-      marcaModelo: `${x.marca} ${x.modelo}`,
+      marcaModelo: [x.marca, x.modelo].filter(Boolean).join(" / ") || "—",
       serial: x.numeroSerie || "—",
       activo: x.codigoActivo || "—",
       filial: x.ubicacionAsignadaNombre || "Sin filial",

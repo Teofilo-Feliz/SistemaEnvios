@@ -127,7 +127,7 @@ useRefrescoAlVolver(load);
 <template>
   <div>
     <PageHeader title="Mi filial" :subtitle="subtitulo">
-      <RouterLink class="btn btn-primary" to="/envios/nuevo">Nuevo envío</RouterLink>
+      <RouterLink class="btn btn-accion" to="/envios/nuevo">Nuevo envío</RouterLink>
       <button class="btn btn-ghost" :disabled="loading" @click="load">
         <RefreshCw :size="15" /> Actualizar
       </button>

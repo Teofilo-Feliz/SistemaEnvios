@@ -215,7 +215,7 @@ onMounted(loadDashboard);
           <RefreshCw :size="15" /> Actualizar</button
         ><button class="btn btn-secondary" @click="fullscreen">
           <Maximize :size="15" /> Pantalla completa</button
-        ><RouterLink class="btn btn-primary" to="/envios/nuevo">Nuevo envío</RouterLink></template
+        ><RouterLink class="btn btn-accion" to="/envios/nuevo">Nuevo envío</RouterLink></template
       ></PageHeader
     ><!-- Pestañas y selector comparten fila: antes el selector y su rótulo quedaban sueltos
          debajo, separados de las pestañas que controlan la misma vista. -->
