@@ -29,7 +29,6 @@ public static class CabecerasSeguridad
     private static readonly (string Nombre, string Valor)[] Base =
     [
         ("X-Content-Type-Options", "nosniff"),
-        ("X-Frame-Options", "DENY"),
         ("Referrer-Policy", "no-referrer"),
         ("X-Permitted-Cross-Domain-Policies", "none")
     ];
@@ -51,6 +50,10 @@ public static class CabecerasSeguridad
     ///                            código contra AuthManager por fetch.
     ///   frame-src  emisor        la renovación silenciosa usa un iframe oculto que navega al
     ///                            emisor y vuelve a /silent-renew de este mismo origen.
+    ///   frame-ancestors          'none', salvo los portales de la institución configurados en
+    ///                            Seguridad:PortalesQuePuedenEnmarcar (el portal del ERP abre
+    ///                            LogiTrack dentro de su página). Ninguna otra página puede
+    ///                            enmarcarlo, así que el clickjacking sigue cerrado.
     ///   worker-src blob:         el escáner de QR (qr-scanner) lee la imagen en un worker que
     ///                            crea desde un blob. Sin esta directiva cae en script-src 'self'
     ///                            y el navegador lo bloquea en silencio: en iPhone, sin lector de
@@ -60,7 +63,7 @@ public static class CabecerasSeguridad
     /// El emisor entra por parámetro y no fijo: QA y producción usan servidores distintos, y
     /// escribir uno de los dos aquí romperia el otro sin que nada lo delatara hasta desplegarlo.
     /// </remarks>
-    public static string PoliticaSpa(string emisor) =>
+    public static string PoliticaSpa(string emisor, IReadOnlyCollection<string>? portales = null) =>
         string.Join("; ",
             "default-src 'none'",
             "script-src 'self'",
@@ -72,7 +75,52 @@ public static class CabecerasSeguridad
             "worker-src 'self' blob:",
             "base-uri 'self'",
             "form-action 'self'",
-            "frame-ancestors 'none'");
+            portales is { Count: > 0 }
+                ? "frame-ancestors 'self' " + string.Join(" ", portales)
+                : "frame-ancestors 'none'");
+
+    /// <summary>
+    /// Valida los portales que pueden enmarcar el SPA y los deja como origen (https://host[:puerto]).
+    /// Se admite un comodín de subdominio de la forma https://*.dominio.tld, para dejar pasar todo
+    /// el dominio de la institución (https://*.rehabilitacion.org.do). El comodín cubre solo los
+    /// subdominios; el dominio sin prefijo va aparte.
+    /// Falla al arrancar ante un valor raro: un http, un "*" suelto, un comodín en medio del
+    /// nombre o sobre un dominio de primer nivel (https://*.org.do) abrirían el enmarcado a
+    /// cualquiera sin que nada lo delatara.
+    /// </summary>
+    public static string[] OrigenesPortales(IEnumerable<string>? valores) =>
+        (valores ?? [])
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => OrigenPortal(v.Trim()))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    private const string PrefijoComodin = "https://*.";
+
+    private static string OrigenPortal(string valor)
+    {
+        InvalidOperationException Raro() => new(
+            $"Seguridad:PortalesQuePuedenEnmarcar tiene '{valor}': debe ser una dirección https completa " +
+            "(https://portal.rehabilitacion.org.do) o un dominio entero (https://*.rehabilitacion.org.do).");
+
+        if (valor.StartsWith(PrefijoComodin, StringComparison.OrdinalIgnoreCase))
+        {
+            // El resto tiene que ser un dominio de verdad, sin otro comodín, ruta ni puerto raro,
+            // y de al menos dos partes con nombre (rehabilitacion.org.do sí; org.do no).
+            var dominio = valor[PrefijoComodin.Length..].TrimEnd('/');
+            if (dominio.Contains('*') ||
+                Uri.CheckHostName(dominio) != UriHostNameType.Dns ||
+                dominio.Split('.').Length < 3)
+                throw Raro();
+            return PrefijoComodin + dominio.ToLowerInvariant();
+        }
+
+        if (valor.Contains('*') ||
+            !Uri.TryCreate(valor, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps)
+            throw Raro();
+        return uri.GetLeftPart(UriPartial.Authority);
+    }
 
     /// <param name="politicaSpa">
     /// Política para las respuestas que no son de /api. Nula cuando este proceso no sirve el SPA,
@@ -87,9 +135,15 @@ public static class CabecerasSeguridad
         // /api sigue devolviendo solo JSON, así que conserva la política cerrada aunque este
         // proceso sirva además el SPA.
         var esApi = contexto.Request.Path.StartsWithSegments("/api");
+        var csp = politicaSpa is null || esApi ? CspApi : politicaSpa;
         if (!contexto.Response.Headers.ContainsKey("Content-Security-Policy"))
-            contexto.Response.Headers["Content-Security-Policy"] =
-                politicaSpa is null || esApi ? CspApi : politicaSpa;
+            contexto.Response.Headers["Content-Security-Policy"] = csp;
+
+        // X-Frame-Options no admite una lista de portales: DENY solo cuando nadie puede enmarcar.
+        // Si el portal del ERP puede, manda frame-ancestors (los navegadores actuales ignoran
+        // X-Frame-Options cuando está, pero un DENY de más bloquea en los que no).
+        if (csp.Contains("frame-ancestors 'none'") && !contexto.Response.Headers.ContainsKey("X-Frame-Options"))
+            contexto.Response.Headers["X-Frame-Options"] = "DENY";
 
         // Solo sobre HTTPS: enviarla por http la ignora el navegador, y en desarrollo dejaría
         // el dominio fijado a HTTPS durante un año en la máquina de quien probó.

@@ -129,6 +129,74 @@ public sealed class CabecerasSeguridadTests
         Assert.Equal(valor, contexto.Response.Headers[nombre].ToString());
     }
 
+    /// <summary>El portal del ERP abre LogiTrack dentro de su página; nadie más puede.</summary>
+    [Fact]
+    public void ElPortalConfiguradoPuedeEnmarcarElSpa()
+    {
+        var contexto = Contexto("/");
+        var portales = CabecerasSeguridad.OrigenesPortales(["https://erp.rehabilitacion.org.do/portal/inicio"]);
+
+        CabecerasSeguridad.Aplicar(contexto, CabecerasSeguridad.PoliticaSpa(Emisor, portales));
+
+        Assert.Contains("frame-ancestors 'self' https://erp.rehabilitacion.org.do", Csp(contexto));
+        Assert.DoesNotContain("frame-ancestors 'none'", Csp(contexto));
+        Assert.False(contexto.Response.Headers.ContainsKey("X-Frame-Options"));
+    }
+
+    [Fact]
+    public void SinPortalesNadiePuedeEnmarcar()
+    {
+        var contexto = Contexto("/");
+
+        CabecerasSeguridad.Aplicar(contexto, CabecerasSeguridad.PoliticaSpa(Emisor, []));
+
+        Assert.Contains("frame-ancestors 'none'", Csp(contexto));
+        Assert.Equal("DENY", contexto.Response.Headers["X-Frame-Options"].ToString());
+    }
+
+    /// <summary>El API sigue sin poder enmarcarse aunque el SPA sí.</summary>
+    [Fact]
+    public void ElApiNoSeEnmarcaAunqueHayaPortales()
+    {
+        var contexto = Contexto("/api/envios");
+        var portales = CabecerasSeguridad.OrigenesPortales(["https://erp.rehabilitacion.org.do"]);
+
+        CabecerasSeguridad.Aplicar(contexto, CabecerasSeguridad.PoliticaSpa(Emisor, portales));
+
+        Assert.Equal("default-src 'none'; frame-ancestors 'none'", Csp(contexto));
+        Assert.Equal("DENY", contexto.Response.Headers["X-Frame-Options"].ToString());
+    }
+
+    /// <summary>Todo el dominio de la institución puede enmarcar: el comodín y el dominio sin prefijo.</summary>
+    [Fact]
+    public void ElDominioDeLaInstitucionPuedeEnmarcar()
+    {
+        var contexto = Contexto("/");
+        var portales = CabecerasSeguridad.OrigenesPortales(
+            ["https://*.rehabilitacion.org.do", "https://rehabilitacion.org.do"]);
+
+        CabecerasSeguridad.Aplicar(contexto, CabecerasSeguridad.PoliticaSpa(Emisor, portales));
+
+        Assert.Contains(
+            "frame-ancestors 'self' https://*.rehabilitacion.org.do https://rehabilitacion.org.do",
+            Csp(contexto));
+    }
+
+    [Theory]
+    [InlineData("http://erp.rehabilitacion.org.do")]
+    [InlineData("http://*.rehabilitacion.org.do")]
+    [InlineData("https://*")]
+    [InlineData("https://*.do")]
+    [InlineData("https://*.org.do")]
+    [InlineData("https://erp.*.org.do")]
+    [InlineData("https://*.*.rehabilitacion.org.do")]
+    [InlineData("*")]
+    [InlineData("erp.rehabilitacion.org.do")]
+    public void UnPortalRaroFallaAlArrancar(string valor)
+    {
+        Assert.Throws<InvalidOperationException>(() => CabecerasSeguridad.OrigenesPortales([valor]));
+    }
+
     [Fact]
     public void HstsSoloViajaSobreHttps()
     {

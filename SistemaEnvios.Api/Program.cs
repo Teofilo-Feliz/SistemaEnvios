@@ -129,7 +129,10 @@ app.UseExceptionHandler();
 //
 // La política del SPA solo se arma cuando este proceso sirve el SPA. Si no lo sirve, todo
 // conserva la del API, que prohíbe cargar cualquier cosa: es lo correcto para JSON.
-var cspSpa = sirveSpa ? CabecerasSeguridad.PoliticaSpa(emisor) : null;
+// El portal del ERP abre LogiTrack dentro de su página: solo los portales configurados pueden.
+var portalesQueEnmarcan = CabecerasSeguridad.OrigenesPortales(
+    builder.Configuration.GetSection("Seguridad:PortalesQuePuedenEnmarcar").Get<string[]>());
+var cspSpa = sirveSpa ? CabecerasSeguridad.PoliticaSpa(emisor, portalesQueEnmarcan) : null;
 app.Use(async (context, next) => { CabecerasSeguridad.Aplicar(context, cspSpa); await next(); });
 
 // Configure the HTTP request pipeline.
