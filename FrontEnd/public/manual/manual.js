@@ -70,7 +70,7 @@ const MENU = {
 };
 function web(menu, activo, cuerpo){
   const items = MENU[menu].map(([t,g]) => `<span class="${g?"grupo":""}${t===activo?" on":""}">${t}</span>`).join("");
-  return `<div class="mock mock-web" aria-hidden="true"><div class="mk-side"><div class="mk-logo"><img src="${ICONO}" alt=""></div>${items}</div><div class="mk-main">${cuerpo}</div></div>`;
+  return `<div class="mock mock-web" aria-hidden="true"><div class="mk-side"><div class="mk-logo"><img src="${ICONO}" alt=""></div><span class="mk-buscar-menu">⌕ Buscar en el menú…</span>${items}</div><div class="mk-main">${cuerpo}</div></div>`;
 }
 function tel(cuerpo, nombre="Ramón M."){
   return `<div class="mock mock-tel" aria-hidden="true"><div class="mk-tel-barra"><span class="mk-logo"><img src="${ICONO}" alt=""></span><img class="txt" src="${TEXTO}" alt=""><span>${nombre}</span></div><div class="mk-tel-cuerpo">${cuerpo}</div></div>`;
@@ -100,17 +100,17 @@ function verificacion(menu, activo, titulo, quien, p){
       <div class="mk-fila"><span>Laptop · Serial 7H2K91</span>${seg("Recibido",p[0])}</div>
       <div class="mk-fila"><span>Monitor · Serial CN4421</span>${seg("Incompleto")}</div>
       ${campo("¿Qué le falta?","El cable de corriente",p[1])}</div>
-    <div class="mk-fila" style="justify-content:space-between"><span style="color:var(--muted)">2 equipos · 1 con problema</span>${btn("Confirmar recepción (1 envío)",p[2])}</div>`);
+    <div class="mk-fila" style="justify-content:space-between"><span style="color:var(--muted)">2 equipos · 1 con problema</span>${btn("Confirmar recepción (1 envío)",p[2],"accion")}</div>`);
 }
 
 /* ---------- 1. Antes de empezar ---------- */
 const BASICOS = [
   {i:"entrar", t:"Entrar al sistema", p:"Abre LogiTrack en el navegador. Te lleva al portal de la institución (AuthManager): entra con tu usuario y contraseña de siempre.",
    l:["Al entrar, el sistema te lleva directo a la pantalla de tu puesto.","Si ves <q>Acceso no autorizado</q>, tu usuario no tiene un puesto asignado en LogiTrack: pídeselo a Tecnología.","Para salir, toca tu nombre arriba a la derecha y luego <q>Cerrar sesión</q>."]},
-  {i:"menu", t:"El menú y la pantalla", p:"A la izquierda está el menú con los módulos de tu puesto. Arriba, la miga de pan dice en qué módulo y pantalla estás.",
-   l:["Toca el nombre de un módulo para abrir o cerrar sus pantallas.","El botón de tres rayas oculta el menú para ganar espacio.","Chofer y Trámite y Archivo usan una pantalla de teléfono sin menú: todo está en una sola columna."]},
+  {i:"menu", t:"El menú y la pantalla", p:"A la izquierda está el menú con los módulos de tu puesto; cada opción tiene su ícono. Arriba, la miga de pan dice en qué módulo y pantalla estás.",
+   l:["Toca el nombre de un módulo para abrir o cerrar sus pantallas.","Arriba del menú está <q>Buscar en el menú…</q>: escribe parte del nombre, por ejemplo <q>recepcion</q>, y el menú muestra solo lo que coincide. <q>Enter</q> abre la primera opción.","El botón <q>Volver</q>, arriba junto a la miga de pan, te regresa a la pantalla anterior.","Los botones <b>verdes</b> son el paso que toca: entregar, recibir, confirmar o guardar el envío. Laten suavemente para que los encuentres.","El botón de tres rayas oculta el menú para ganar espacio.","Chofer y Trámite y Archivo usan una pantalla de teléfono sin menú: todo está en una sola columna."]},
   {i:"campana", t:"Avisos y notificaciones", p:"La campana de arriba cuenta tus avisos pendientes. Cuando llega uno nuevo, la campana se mueve y aparece un mensaje en la esquina.",
-   l:["Toca un aviso para ir directo a la pantalla donde se atiende.","<q>Ver todas</q> abre la lista completa en Notificaciones.","Los avisos urgentes salen en rojo, no se cierran solos y suenan con un tono distinto."]},
+   l:["Toca un aviso para ir directo a la pantalla donde se atiende. Cada uno dice hace cuánto llegó, por ejemplo <q>hace 5 min</q>.","La campana muestra 10 avisos; baja en la lista para que lleguen más, o pulsa <q>Ver más</q>. Arriba dice cuántos llevas vistos de cuántos hay.","<q>Ver todas</q> abre la lista completa en Notificaciones.","Los avisos urgentes salen en rojo, no se cierran solos y suenan con un tono distinto."]},
   {i:"qr", t:"QR y código corto", p:"Cuando un envío pasa de unas manos a otras, quien entrega muestra un QR en su teléfono y quien recibe lo escanea. Debajo del QR hay un código corto de 6 letras y números.",
    l:["Si la cámara no lo lee, escribe el código corto.","El QR es de un solo uso: el primero que lo escanea toma la entrega.","Los códigos vencen. Si vence, quien entrega genera uno nuevo."]},
   {i:"mano", t:"Quién responde por los equipos", p:"La regla de oro del sistema: <b>quien entrega sigue respondiendo por los equipos hasta que quien recibe confirme en el sistema</b>.",
@@ -193,7 +193,7 @@ T.crearEnvio = { t:"Crear un envío a Tecnología", c:"Cuando la filial tiene eq
     <div class="mk-card"><b>Transportación</b><div class="mk-fila" data-p="2">${campo("Tipo de transporte *","Institucional")}${campo("Chofer interno *","Alexander Matos · 1520")}</div></div>
     <div class="mk-card"><b>Equipos</b><div class="mk-fila">${campo("Ticket *","48213",3)}${btn("Buscar equipo")}</div>
     <div class="mk-fila">${campo("Equipo *","7H2K91 · Dell Latitude 5440 · 48213")}${btn("Agregar",4,"sec")}</div></div>
-    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",5)}</div>`),
+    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",5,"accion")}</div>`),
   consejo:"La filial solo puede enviar los equipos que Tecnología le asignó. Si un equipo ya viaja en otro envío, el sistema no lo deja agregar. Si la mesa de ayuda no responde, igual puedes elegir el equipo de la lista."};
 
 T.emergencia = { t:"Pedir un viaje de emergencia", c:"Cuando hoy no hay chofer programado para tu filial y el envío no puede esperar.",
@@ -212,18 +212,18 @@ T.privado = { t:"Enviar por transporte privado", c:"Cuando una persona autorizad
   pasos:["En <q>Crear envío</q>, elige el transporte privado en <q>Tipo de transporte</q>.",
          "Llena <q>Nombre del responsable</q>, <q>Parentesco</q>, <q>Tipo de documento</q> con su número y <q>Placa del vehículo</q>. Todos son obligatorios.",
          "Agrega los equipos y guarda el envío.",
-         "Cuando la persona se lleve los equipos, abre el envío y pulsa <q>Entregado a transporte privado</q>, luego <q>Confirmar entrega</q>."],
+         "Cuando la persona se lleve los equipos, abre el envío y pulsa el botón verde <q>Entregado a transporte privado</q>, arriba junto a <q>Actualizar</q>; luego <q>Confirmar entrega</q>."],
   estado:"EN_TRANSITO",
   pantalla:()=>web("filial","Crear envío",`<div class="mk-h">Crear envío</div>
     <div class="mk-card"><b>Transportación</b>${campo("Tipo de transporte *","Privado",1)}
     <div class="mk-fila" data-p="2">${campo("Nombre del responsable *","María Pérez")}${campo("Parentesco *","Madre")}</div>
     <div class="mk-fila">${campo("Tipo de documento *","Cédula")}${campo("Cédula *","00112345678")}${campo("Placa del vehículo *","A123456")}</div></div>
-    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",3)}${btn("Entregado a transporte privado",4,"sec")}</div>`),
+    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",3,"accion")}${btn("Entregado a transporte privado",4,"accion")}</div>`),
   consejo:"La cédula lleva 11 dígitos; el pasaporte, de 6 a 15 letras o números. Si no ves la opción privada, el administrador la tiene desactivada."};
 
 T.entregarChofer = { t:"Entregar los equipos al chofer con el QR", c:"Cuando el chofer llega a la filial a buscar el envío.",
   pasos:["En <q>Mis envíos</q>, abre el envío.",
-         "Pulsa <q>Entregar a chofer</q> y luego <q>Mostrar QR</q>. Aparece el panel <q>Entrega al chofer</q> con un QR.",
+         "Pulsa el botón verde <q>Entregar a chofer</q>, arriba junto a <q>Actualizar</q>, y luego <q>Mostrar QR</q>. Aparece el panel <q>Entrega al chofer</q> con un QR.",
          "El chofer escanea el QR con su teléfono. El QR desaparece y ves que está revisando los equipos.",
          "Espera el mensaje de que el chofer confirmó los equipos. Recién ahí entrégaselos."],
   estado:"ENTREGADO_CHOFER",
@@ -276,7 +276,7 @@ T.recibirFilial = { t:"Recibir lo que trae el chofer", c:"Cuando un chofer deja 
     <div class="mk-card"><b>ENV-2026-12-001040 · Filial Santiago</b>
       <div class="mk-fila"><span>Laptop · Serial 7H2K91</span>${seg("Recibido",3)}</div>
       <div class="mk-fila" data-p="4"><span class="mk-casilla"></span><span>No llegó, dejar pendiente</span></div></div>
-    <div class="mk-fila" style="justify-content:space-between"><span style="color:var(--muted)">1 equipo · todos recibidos</span>${btn("Confirmar recepción (1 envío)",5)}</div>`),
+    <div class="mk-fila" style="justify-content:space-between"><span style="color:var(--muted)">1 equipo · todos recibidos</span>${btn("Confirmar recepción (1 envío)",5,"accion")}</div>`),
   consejo:"Mientras no confirmes, el chofer sigue respondiendo por los equipos. Si algo llegó mal, quedará reportado a cuenta del chofer. Desde que confirmas, responde la filial."};
 
 T.recibirSinCodigo = { t:"Recibir sin el código del chofer", c:"Si el chofer no puede mostrar su QR ni su código (por ejemplo, teléfono descargado).",
@@ -288,7 +288,7 @@ T.recibirSinCodigo = { t:"Recibir sin el código del chofer", c:"Si el chofer no
   pantalla:()=>web("filial","Recibir envíos",`<div class="mk-h">Recibir envíos</div>
     <div class="mk-card" data-p="2"><b>Esperando que la recibas</b><div class="mk-fila"><span>Alexander Matos · 1 envío · entregó hace 20 min</span>${btn("Recibir sin código","","sec")}</div></div>
     <div class="mk-card" data-p="3"><b>Recibir sin el código del chofer</b>${campo("Motivo","Al chofer se le descargó el teléfono")}</div>
-    <div class="mk-fila" style="justify-content:flex-end">${btn("Confirmar recepción (1 envío)",4)}</div>`),
+    <div class="mk-fila" style="justify-content:flex-end">${btn("Confirmar recepción (1 envío)",4,"accion")}</div>`),
   consejo:"Usa esta opción solo cuando el chofer de verdad no puede mostrar su código. Lo normal es escanear su QR."};
 
 T.equiposFuera = { t:"Ver tus equipos y los que están fuera", c:"Para saber qué equipos tiene la filial y cuáles no han vuelto.",
@@ -361,7 +361,7 @@ T.confirmarNombre = { t:"Confirmar en nombre del chofer", c:"Cuando a un chofer 
   pantalla:()=>web("transportacion","Recepción del chofer",`<div class="mk-h">Recepción del chofer</div>
     <div class="mk-card"><b>Por confirmar en la sede (0)</b><span style="color:var(--muted)">Ningún chofer espera que confirmes una entrega en la sede.</span></div>
     <div class="mk-card"><b>Esperando la confirmación del chofer</b>${tabla("1fr 1fr auto",["Envío","Chofer",""],[fila("",[`<span>ENV-…1043</span>`,`<span>J. Rosario · 1520</span>`,btn("✓","","sec")],2)])}</div>
-    <div class="mk-card" data-p="3">${campo("Motivo","Se le descargó el teléfono")}</div><div class="mk-fila" style="justify-content:flex-end">${btn("Confirmar recepción",4)}</div>`),
+    <div class="mk-card" data-p="3">${campo("Motivo","Se le descargó el teléfono")}</div><div class="mk-fila" style="justify-content:flex-end">${btn("Confirmar recepción",4,"accion")}</div>`),
   consejo:"Úsalo solo si el chofer de verdad no puede confirmar. Queda registrado con tu nombre y el motivo."};
 
 T.asignarChofer = { t:"Asignar chofer a uno o varios envíos", c:"Cuando Tecnología te entrega envíos para las filiales.",
@@ -374,7 +374,7 @@ T.asignarChofer = { t:"Asignar chofer a uno o varios envíos", c:"Cuando Tecnolo
   pantalla:()=>web("transportacion","Asignar chofer a envíos",`<div class="mk-h">Asignar chofer</div>
     <div class="mk-card" data-p="2"><b>Azua (2)</b><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1040</span></div><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1041</span></div>
     <b>Baní (1)</b><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1043</span></div></div>
-    <div class="mk-card" style="background:var(--ink);color:#fff;border:0"><div class="mk-fila"><span>3 envíos marcados</span>${btn("Asignar los 3 a un chofer",3)}</div></div>
+    <div class="mk-card" style="background:var(--ink);color:#fff;border:0"><div class="mk-fila"><span>3 envíos marcados</span>${btn("Asignar los 3 a un chofer",3,"accion")}</div></div>
     <div class="mk-card" data-p="4"><div class="mk-fila" style="align-items:center">${qr(19)}<div><b>Muéstrale este QR al chofer</b><br><span style="color:var(--muted)">1 de 3 confirmados</span></div></div></div>`),
   consejo:"Una salida tiene un tope de envíos (15 si el administrador no lo cambió). Si el chofer no tiene cuenta en el sistema no podrá escanear: confirma en su nombre desde la Recepción del chofer. Si el plan del día es obligatorio y el chofer no tiene plan hoy, el sistema te avisa, pero no te bloquea."};
 
@@ -387,10 +387,10 @@ T.enRuta = { t:"Atender un problema en ruta o cambiar de chofer", c:"Cuando un c
   estado:"INCIDENCIA_TRANSPORTACION",
   pantalla:()=>web("transportacion","Envíos en ruta",`<div class="mk-h">Envíos en ruta</div>
     <div class="mk-aviso" data-p="1" style="background:#fdecea;color:#8a1c22">2 envíos con un problema en el camino esperan tu decisión. <u>Ver</u></div>
-    <div class="mk-fila">${buscador("Buscar por envío, chofer, origen o destino…")}${btn("Cambiar chofer (1)",4)}</div>
+    <div class="mk-fila">${buscador("Buscar por envío, chofer, origen o destino…")}${btn("Cambiar chofer (1)",4,"accion")}</div>
     ${filtros([["Todos 5"],["En tránsito 2"],["Con problema 2","rojo on"],["Esperando chofer nuevo 1","ambar"]])}
     <div class="mk-tarjetas">
-      ${tarjeta(TONO.rojo,"▣","ENV-…1040 <span class=\"mk-casilla si\"></span>","Hacia filial",`<span><b>Sede → Azua</b></span><span>Juan Rosario · <small>Avería del vehículo: se pinchó una goma</small></span><div class="mk-fila">${btn("Sigue el mismo chofer",3)}${btn("Cambiar chofer","","sec")}</div>`)}
+      ${tarjeta(TONO.rojo,"▣","ENV-…1040 <span class=\"mk-casilla si\"></span>","Hacia filial",`<span><b>Sede → Azua</b></span><span>Juan Rosario · <small>Avería del vehículo: se pinchó una goma</small></span><div class="mk-fila">${btn("Sigue el mismo chofer",3,"accion")}${btn("Cambiar chofer","","sec")}</div>`)}
       ${tarjeta(TONO.ambar,"▣","ENV-…1043","Hacia filial",`<span><b>Sede → Baní</b></span><span style="color:#9a5b00;font-weight:700">Esperando a que Alexander Matos confirme.</span>${btn("Ver entrega y QR","","sec")}`,5)}
       ${tarjeta(TONO.azul,"▣","ENV-…1036","Hacia Tecnología",`<span><b>Santiago → Sede</b></span><div class="mk-fila">${btn("Registrar problema",2,"sec")}${btn("Recibir en su nombre","","sec")}</div>`)}
     </div>`),
@@ -485,7 +485,7 @@ T.choferRecibir = { t:"Recibir un envío", c:"Cuando la filial te muestra un QR.
   estado:"EN_TRANSITO",
   pantalla:()=>tel(`${btn("Escanear QR",1,"sec ancho")}<b>Verifica cada equipo (1/2)</b>
     ${equipo(true,"Laptop · Dell Latitude 5440","Activo 00041233 · Serie 7H2K91",2)}${equipo(false,"Monitor · HP E24","Serie CN4421")}
-    <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">${btn("Confirmo que tengo los equipos",3,"ancho")}${btn("Falta algo / Rechazar",4,"peligro ancho")}</div>`),
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">${btn("Confirmo que tengo los equipos",3,"accion ancho")}${btn("Falta algo / Rechazar",4,"peligro ancho")}</div>`),
   consejo:"Desde que confirmas, respondes tú por los equipos. Confirma solo lo que de verdad tienes. Si rechazas, el envío vuelve a quien te lo entregó con tu motivo."};
 
 T.choferSalida = { t:"Recibir varios envíos con un solo QR", c:"Cuando Transportación te asigna una salida con varios destinos.",
@@ -498,7 +498,7 @@ T.choferSalida = { t:"Recibir varios envíos con un solo QR", c:"Cuando Transpor
   pantalla:()=>tel(`<div class="mk-puntos" data-p="1"><i class="ok">✓</i><i class="act">2</i><i>3</i></div>
     <div data-p="2"><small style="color:var(--muted)">Envío 2 de 3</small><div class="mk-destino">Va para Azua</div><small style="color:var(--muted)">Sale de Tecnología</small></div>
     ${equipo(true,"Laptop","Dell Latitude 5440")}${equipo(false,"Impresora","Epson L3250")}
-    <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">${btn("Confirmo que tengo los 2",3,"ancho")}${btn("Falta algo o no lo recibo",4,"peligro ancho")}</div>`),
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">${btn("Confirmo que tengo los 2",3,"accion ancho")}${btn("Falta algo o no lo recibo",4,"peligro ancho")}</div>`),
   consejo:"No hay botón de marcar todos a propósito: tocar cada equipo es decir que lo tienes delante."};
 
 T.choferSede = { t:"Entregar en la sede (Transportación)", c:"Cuando llegas a la sede con lo que va para Tecnología.",
@@ -509,7 +509,7 @@ T.choferSede = { t:"Entregar en la sede (Transportación)", c:"Cuando llegas a l
   estado:"PENDIENTE_RECEPCION_TRANSPORTACION",
   pantalla:()=>tel(`<div class="mk-seccion">A tu cargo · Entregar en la sede (2)</div>
     <div class="mk-card" data-p="1"><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1032 · Santiago</span></div><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1034 · La Vega</span></div></div>
-    ${btn("Entregué en la sede (2)",2,"ancho")}
+    ${btn("Entregué en la sede (2)",2,"accion ancho")}
     ${panelCodigo("Entrega en la sede",23,"ABC 234",3,3)}
     <div class="mk-aviso ok" data-p="4">✅ Recibido por Ana Peña 10:42.</div>`),
   consejo:"Si el código vence antes de que lo escaneen, pulsa «Generar código nuevo» en Mis envíos. Si alguien lo escaneó pero no termina, «Generar otro código» se lo quita."};
@@ -522,7 +522,7 @@ T.choferFilial = { t:"Entregar en una filial", c:"Cuando dejas equipos que vuelv
   estado:"PENDIENTE_RECEPCION_FILIAL",
   pantalla:()=>tel(`<div class="mk-seccion">A tu cargo · Entregar en Azua (1)</div>
     <div class="mk-card"><span>ENV-…1040 · Desde Tecnología · 2 equipos</span>${mkchip("EN_TRANSITO")}<span style="color:var(--danger);font-weight:600">Reportar problema</span></div>
-    ${btn("Entregué en Azua (1)",1,"ancho")}
+    ${btn("Entregué en Azua (1)",1,"accion ancho")}
     ${panelCodigo("Entrega en Azua",31,"K7M 2QX",3,3)}
     <div class="mk-aviso" data-p="4">Sigues respondiendo por los equipos hasta que la filial confirme.</div>`)};
 
@@ -541,7 +541,7 @@ T.choferLoTengo = { t:"Reconocer un retiro declarado", c:"Si te llevaste un env�
   pasos:["En <q>Mis envíos</q> verás el aviso <q>Quien te entregó declaró que retiraste…</q>.",
          "Si de verdad lo tienes, pulsa <q>Lo tengo</q>.",
          "Si te falta algo, avisa a Transportación."],
-  pantalla:()=>tel(`<div class="mk-aviso" data-p="1">Quien te entregó declaró que retiraste <b>ENV-…1032</b> sin confirmar. Confirma que lo tienes; si te falta algo, avisa a Transportación.</div>${btn("Lo tengo",2,"ancho")}`)};
+  pantalla:()=>tel(`<div class="mk-aviso" data-p="1">Quien te entregó declaró que retiraste <b>ENV-…1032</b> sin confirmar. Confirma que lo tienes; si te falta algo, avisa a Transportación.</div>${btn("Lo tengo",2,"accion ancho")}`)};
 
 T.choferHistorial = { t:"Ver lo que entregaste", c:"Para revisar días anteriores.",
   pasos:["En <q>Mis envíos</q>, pulsa <q>Mi historial</q>.",
@@ -559,9 +559,9 @@ T.tramiteRecoger = { t:"Recoger en Transportación", c:"Cuando te llega el aviso
   estado:"RECIBIDO_TRAMITE_ARCHIVO",
   pantalla:()=>tel(`<div class="mk-seccion">Por recoger en Transportación (2)</div>
     <div class="mk-card" data-p="1"><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1032 · Santiago · 2 equipos<br><small style="color:var(--muted)">Llegó hace 25 min</small></span></div></div>
-    ${btn("Verificar y recoger (1)",2,"ancho")}
+    ${btn("Verificar y recoger (1)",2,"accion ancho")}
     <div class="mk-card"><b>ENV-…1032 · Santiago</b><span>Laptop · Serial 7H2K91</span>${seg("Recibido",3)}<span>Monitor · Serial CN4421</span>${seg("Incompleto")}</div>
-    ${btn("Confirmar recogida",4,"ancho")}`,"Luisa R."),
+    ${btn("Confirmar recogida",4,"accion ancho")}`,"Luisa R."),
   consejo:"Ningún equipo viene marcado: revisa cada uno. Los incompletos y dañados te los llevas igual. Si Transportación reportó todos los equipos como faltantes, recoge el envío igual: Tecnología lo cierra con incidencia."};
 
 T.tramiteEntregar = { t:"Entregar en Tecnología con tu código", c:"Cuando llegas a Tecnología con lo que llevas encima.",
@@ -572,7 +572,7 @@ T.tramiteEntregar = { t:"Entregar en Tecnología con tu código", c:"Cuando lleg
   estado:"ENTREGADO_TECNOLOGIA",
   pantalla:()=>tel(`<div class="mk-seccion">Llevo encima (1)</div>
     <div class="mk-card" data-p="1"><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1032 · Lo recogiste hace 40 min</span></div></div>
-    ${btn("Entregué en Tecnología (1)",2,"ancho")}
+    ${btn("Entregué en Tecnología (1)",2,"accion ancho")}
     ${panelCodigo("Entrega en Tecnología",41,"P4T 9WE",3,3)}
     <div class="mk-aviso ok" data-p="4">✅ Recibido por Carlos Díaz 2:10.</div>`,"Luisa R."),
   consejo:"Lo que entregaste y Tecnología aún no confirma está en «Por confirmar en Tecnología». Ahí puedes volver a mostrar el código o generar uno nuevo si venció."};
@@ -584,7 +584,7 @@ T.tramiteNombre = { t:"Entregar en nombre de un compañero", c:"Un compañero de
   estado:"ENTREGADO_TECNOLOGIA",
   pantalla:()=>tel(`<div class="mk-seccion">De mis compañeros (1)</div>
     <div class="mk-card" data-p="1"><span>ENV-…1029 · Lo lleva Pedro G. · recogido hace 3 h</span>${btn("Entregar en nombre de…","","sec")}</div>
-    <div class="mk-card" data-p="2"><b>Entregar en nombre de Pedro G.</b>${campo("Motivo (obligatorio)","No está hoy y los equipos ya están en Tecnología")}</div>${btn("Sí, se entregó",3,"ancho")}`,"Luisa R."),
+    <div class="mk-card" data-p="2"><b>Entregar en nombre de Pedro G.</b>${campo("Motivo (obligatorio)","No está hoy y los equipos ya están en Tecnología")}</div>${btn("Sí, se entregó",3,"accion ancho")}`,"Luisa R."),
   consejo:"El motivo queda en el registro del envío y en el historial aparece como «Entregado en nombre de otro»."};
 
 T.tramiteAvisos = { t:"Ver tus avisos e historial", c:"Para saber qué hay pendiente y qué hiciste.",
@@ -619,10 +619,10 @@ T.tecVerificar = { t:"Verificar un envío equipo por equipo", c:"Para los envío
          "Si es incidencia, escribe en <q>Descripción de la incidencia</q> qué encontraste: daño, faltante, no enciende…",
          "Pulsa <q>Completar recepción</q> y confírmalo."],
   estado:"RECIBIDO_TECNOLOGIA",
-  pantalla:()=>web("tecnologia","En revisión",`<div class="mk-fila"><div class="mk-h">En revisión</div>${btn("Recibir de Trámite","","sec")}${btn("Recibir todos conformes","","sec")}</div>
+  pantalla:()=>web("tecnologia","En revisión",`<div class="mk-fila"><div class="mk-h">En revisión</div>${btn("Recibir de Trámite","","sec")}${btn("Recibir todos conformes","","accion")}</div>
     ${tabla("1fr 1.3fr auto",["Envío","Estado","Acciones"],[fila("",[`<span>ENV-…1036</span>`,mkchip("EN_REVISION"),btn("✓")],1)])}
     <div class="mk-card"><b>Monitor HP E24</b><div class="mk-fila" data-p="2">${btn("Conforme","","sec")}${btn("Con incidencia")}</div>${campo("Descripción de la incidencia","Pantalla rayada en la esquina",3)}</div>
-    <div class="mk-fila" style="justify-content:flex-end">${btn("Completar recepción",4)}</div>`),
+    <div class="mk-fila" style="justify-content:flex-end">${btn("Completar recepción",4,"accion")}</div>`),
   consejo:"Es un estado final: después de completar no admite cambios. Revisa bien antes de confirmar."};
 
 T.tecPrivado = { t:"Recibir un envío privado", c:"Cuando una persona trae los equipos directo desde la filial.",
@@ -658,12 +658,12 @@ T.tecDevolver = { t:"Devolver equipos a una filial", c:"Cuando los equipos ya es
          "Elige la filial en <q>Destino</q>. La lista <q>Equipo</q> muestra los equipos de esa filial que esperan en Tecnología.",
          "Elige el equipo. Si tenía un caso abierto, el <q>Ticket</q> viene heredado; si no, escríbelo. Pulsa <q>Agregar</q>.",
          "Pulsa <q>Guardar envío</q> y luego <q>Crear envío</q>.",
-         "Lleva los equipos a Transportación. En el detalle del envío pulsa <q>Entregado a transportación</q> y confirma. Transportación le asigna el chofer."],
+         "Lleva los equipos a Transportación. En el detalle del envío pulsa el botón verde <q>Entregado a transportación</q>, arriba junto a <q>Actualizar</q>, y confirma. Transportación le asigna el chofer."],
   estado:"EN_TRANSPORTACION",
   pantalla:()=>web("tecnologia","Nuevo envío a filial",`<div class="mk-h">Crear envío</div>
     <div class="mk-card"><div class="mk-fila" data-p="2">${campo("Origen *","Tecnología")}${campo("Destino *","Filial Azua")}</div><small style="color:var(--muted)">Los envíos de Tecnología salen siempre de la sede.</small></div>
     <div class="mk-card"><b>Equipos</b><div class="mk-fila" data-p="3">${campo("Equipo *","7H2K91 · Dell Latitude 5440")}${campo("Ticket *","48213 (heredado)")}${btn("Agregar","","sec")}</div></div>
-    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",4)}${btn("Entregado a transportación",5,"sec")}</div>`),
+    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",4,"accion")}${btn("Entregado a transportación",5,"accion")}</div>`),
   consejo:"No se pueden mezclar equipos de filiales distintas: haz un envío por filial. Si cambias el destino, la lista de equipos se vacía."};
 
 T.tecAvisos = { t:"Revisar avisos, revisados e incidencias", c:"Al empezar el día.",
