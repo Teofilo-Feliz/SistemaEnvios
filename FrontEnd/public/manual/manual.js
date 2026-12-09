@@ -224,7 +224,7 @@ T.privado = { t:"Enviar por transporte privado", c:"Cuando una persona autorizad
     <div class="mk-fila" data-p="2">${campo("Nombre del responsable *","María Pérez")}${campo("Parentesco *","Madre")}</div>
     <div class="mk-fila">${campo("Tipo de documento *","Cédula")}${campo("Cédula *","00112345678")}${campo("Placa del vehículo *","A123456")}</div></div>
     <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",3,"accion")}${btn("Entregado a transporte privado",4,"accion")}</div>`),
-  consejo:"La cédula lleva 11 dígitos; el pasaporte, de 6 a 15 letras o números. Si no ves la opción privada, el administrador la tiene desactivada. La lista de <q>Parentesco</q> la mantiene el administrador en Configuración; si falta uno, pídeselo."};
+  consejo:"La cédula lleva 11 dígitos; el pasaporte, de 6 a 15 letras o números. Si no ves la opción privada, el administrador la tiene desactivada. La lista de <q>Parentesco</q> la mantiene el administrador en Configuración, dentro de <q>Transporte privado</q>; si falta uno, pídeselo."};
 
 T.entregarChofer = { t:"Entregar los equipos al chofer con el QR", c:"Cuando el chofer llega a la filial a buscar el envío.",
   pasos:["En <q>Mis envíos</q>, abre el envío.",
@@ -795,11 +795,11 @@ T.configInterruptores = { t:"Encender o apagar una función", c:"Plan del día o
   consejo:"Con la validación con GLPI apagada, los tickets entran «sin validar» y todos los que crean envíos ven un aviso. Al encenderla, valídalos con «Validar todos»."};
 
 T.configCatalogos = { t:"Mantener los tipos y los parentescos", c:"Las listas que se eligen en los formularios.",
-  pasos:["En <q>Configuración</q>, entra a <q>Tipos de equipo</q>, <q>Tipos de incidencia</q> o <q>Parentescos</q> (los que se eligen en el transporte privado).",
+  pasos:["En <q>Configuración</q>, entra a <q>Tipos de equipo</q> o <q>Tipos de incidencia</q>. Los parentescos están en <q>Transporte privado</q>, debajo del interruptor, y solo aparecen con el transporte privado activo.",
          "Escribe el nombre nuevo. En incidencias elige el grupo: <q>Problemas del viaje</q> o <q>Problemas con los equipos</q>.",
          "Pulsa <q>Agregar tipo</q> (o <q>Agregar parentesco</q>) y confirma.",
          "Para renombrar, usa el lápiz. Para que deje de ofrecerse, apaga su interruptor: no se borran."],
-  pantalla:()=>web("admin","Configuración",`<div class="mk-h">Parentescos</div>
+  pantalla:()=>web("admin","Configuración",`<div class="mk-h">Transporte privado · Parentescos</div>
     <div class="mk-card"><div class="mk-fila" data-p="2">${campo("","Abuelo/a")}${btn("Agregar parentesco",3)}</div>
     <div class="mk-fila" style="justify-content:space-between"><span>Madre</span><span>✎ <span class="mk-interruptor" style="display:inline-block;vertical-align:middle"></span></span></div>
     <div class="mk-fila" style="justify-content:space-between" data-p="4"><span>Vecino/a <small style="color:var(--muted)">· No se ofrece en envíos nuevos</small></span><span>✎ <span class="mk-interruptor no" style="display:inline-block;vertical-align:middle"></span></span></div></div>`),
@@ -865,7 +865,7 @@ const MODULOS = [
   { id:"config", n:"Configuración", i:"config", s:"Tiempos, avisos, días y funciones.",
     resumen:"Los ajustes del sistema: tiempos de alerta, días laborables y feriados, duración de los códigos, límites, qué avisos llegan a cada área, los nombres de los estados, los tiempos de cada etapa, funciones que se encienden o apagan y las listas de tipos y parentescos. Cada cambio pide confirmación y queda registrado.",
     quien:"Administrador",
-    pantallas:[["Alertas de custodia","Cuándo avisar de algo pendiente."],["Días laborables","Qué días cuentan para las alertas en horas, y los feriados."],["Códigos QR","Cuánto dura cada código antes de vencer."],["Límites de operación","Envíos por salida, equipos por asignación, largo mínimo de motivos y días del historial."],["Plan del día","Si la filial solo ve a los choferes de su ruta de hoy."],["Notificaciones","Cada cuántos segundos se actualizan las pantallas, el sonido general y los avisos uno por uno: activo, áreas que lo reciben y si suena."],["Validación con GLPI","Comprobar los tickets en la mesa de ayuda."],["Transporte privado","Si las filiales pueden enviar por su cuenta."],["Parentescos","Quién puede llevar un envío privado."],["Tipos de equipo / de incidencia","Las listas de los formularios."],["Nombres de los estados","Cómo se llama cada paso del envío."],["Tiempos por etapa","Cuándo un envío pide atención o va atrasado."],["Historial de cambios","Quién cambió qué y cuándo."]],
+    pantallas:[["Alertas de custodia","Cuándo avisar de algo pendiente."],["Días laborables","Qué días cuentan para las alertas en horas, y los feriados."],["Códigos QR","Cuánto dura cada código antes de vencer."],["Límites de operación","Envíos por salida, equipos por asignación, largo mínimo de motivos y días del historial."],["Plan del día","Si la filial solo ve a los choferes de su ruta de hoy."],["Notificaciones","Cada cuántos segundos se actualizan las pantallas, el sonido general y los avisos uno por uno: activo, áreas que lo reciben y si suena."],["Validación con GLPI","Comprobar los tickets en la mesa de ayuda."],["Transporte privado","Si las filiales pueden enviar por su cuenta y, activo, los parentescos de quien lleva el envío."],["Tipos de equipo / de incidencia","Las listas de los formularios."],["Nombres de los estados","Cómo se llama cada paso del envío."],["Tiempos por etapa","Cuándo un envío pide atención o va atrasado."],["Historial de cambios","Quién cambió qué y cuándo."]],
     tareas:["configValores","configDias","configAvisos","configTiempos","configNombres","configInterruptores","configCatalogos","configHistorial"]}
 ];
 

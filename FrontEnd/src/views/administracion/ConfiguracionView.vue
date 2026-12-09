@@ -15,7 +15,6 @@ import {
   Tags,
   Timer,
   Truck,
-  Users,
 } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import SeccionAlertas from "@/components/configuracion/SeccionAlertas.vue";
@@ -25,7 +24,6 @@ import SeccionGlpi from "@/components/configuracion/SeccionGlpi.vue";
 import SeccionLimites from "@/components/configuracion/SeccionLimites.vue";
 import SeccionNombresEstados from "@/components/configuracion/SeccionNombresEstados.vue";
 import SeccionNotificaciones from "@/components/configuracion/SeccionNotificaciones.vue";
-import SeccionParentescos from "@/components/configuracion/SeccionParentescos.vue";
 import SeccionPlanDiario from "@/components/configuracion/SeccionPlanDiario.vue";
 import SeccionTiemposEtapa from "@/components/configuracion/SeccionTiemposEtapa.vue";
 import SeccionTransportePrivado from "@/components/configuracion/SeccionTransportePrivado.vue";
@@ -112,20 +110,11 @@ const SECCIONES = [
   {
     clave: "transporte-privado",
     titulo: "Transporte privado",
-    resumen: "Envíos que la filial manda por su cuenta",
+    resumen: "Envíos que la filial manda por su cuenta, y sus parentescos",
     descripcion:
-      "Permite que una filial entregue el envío a una persona de confianza que lo lleva directo a Tecnología, sin pasar por Transportación.",
+      "Permite que una filial entregue el envío a una persona de confianza que lo lleva directo a Tecnología, sin pasar por Transportación. Activo, debajo se mantienen los parentescos que se eligen: uno no se borra, se desactiva, y los envíos que ya lo tienen lo conservan.",
     icono: Truck,
     componente: SeccionTransportePrivado,
-  },
-  {
-    clave: "parentescos",
-    titulo: "Parentescos",
-    resumen: "Quién lleva el envío privado",
-    descripcion:
-      "Los parentescos que se eligen en el transporte privado. Uno no se borra: se desactiva, y los envíos que ya lo tienen lo conservan, igual que si se le cambia el nombre.",
-    icono: Users,
-    componente: SeccionParentescos,
   },
   {
     clave: "tipos-equipo",
@@ -176,9 +165,13 @@ const SECCIONES = [
 
 const route = useRoute();
 const router = useRouter();
-const actual = computed(
-  () => SECCIONES.find((s) => s.clave === route.query.seccion) || SECCIONES[0],
-);
+// Parentescos fue sección propia; ahora vive dentro de Transporte privado. Un enlace viejo
+// (?seccion=parentescos) abre esa.
+const ANTERIORES = { parentescos: "transporte-privado" };
+const actual = computed(() => {
+  const clave = ANTERIORES[route.query.seccion] || route.query.seccion;
+  return SECCIONES.find((s) => s.clave === clave) || SECCIONES[0];
+});
 const abrir = (clave) => router.replace({ query: { ...route.query, seccion: clave } });
 
 // Estado de los interruptores para la lista de la izquierda.

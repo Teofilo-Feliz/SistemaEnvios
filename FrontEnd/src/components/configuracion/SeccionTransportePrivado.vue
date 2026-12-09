@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { Info } from "lucide-vue-next";
 import Interruptor from "./Interruptor.vue";
+import SeccionParentescos from "./SeccionParentescos.vue";
 import { configuracionService } from "@/services/configuracionService";
 import { useUiStore } from "@/stores/uiStore";
 import { confirmAction } from "@/utils/confirm";
@@ -10,7 +11,8 @@ import { fechaHora } from "@/utils/fechas";
 /**
  * Transporte privado: la filial entrega el envío a un responsable que lo lleva directo a
  * Tecnología. Es el mismo tipo de transporte de "Transportes y choferes"; aquí solo el Global lo
- * activa o desactiva.
+ * activa o desactiva. Debajo, con el transporte privado activo, el catálogo de parentescos que se
+ * eligen en él: apagado no hay nada que configurar, porque nadie los elige.
  */
 const emit = defineEmits(["cambio"]);
 const ui = useUiStore();
@@ -110,6 +112,16 @@ onMounted(cargar);
         esos envíos terminan su recorrido normal: nada queda trabado.
       </span>
     </div>
+
+    <h3 class="subtitulo">Parentescos</h3>
+    <SeccionParentescos v-if="estado.activo" @cambio="emit('cambio')" />
+    <div v-else class="cfg-note informativa">
+      <Info :size="16" />
+      <span>
+        Los parentescos se configuran con el transporte privado activo. La lista se conserva: al
+        activarlo de nuevo aparece como estaba.
+      </span>
+    </div>
   </template>
 </template>
 
@@ -117,6 +129,11 @@ onMounted(cargar);
 .ultimo {
   font-size: 13px !important;
   color: var(--muted) !important;
+}
+.subtitulo {
+  margin: 22px 0 10px;
+  font-size: 15px;
+  font-weight: 700;
 }
 .informativa {
   border-color: #cfdde5;
