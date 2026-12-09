@@ -57,10 +57,11 @@ public sealed class RobustezTests
     }
 
     [Fact]
-    public void SoloOchoAccionesOmitenLaPolitica_ElPerfilLasReglasYAbrirElLoteDeLaSedeLaFilialYTecnologia()
+    public void SoloNueveAccionesOmitenLaPolitica_ElPerfilLasReglasLosNombresDeEstadosYAbrirElLote()
     {
         // Refuerza la garantía del análisis: la excepción no puede crecer sin decisión.
-        // Perfil, reglas de operación y abrir por QR o por código el lote del chofer en la sede o en la
+        // Perfil, reglas de operación, nombres de los estados (las etiquetas del chofer y de Trámite
+        // también salen de la base) y abrir por QR o por código el lote del chofer en la sede o en la
         // filial y el de Trámite en Tecnología (QR de un solo uso: el controlador comprueba transportes.confirmar
         // o recepciones.gestionar para registrar el intento).
         var marcadas = typeof(SistemaEnvios.Api.Controllers.Envios.EnviosController).Assembly
@@ -69,7 +70,7 @@ public sealed class RobustezTests
             .SelectMany(x => x.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
             .Count(x => x.GetCustomAttribute<SistemaEnvios.Api.Security.AutenticacionSuficienteAttribute>() is not null);
 
-        Assert.Equal(8, marcadas);
+        Assert.Equal(9, marcadas);
     }
 
     private static SistemaEnviosDbContext CrearContexto() => new(

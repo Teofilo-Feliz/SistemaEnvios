@@ -569,7 +569,7 @@ public sealed class RecepcionConTramiteTests
         var contexto = new FakeUserContextConNombre(usuario ?? EscenarioCustodia.UsuarioTramite, nombre, [RolTramite]);
         return new TramiteService(db, new UnitOfWork(db), contexto, AlcanceDePrueba.Crear(db, contexto),
             new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System, new RecogerRequestValidator(),
-            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator());
+            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator(), SemaforoDePrueba.Crear(db));
     }
 
     private static RecepcionService Recepciones(SistemaEnviosDbContext db)

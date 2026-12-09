@@ -26,7 +26,8 @@ public sealed class EnvioService(
     IUserContext userContext,
     IAlcanceEnvios alcance,
     ICasoEquipoService casos,
-    IValidadorTicketGlpi ticketsGlpi) : IEnvioService
+    IValidadorTicketGlpi ticketsGlpi,
+    SemaforoEtapaService semaforos) : IEnvioService
 {
     public async Task<Result<EnvioResponse>> CrearConEquiposAsync(CrearEnvioConEquiposRequest request, CancellationToken cancellationToken = default)
     {
@@ -350,11 +351,12 @@ public sealed class EnvioService(
                     || x.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATecnologia))
             .Select(x => x.NombreUsuario)
             .FirstOrDefaultAsync(cancellationToken);
-        return Result<EnvioResponse>.Success(ToResponse(envio) with
+        var respuesta = ToResponse(envio) with
         {
             ChoferACargo = choferACargo,
             ResponsableTramite = responsableTramite
-        });
+        };
+        return Result<EnvioResponse>.Success((await ConSemaforoAsync([respuesta], cancellationToken)).Single());
     }
 
     public async Task<Result<PaginaResponse<EnvioResponse>>> ConsultarAsync(ConsultarEnviosRequest request, CancellationToken cancellationToken = default)
@@ -381,6 +383,8 @@ public sealed class EnvioService(
         // Deja pasar los que aún no tienen transporte: el envío que Tecnología despacha espera a
         // que Transportación le asigne chofer, y hasta entonces no hay transporte que consultar.
         if (request.ExcluirEstrategiaTransporte is { } excluida) query = query.Where(x => x.Transporte == null || x.Transporte.TipoTransporte.Estrategia != excluida);
+        // En SQL, para que el paginador y el total cuenten solo los atrasados.
+        if (request.SoloAtrasados) query = query.Where(await semaforos.FiltroAtrasadosAsync(cancellationToken));
         var pagina = await query.OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.EnvioId)
             .PaginarAsync(request, x => new EnvioResponse(x.EnvioId,x.NumeroEnvio,x.UbicacionOrigenId,x.UbicacionDestinoId,x.EstadoEnvioId,x.Direccion,x.UsuarioSolicitanteId,x.Observaciones,x.Transporte == null ? null : x.Transporte.TipoTransporteId,x.Transporte == null ? null : x.Transporte.TipoTransporte.Estrategia,x.Transporte == null ? null : x.Transporte.TipoTransporte.Nombre,
                 // Devuelto por el chofer: su última entrega fue rechazada y sigue sin volver a entregarse.
@@ -393,7 +397,22 @@ public sealed class EnvioService(
                 x.AsignacionesChofer.Any(a => a.Activa),
                 // ResponsableTramite: solo el detalle lo trae.
                 null), cancellationToken);
-        return Result<PaginaResponse<EnvioResponse>>.Success(pagina);
+        return Result<PaginaResponse<EnvioResponse>>.Success(
+            pagina with { Items = await ConSemaforoAsync(pagina.Items, cancellationToken) });
+    }
+
+    /// <summary>
+    /// Agrega a cada envío su semáforo y sus horas en la etapa: una consulta aparte con los ids de
+    /// la página. Los de un estado final quedan sin nada.
+    /// </summary>
+    private async Task<IReadOnlyCollection<EnvioResponse>> ConSemaforoAsync(
+        IReadOnlyCollection<EnvioResponse> items, CancellationToken cancellationToken)
+    {
+        var medidas = await semaforos.MedirAsync(items.Select(x => x.EnvioId), cancellationToken);
+        if (medidas.Count == 0) return items;
+        return [.. items.Select(x => medidas.TryGetValue(x.EnvioId, out var m)
+            ? x with { Semaforo = m.Semaforo, HorasEnEtapa = m.Horas }
+            : x)];
     }
 
     public async Task<Result> ActualizarAsync(

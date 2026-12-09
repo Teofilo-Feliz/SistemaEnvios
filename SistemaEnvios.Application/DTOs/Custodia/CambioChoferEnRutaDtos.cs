@@ -53,8 +53,11 @@ public sealed class ReportarIncidenciaRequest
 /// <param name="ChoferActual">Quien responde ahora: en un cambio de chofer, el anterior hasta que el nuevo confirme.</param>
 /// <param name="Desde">Desde cuándo lo tiene el chofer actual.</param>
 /// <param name="ChoferEnEspera">El chofer nuevo que todavía no confirma, si hay un cambio en curso.</param>
+/// <param name="Semaforo">Tiempo objetivo de la etapa: "ATENCION", "ATRASADO" o null (a tiempo o sin tiempos).</param>
+/// <param name="HorasEnEtapa">Horas enteras desde la última entrada al estado actual (laborales si el interruptor está encendido).</param>
 public sealed record EnvioEnRutaResponse(
     int EnvioId, string NumeroEnvio, Domain.Enums.DireccionEnvioEnum Direccion, string Origen, string Destino,
     string EstadoCodigo, int ChoferActualId, string ChoferActual, DateTime? Desde,
     string? ChoferEnEspera, Guid? TokenQrEnEspera,
-    string? TipoUltimaIncidencia, string? UltimaIncidencia, DateTime? FechaUltimaIncidencia);
+    string? TipoUltimaIncidencia, string? UltimaIncidencia, DateTime? FechaUltimaIncidencia,
+    string? Semaforo = null, int? HorasEnEtapa = null);

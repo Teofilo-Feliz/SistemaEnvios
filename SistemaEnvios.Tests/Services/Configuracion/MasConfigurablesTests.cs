@@ -42,7 +42,10 @@ public sealed class MasConfigurablesTests
                 ParametrosSistemaCodigos.MinCaracteresMotivo, ParametrosSistemaCodigos.DiasHistorialPorDefecto
             ],
             ParametrosSistemaCodigos.DeLimites);
-        Assert.Equal([ParametrosSistemaCodigos.SonidoNotificacionesActivo], ParametrosSistemaCodigos.DeNotificaciones);
+        // El intervalo de las pantallas va arriba de la sección, antes del sonido.
+        Assert.Equal(
+            [ParametrosSistemaCodigos.SegActualizacionPantallas, ParametrosSistemaCodigos.SonidoNotificacionesActivo],
+            ParametrosSistemaCodigos.DeNotificaciones);
         Assert.Contains(SeccionesConfiguracion.Limites, SeccionesConfiguracion.Todas);
         Assert.Contains(SeccionesConfiguracion.Notificaciones, SeccionesConfiguracion.Todas);
         // Ninguno en dos secciones a la vez.
@@ -65,6 +68,7 @@ public sealed class MasConfigurablesTests
         Assert.Equal(7, ParametrosSistemaPorOmision.DiasHistorialPorDefecto);
         Assert.Equal(1, ParametrosSistemaPorOmision.DiasRevalidacionRechazoGlpi);
         Assert.Equal(1, ParametrosSistemaPorOmision.SonidoNotificacionesActivo);
+        Assert.Equal(30, ParametrosSistemaPorOmision.SegActualizacionPantallas);
         Assert.Equal(500, ParametrosSistemaPorOmision.MaxCaracteresMotivo);
     }
 
@@ -82,13 +86,18 @@ public sealed class MasConfigurablesTests
     }
 
     [Fact]
-    public async Task ListarNotificaciones_ElSonido()
+    public async Task ListarNotificaciones_ElIntervaloYElSonido()
     {
         await using var db = await ConTodosAsync();
 
         var r = await Parametros(db).ListarNotificacionesAsync();
 
-        var sonido = Assert.Single(r.Value!);
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(2, r.Value!.Count);
+        var intervalo = r.Value![0];
+        Assert.Equal((ParametrosSistemaCodigos.SegActualizacionPantallas, 30, 15, 300, "segundos"),
+            (intervalo.Codigo, intervalo.Valor, intervalo.Minimo, intervalo.Maximo, intervalo.Unidad));
+        var sonido = r.Value![1];
         Assert.Equal((ParametrosSistemaCodigos.SonidoNotificacionesActivo, 1, 0, 1), (sonido.Codigo, sonido.Valor, sonido.Minimo, sonido.Maximo));
     }
 
@@ -146,6 +155,7 @@ public sealed class MasConfigurablesTests
     [InlineData(ParametrosSistemaCodigos.DiasHistorialPorDefecto, 0, 93, "El valor debe estar entre 1 y 92 días.")]
     [InlineData(ParametrosSistemaCodigos.DiasRevalidacionRechazoGlpi, 0, 31, "El valor debe estar entre 1 y 30 días.")]
     [InlineData(ParametrosSistemaCodigos.SonidoNotificacionesActivo, -1, 2, "El valor debe estar entre 0 y 1 sí/no.")]
+    [InlineData(ParametrosSistemaCodigos.SegActualizacionPantallas, 14, 301, "El valor debe estar entre 15 y 300 segundos.")]
     public async Task Actualizar_FueraDeRango_NoCambia(string codigo, int debajo, int encima, string mensaje)
     {
         await using var db = await ConTodosAsync();
@@ -166,6 +176,8 @@ public sealed class MasConfigurablesTests
     [InlineData(ParametrosSistemaCodigos.DiasHistorialPorDefecto, 1)]
     [InlineData(ParametrosSistemaCodigos.DiasRevalidacionRechazoGlpi, 30)]
     [InlineData(ParametrosSistemaCodigos.SonidoNotificacionesActivo, 0)]
+    [InlineData(ParametrosSistemaCodigos.SegActualizacionPantallas, 15)]
+    [InlineData(ParametrosSistemaCodigos.SegActualizacionPantallas, 300)]
     public async Task Actualizar_EnElBorde_GuardaConHistorial(string codigo, int valor)
     {
         await using var db = await ConTodosAsync();
@@ -348,6 +360,33 @@ public sealed class MasConfigurablesTests
         var r = await new ReglasOperacion(db).ObtenerAsync();
 
         Assert.Equal(new ReglasOperacionResponse(12, 20, 120, false, 30), r);
+    }
+
+    [Fact]
+    public async Task Reglas_incluyenSegActualizacionPantallas()
+    {
+        // Sin el parámetro (código nuevo sin el script): los 30 s de siempre.
+        await using (var sinParametro = EscenarioCustodiaContexto())
+            Assert.Equal(30, (await new ReglasOperacion(sinParametro).ObtenerAsync()).SegActualizacionPantallas);
+
+        await using var db = await ConTodosAsync();
+        await ParametrosDePrueba.FijarAsync(db, ParametrosSistemaCodigos.SegActualizacionPantallas, 45);
+
+        Assert.Equal(45, (await new ReglasOperacion(db).ObtenerAsync()).SegActualizacionPantallas);
+    }
+
+    [Fact]
+    public async Task Historial_ElIntervaloDePantallasEnNotificaciones()
+    {
+        await using var db = await ConTodosAsync();
+        Assert.True((await Parametros(db).ActualizarAsync(ParametrosSistemaCodigos.SegActualizacionPantallas,
+            new ActualizarParametroRequest { Valor = 60 })).IsSuccess);
+
+        var historial = (await ModuloConfiguracionTests.Configuracion(db, Global).ListarHistorialAsync(
+            new ConsultarHistorialConfiguracionRequest { Seccion = SeccionesConfiguracion.Notificaciones })).Value!.Items;
+
+        var cambio = Assert.Single(historial);
+        Assert.Equal(("30 segundos", "60 segundos"), (cambio.ValorAnterior, cambio.ValorNuevo));
     }
 
     [Fact]

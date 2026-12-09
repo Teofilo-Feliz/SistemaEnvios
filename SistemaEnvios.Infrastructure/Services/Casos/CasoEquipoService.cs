@@ -296,7 +296,15 @@ public sealed class CasoEquipoService(
                 x.EnvioId,
                 x.Envio.NumeroEnvio,
                 x.Envio.EstadoEnvio.Codigo,
-                x.Envio.EstadoEnvio.Nombre,
+                // Mismo criterio que el historial del equipo (EquipoService.ListarViajesAsync): un
+                // envío terminado es un movimiento pasado y conserva el nombre que tenía al llegar.
+                Nombre = x.Envio.EstadoEnvio.EsFinal
+                    ? x.Envio.HistorialEstados
+                        .Where(h => h.EstadoEnvioId == x.Envio.EstadoEnvioId)
+                        .OrderByDescending(h => h.Fecha).ThenByDescending(h => h.HistorialEstadoEnvioId)
+                        .Select(h => h.NombreEstado)
+                        .FirstOrDefault() ?? x.Envio.EstadoEnvio.Nombre
+                    : x.Envio.EstadoEnvio.Nombre,
                 x.Envio.Direccion
             })
             .ToDictionaryAsync(x => x.EnvioEquipoId, cancellationToken);

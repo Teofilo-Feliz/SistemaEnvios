@@ -94,7 +94,7 @@ public sealed class DashboardTransportacionTests
     private static DashboardService Servicio(SistemaEnviosDbContext db)
     {
         IUserContext usuario = FakeUserContext.Global(UsuarioId);
-        return new DashboardService(db, AlcanceDePrueba.Crear(db, usuario), usuario);
+        return new DashboardService(db, AlcanceDePrueba.Crear(db, usuario), usuario, SemaforoDePrueba.Crear(db));
     }
 
     private static async Task<SistemaEnviosDbContext> SembrarAsync()

@@ -12,6 +12,10 @@ namespace SistemaEnvios.Application.DTOs.Equipos;
 /// Si este viaje estrenó el ticket o lo heredó de uno anterior. Es lo que convierte una lista
 /// de viajes en una historia: sin esto el mismo número aparece repetido sin explicar por qué.
 /// </param>
+/// <param name="EstadoNombre">
+/// Viaje terminado: el nombre que tenía su estado final cuando llegó (del historial del envío).
+/// Viaje en curso: el nombre vigente de su estado actual.
+/// </param>
 public sealed record ViajeEquipoResponse(
     int EnvioId,
     string NumeroEnvio,

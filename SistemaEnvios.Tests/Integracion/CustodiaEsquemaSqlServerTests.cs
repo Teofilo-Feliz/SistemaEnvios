@@ -43,6 +43,11 @@ public sealed class CustodiaEsquemaSqlServerTests
         Assert.Equal((0, 1), rangos[ParametrosSistemaCodigos.SonidoNotificacionesActivo]);
         // Plan del día (20261208_PlanDelDia.sql): interruptor sí/no.
         Assert.Equal((0, 1), rangos[ParametrosSistemaCodigos.PlanDiarioRequerido]);
+        // Calendario laboral (20261209_CalendarioLaboral.sql): máscara de 7 días e interruptor.
+        Assert.Equal((1, 127), rangos[ParametrosSistemaCodigos.DiasLaborables]);
+        Assert.Equal((0, 1), rangos[ParametrosSistemaCodigos.AlertasSoloTiempoLaboral]);
+        // Un solo intervalo de pantallas (20261209_IntervaloPantallas.sql): de 15 s a 5 min.
+        Assert.Equal((15, 300), rangos[ParametrosSistemaCodigos.SegActualizacionPantallas]);
     }
 
     [SkippableTheory]
@@ -247,5 +252,5 @@ public sealed class CustodiaEsquemaSqlServerTests
     }
 
     private static SistemaEnviosDbContext Contexto() => new(
-        new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).Options);
+        new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 }

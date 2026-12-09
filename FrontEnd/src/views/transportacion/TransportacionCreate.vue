@@ -294,6 +294,7 @@ async function consultarSalida() {
     // Un fallo pasajero no cierra nada: se vuelve a intentar en la próxima consulta.
   }
 }
+// Fuera del intervalo de Configuración: espera a que el chofer escanee, como useChequeoDeCampana.
 const sondeo = useConsultaPeriodica(consultarSalida, 5000);
 sondeo.detener();
 

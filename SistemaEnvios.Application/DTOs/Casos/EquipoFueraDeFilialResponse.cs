@@ -6,6 +6,10 @@ namespace SistemaEnvios.Application.DTOs.Casos;
 /// Un equipo de la filial que salió y todavía no volvió (caso abierto). Trae dónde va: el envío
 /// de su movimiento más reciente y el estado de ese envío.
 /// </summary>
+/// <remarks>
+/// EstadoNombre, como en el historial del equipo: si ese envío ya terminó, el nombre que tenía su
+/// estado final cuando llegó; si sigue en curso, el nombre vigente de su estado actual.
+/// </remarks>
 public sealed record EquipoFueraDeFilialResponse(
     int EquipoId,
     string? NumeroSerie,

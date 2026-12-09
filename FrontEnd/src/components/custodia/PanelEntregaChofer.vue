@@ -242,6 +242,7 @@ async function consultar() {
   else sondeo?.detener();
 }
 
+// Fuera del intervalo de Configuración: espera a que el chofer escanee, como useChequeoDeCampana.
 sondeo = useConsultaPeriodica(consultar, 5000);
 
 watch(

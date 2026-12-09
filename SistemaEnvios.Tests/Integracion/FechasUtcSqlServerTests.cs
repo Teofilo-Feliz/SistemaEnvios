@@ -65,5 +65,5 @@ public sealed class FechasUtcSqlServerTests
     }
 
     private static SistemaEnviosDbContext Contexto() => new(
-        new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).Options);
+        new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 }

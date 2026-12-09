@@ -4,9 +4,11 @@ using SistemaEnvios.Application.DTOs.Dashboard;
 using SistemaEnvios.Application.Interfaces.Security;
 using SistemaEnvios.Application.Interfaces.Services.Dashboard;
 using SistemaEnvios.Domain.Constants;
+using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 
+using SistemaEnvios.Infrastructure.Services.Envios;
 using SistemaEnvios.Infrastructure.Services.Equipos;
 
 namespace SistemaEnvios.Infrastructure.Services.Dashboard;
@@ -14,8 +16,23 @@ namespace SistemaEnvios.Infrastructure.Services.Dashboard;
 public sealed class DashboardService(
     SistemaEnviosDbContext db,
     IAlcanceEnvios alcance,
-    IUserContext usuario) : IDashboardService
+    IUserContext usuario,
+    SemaforoEtapaService semaforos) : IDashboardService
 {
+    /// <summary>
+    /// Suma a cada tarjeta de etapa cuántos de sus envíos están en atención y cuántos atrasados
+    /// (sección Tiempos por etapa), sobre los mismos envíos que contó el total.
+    /// </summary>
+    private async Task<List<DashboardEtapaPoint>> ConSemaforoAsync(
+        IQueryable<Envio> envios, List<DashboardEtapaPoint> porEtapa, CancellationToken cancellationToken)
+    {
+        var conteos = await semaforos.ContarAsync(envios, cancellationToken);
+        if (conteos.Count == 0) return porEtapa;
+        return [.. porEtapa.Select(p => conteos.TryGetValue((p.Codigo, p.Direccion), out var c)
+            ? p with { Atencion = c.Atencion, Atrasados = c.Atrasados }
+            : p)];
+    }
+
     /// <summary>
     /// Todo sale del filtro de alcance, así que una filial cuenta solo lo suyo sin que este
     /// método sepa nada de filiales: la regla vive en un único sitio.
@@ -41,6 +58,7 @@ public sealed class DashboardService(
             .GroupBy(x => new { x.EstadoEnvio.Codigo, x.EstadoEnvio.Nombre, x.Direccion })
             .Select(g => new DashboardEtapaPoint(g.Key.Codigo, g.Key.Nombre, (int)g.Key.Direccion, g.Count()))
             .ToListAsync(cancellationToken);
+        porEtapa = await ConSemaforoAsync(envios, porEtapa, cancellationToken);
 
         // Lo que está físicamente en la filial: lo que ya va con el chofer no cuenta, aunque su
         // ubicación siga siendo esta; lo que ya llegó sí, aunque falte recibirlo.
@@ -86,6 +104,7 @@ public sealed class DashboardService(
             .GroupBy(x => new { x.EstadoEnvio.Codigo, x.EstadoEnvio.Nombre, x.Direccion })
             .Select(g => new DashboardEtapaPoint(g.Key.Codigo, g.Key.Nombre, (int)g.Key.Direccion, g.Count()))
             .ToListAsync(cancellationToken);
+        porEtapa = await ConSemaforoAsync(enEtapas, porEtapa, cancellationToken);
 
         var porTipo = await enEtapas
             .GroupBy(x => x.Transporte == null ? "Sin transporte" : x.Transporte.TipoTransporte.Nombre)

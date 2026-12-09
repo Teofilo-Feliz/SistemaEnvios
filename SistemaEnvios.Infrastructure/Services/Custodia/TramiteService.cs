@@ -11,6 +11,7 @@ using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Configuracion;
+using SistemaEnvios.Infrastructure.Services.Envios;
 
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
@@ -28,7 +29,8 @@ public sealed class TramiteService(
     TimeProvider reloj,
     IValidator<RecogerRequest> validarRecogida,
     IValidator<EntregarTramiteRequest> validarEntrega,
-    IValidator<EntregarEnNombreRequest> validarEnNombre) : ITramiteService
+    IValidator<EntregarEnNombreRequest> validarEnNombre,
+    SemaforoEtapaService semaforos) : ITramiteService
 {
     public const string AccionRecogido = "RECOGIDO";
     public const string AccionEntregado = "ENTREGADO";
@@ -127,21 +129,26 @@ public sealed class TramiteService(
                 .ToListAsync(ct))
             .ToDictionary(x => x.EnvioId, x => x.Cantidad);
 
+        // Semáforo del tiempo objetivo por etapa (diseño §5): una sola consulta para todas las tarjetas.
+        var medidas = await semaforos.MedirAsync(ids, ct);
+
         IReadOnlyList<EquipoTramiteResponse> Equipos(int envioId) => [.. equipos[envioId].Select(x => x.Respuesta)];
         int Faltantes(int envioId) => faltantes.GetValueOrDefault(envioId);
+        string? Semaforo(int envioId) => medidas.GetValueOrDefault(envioId)?.Semaforo;
+        int? Horas(int envioId) => medidas.GetValueOrDefault(envioId)?.Horas;
 
         var porRecoger = enTransportacion
             .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.Llegada ?? x.Respaldo,
-                Faltantes(x.EnvioId), null, Equipos(x.EnvioId)))
+                Faltantes(x.EnvioId), null, Equipos(x.EnvioId), Semaforo(x.EnvioId), Horas(x.EnvioId)))
             .OrderBy(x => x.Desde)
             .ToList();
         var llevoEncima = traslados.Where(x => x.UsuarioId == usuarioId)
             .OrderBy(x => x.FechaRecogida)
-            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, Faltantes(x.EnvioId), null, Equipos(x.EnvioId)))
+            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, Faltantes(x.EnvioId), null, Equipos(x.EnvioId), Semaforo(x.EnvioId), Horas(x.EnvioId)))
             .ToList();
         var deCompaneros = traslados.Where(x => x.UsuarioId != usuarioId)
             .OrderBy(x => x.FechaRecogida)
-            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, Faltantes(x.EnvioId), x.NombreUsuario, Equipos(x.EnvioId)))
+            .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaRecogida, Faltantes(x.EnvioId), x.NombreUsuario, Equipos(x.EnvioId), Semaforo(x.EnvioId), Horas(x.EnvioId)))
             .ToList();
 
         // Un lote por token; lo entregado antes del despliegue no tiene, y va un lote por envío.
@@ -152,7 +159,7 @@ public sealed class TramiteService(
             .Select(g =>
             {
                 var envios = g.OrderBy(x => x.FechaEntrega).ThenBy(x => x.NumeroEnvio)
-                    .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaEntrega, Faltantes(x.EnvioId), null, Equipos(x.EnvioId)))
+                    .Select(x => new EnvioTramiteResponse(x.EnvioId, x.NumeroEnvio, x.Filial, x.FechaEntrega, Faltantes(x.EnvioId), null, Equipos(x.EnvioId), Semaforo(x.EnvioId), Horas(x.EnvioId)))
                     .ToList();
                 // Misma cuenta que al renovar: el vencimiento guardado más próximo del lote.
                 var vence = g.Key.Item1 is null ? null

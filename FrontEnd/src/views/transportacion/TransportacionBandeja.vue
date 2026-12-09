@@ -242,7 +242,7 @@ onMounted(() => {
 // Al volver a esta pestaña los datos pueden haber cambiado en otra máquina.
 useRefrescoAlVolver(cargarTodo);
 // Los choferes confirman y entregan desde su teléfono: las listas cambian solas mientras se mira.
-useConsultaPeriodica(cargarTodo, 30000);
+useConsultaPeriodica(cargarTodo);
 watch(page, () => {
   loading.value = true;
   load();

@@ -148,7 +148,7 @@ public sealed class AlcanceEnviosTests
             new CrearEnvioRequestValidator(),
             new ActualizarEnvioRequestValidator(),
             userContext,
-            AlcanceDePrueba.Crear(db, userContext), new CasoEquipoService(db, new UnitOfWork(db), userContext, AlcanceDePrueba.Crear(db, userContext)), ValidadorTicketDePrueba.QueAcepta());
+            AlcanceDePrueba.Crear(db, userContext), new CasoEquipoService(db, new UnitOfWork(db), userContext, AlcanceDePrueba.Crear(db, userContext)), ValidadorTicketDePrueba.QueAcepta(), SemaforoDePrueba.Crear(db));
     }
 
     private static SistemaEnviosDbContext CrearContexto()

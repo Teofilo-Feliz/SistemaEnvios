@@ -20,6 +20,7 @@ const I = {
   qr:'<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>',
   menu:'<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
   mano:'<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+  reloj:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   flecha:'<path d="m6 9 6 6 6-6"/>'
 };
 const svg = (k, s = 26) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
@@ -31,7 +32,7 @@ const ESTADOS = {
   RECIBIDO_CHOFER:{t:"Recibido por chofer",c:"info",d:"El chofer confirmó que tiene los equipos. Pasa enseguida a En tránsito.",q:"el chofer."},
   DESPACHADO_TRANSPORTE_PRIVADO:{t:"Despachado por transporte privado",c:"info",d:"La filial lo entregó a una persona autorizada. Pasa enseguida a En tránsito.",q:"la persona que lo lleva."},
   EN_TRANSITO:{t:"En tránsito",c:"primary",d:"Los equipos van en camino con el chofer o con el transporte privado.",q:"el chofer o la persona que lo lleva."},
-  INCIDENCIA_TRANSPORTACION:{t:"Recibido con incidencia",c:"danger",d:"Hubo un problema en el camino (avería, accidente, faltante…). Transportación decide si sigue el mismo chofer o lo cambia.",q:"el chofer, hasta que Transportación decida."},
+  INCIDENCIA_TRANSPORTACION:{t:"En camino con incidencia",c:"danger",d:"Hubo un problema en el camino (avería, accidente, faltante…). Transportación decide si sigue el mismo chofer o lo cambia.",q:"el chofer, hasta que Transportación decida."},
   PENDIENTE_RECEPCION_TRANSPORTACION:{t:"Por confirmar en Transportación",c:"warning",d:"El chofer dejó los equipos en la sede y muestra su código. Transportación debe revisarlos y confirmar.",q:"el chofer, hasta que Transportación confirme."},
   RECIBIDO_TRANSPORTACION:{t:"Recibido por transportación",c:"success",d:"Transportación confirmó que lo recibió. Trámite y Archivo recibe el aviso para recogerlo.",q:"Transportación."},
   RECIBIDO_TRAMITE_ARCHIVO:{t:"Recibido por Trámite y Archivo",c:"info",d:"Trámite y Archivo lo recogió en Transportación y lo lleva a Tecnología.",q:"la persona de Trámite y Archivo que lo recogió."},
@@ -39,17 +40,19 @@ const ESTADOS = {
   ESPERA_TECNOLOGIA:{t:"En espera de tecnología",c:"warning",d:"Llegó a la sede sin chofer a cargo y está listo para que Tecnología lo retire.",q:"Transportación."},
   EN_REVISION:{t:"En proceso de revisión",c:"primary",d:"Tecnología lo retiró y lo está verificando equipo por equipo.",q:"Tecnología."},
   RECIBIDO_TECNOLOGIA:{t:"Recibido por tecnología",c:"success",d:"Tecnología recibió todos los equipos bien. Es un estado final.",q:"Tecnología."},
-  RECIBIDO_TECNOLOGIA_INCIDENCIA:{t:"Recibido con incidencia",c:"danger",d:"Tecnología lo recibió, pero algún equipo llegó incompleto, dañado o faltó. El envío se cierra; el caso del equipo sigue abierto.",q:"Tecnología."},
+  RECIBIDO_TECNOLOGIA_INCIDENCIA:{t:"Recibido por Tecnología con incidencia",c:"danger",d:"Tecnología lo recibió, pero algún equipo llegó incompleto, dañado o faltó. El envío se cierra; el caso del equipo sigue abierto.",q:"Tecnología."},
   PREPARACION_TECNOLOGIA:{t:"En preparación de tecnología",c:"neutral",d:"Tecnología armó un envío de vuelta a una filial y aún no lo entrega a Transportación.",q:"Tecnología."},
   DESPACHADO_TECNOLOGIA:{t:"Entregado a transportación",c:"info",d:"Tecnología entregó el envío de vuelta a Transportación. Pasa enseguida a Espera asignación de chofer.",q:"Transportación."},
   EN_TRANSPORTACION:{t:"Espera asignación de chofer",c:"warning",d:"Transportación tiene el envío y debe asignarle un chofer.",q:"Transportación."},
   PENDIENTE_RECEPCION_FILIAL:{t:"Entregado en filial, por verificar",c:"warning",d:"El chofer lo dejó en la filial y muestra su código. La filial debe revisar los equipos y confirmar.",q:"el chofer, hasta que la filial confirme."},
   RECIBIDO_FILIAL:{t:"Recibido en filial",c:"success",d:"La filial recibió todos los equipos bien. Fin del viaje.",q:"la filial."},
-  RECIBIDO_FILIAL_INCIDENCIA:{t:"Recibido con incidencia",c:"danger",d:"La filial lo recibió, pero algún equipo llegó incompleto, dañado o faltó. Necesita seguimiento.",q:"la filial."},
+  RECIBIDO_FILIAL_INCIDENCIA:{t:"Recibido en filial con incidencia",c:"danger",d:"La filial lo recibió, pero algún equipo llegó incompleto, dañado o faltó. Necesita seguimiento.",q:"la filial."},
   CERRADO:{t:"Cerrado",c:"success",d:"El envío terminó y no admite cambios.",q:"nadie: está cerrado."}
 };
 const chip = (k) => `<span class="chip tone-${ESTADOS[k].c}"><i></i>${ESTADOS[k].t}</span>`;
 const mkchip = (k) => `<span class="mk-chip tone-${ESTADOS[k].c}">${ESTADOS[k].t}</span>`;
+/* Tiempo en la etapa (Configuración > Tiempos por etapa): "Atención · 5 h" en ámbar, "Atrasado · 2 d" en rojo. */
+const semaforo = (t, atrasado, p) => `<span class="mk-chip tone-${atrasado?"danger":"warning"}"${p?` data-p="${p}"`:""}>${t}</span>`;
 
 /* ---------- Ayudantes de las pantallas de ejemplo ---------- */
 function qr(seed){
@@ -110,13 +113,15 @@ const BASICOS = [
   {i:"menu", t:"El menú y la pantalla", p:"A la izquierda está el menú con los módulos de tu puesto; cada opción tiene su ícono. Arriba, la miga de pan dice en qué módulo y pantalla estás.",
    l:["Toca el nombre de un módulo para abrir o cerrar sus pantallas.","Arriba del menú está <q>Buscar en el menú…</q>: escribe parte del nombre, por ejemplo <q>recepcion</q>, y el menú muestra solo lo que coincide. <q>Enter</q> abre la primera opción.","El botón <q>Volver</q>, arriba junto a la miga de pan, te regresa a la pantalla anterior.","Los botones <b>verdes</b> son el paso que toca: entregar, recibir, confirmar o guardar el envío. Laten suavemente para que los encuentres.","El botón de tres rayas oculta el menú para ganar espacio.","Chofer y Trámite y Archivo usan una pantalla de teléfono sin menú: todo está en una sola columna."]},
   {i:"campana", t:"Avisos y notificaciones", p:"La campana de arriba cuenta tus avisos pendientes. Cuando llega uno nuevo, la campana se mueve y aparece un mensaje en la esquina.",
-   l:["Toca un aviso para ir directo a la pantalla donde se atiende. Cada uno dice hace cuánto llegó, por ejemplo <q>hace 5 min</q>.","La campana muestra 10 avisos; baja en la lista para que lleguen más, o pulsa <q>Ver más</q>. Arriba dice cuántos llevas vistos de cuántos hay.","<q>Ver todas</q> abre la lista completa en Notificaciones.","Los avisos urgentes salen en rojo, no se cierran solos y suenan con un tono distinto."]},
+   l:["Toca un aviso para ir directo a la pantalla donde se atiende. Cada uno dice hace cuánto llegó, por ejemplo <q>hace 5 min</q>.","La campana muestra 10 avisos; baja en la lista para que lleguen más, o pulsa <q>Ver más</q>. Arriba dice cuántos llevas vistos de cuántos hay.","<q>Ver todas</q> abre la lista completa en Notificaciones.","Los avisos urgentes salen en rojo, no se cierran solos y suenan con un tono distinto.","Qué avisos llegan a cada área y cuáles suenan lo decide el administrador en Configuración. Si un aviso llega sin tono, es porque ese tipo está configurado sin sonido.","Las pantallas se actualizan solas cada pocos segundos (30 si el administrador no lo cambió): no hace falta recargar la página."]},
   {i:"qr", t:"QR y código corto", p:"Cuando un envío pasa de unas manos a otras, quien entrega muestra un QR en su teléfono y quien recibe lo escanea. Debajo del QR hay un código corto de 6 letras y números.",
    l:["Si la cámara no lo lee, escribe el código corto.","El QR es de un solo uso: el primero que lo escanea toma la entrega.","Los códigos vencen. Si vence, quien entrega genera uno nuevo."]},
   {i:"mano", t:"Quién responde por los equipos", p:"La regla de oro del sistema: <b>quien entrega sigue respondiendo por los equipos hasta que quien recibe confirme en el sistema</b>.",
    l:["No sueltes equipos hasta ver la confirmación en tu pantalla.","Confirma solo lo que de verdad tienes delante: desde ese momento respondes tú.","Si algo no llegó bien, márcalo al recibir. Así queda claro en qué tramo pasó."]},
   {i:"config", t:"Sonido y preferencias", p:"Toca tu nombre arriba a la derecha y entra a <q>Preferencias</q>.",
-   l:["<q>Sonido de notificaciones</q> enciende o apaga el tono en este dispositivo.","<q>Probar</q> te deja oír cómo suena.","Si dice que el sonido está desactivado para todo el sistema, lo apagó el administrador."]}
+   l:["<q>Sonido de notificaciones</q> enciende o apaga el tono en este dispositivo.","<q>Probar</q> te deja oír cómo suena.","Si dice que el sonido está desactivado para todo el sistema, lo apagó el administrador."]},
+  {i:"reloj", t:"Alertas, días laborables y atrasos", p:"Las alertas que se miden en <b>horas</b> (recepción en la filial, recogida y traslado de Trámite y Archivo) cuentan solo los <b>días laborables</b>: los domingos y los feriados no suman.",
+   l:["Por ejemplo, si una alerta sale a las 24 horas y el envío llegó el sábado a las 10 de la mañana, el domingo no cuenta: la alerta sale el lunes a las 10 y no el domingo.","Las alertas en minutos (escaneo, confirmación en la sede o en Tecnología, códigos que vencen) siguen con la hora del reloj.","En algunas listas y tarjetas un envío puede llevar la etiqueta <q>Atención · 5 h</q> (ámbar) o <q>Atrasado · 2 d</q> (rojo): lleva ese tiempo en el mismo paso y conviene moverlo. Si no ves etiqueta, va a tiempo.","Qué días son laborables, los feriados y los tiempos de cada paso los fija el administrador en Configuración."]}
 ];
 
 /* ---------- 2. Perfiles (config/modulos.js) ---------- */
@@ -219,7 +224,7 @@ T.privado = { t:"Enviar por transporte privado", c:"Cuando una persona autorizad
     <div class="mk-fila" data-p="2">${campo("Nombre del responsable *","María Pérez")}${campo("Parentesco *","Madre")}</div>
     <div class="mk-fila">${campo("Tipo de documento *","Cédula")}${campo("Cédula *","00112345678")}${campo("Placa del vehículo *","A123456")}</div></div>
     <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar envío",3,"accion")}${btn("Entregado a transporte privado",4,"accion")}</div>`),
-  consejo:"La cédula lleva 11 dígitos; el pasaporte, de 6 a 15 letras o números. Si no ves la opción privada, el administrador la tiene desactivada."};
+  consejo:"La cédula lleva 11 dígitos; el pasaporte, de 6 a 15 letras o números. Si no ves la opción privada, el administrador la tiene desactivada. La lista de <q>Parentesco</q> la mantiene el administrador en Configuración; si falta uno, pídeselo."};
 
 T.entregarChofer = { t:"Entregar los equipos al chofer con el QR", c:"Cuando el chofer llega a la filial a buscar el envío.",
   pasos:["En <q>Mis envíos</q>, abre el envío.",
@@ -239,10 +244,11 @@ T.verEnvio = { t:"Ver dónde está un envío y su historia", c:"Para saber en qu
          "Usa el filtro: elige el campo, por ejemplo <q>Número de envío</q> o <q>Estado del envío</q>, escribe el valor y pulsa <q>Buscar</q>.",
          "Abre el envío con el ojo <q>Ver detalle</q>. La etiqueta de color dice el estado; si alguien lo tiene, verás <q>Lo tiene:</q> con su nombre.",
          "En la pestaña <q>Línea de tiempo</q> ves cada paso con fecha, hora, quién lo hizo, el chofer, el vehículo y, si hay, <q>Ver en mapa</q>.",
-         "En <q>Incidencias</q> ves los equipos que llegaron con problema. <q>Imprimir</q> saca una copia del envío."],
+         "En <q>Incidencias</q> ves los equipos que llegaron con problema. <q>Imprimir</q> saca una copia del envío.",
+         "En la lista, junto al estado, un envío puede llevar <q>Atención · 5 h</q> o <q>Atrasado · 2 d</q>: el tiempo que lleva en ese paso. Marca <q>Solo atrasados</q> para ver solo esos."],
   pantalla:()=>web("filial","Mis envíos",`<div class="mk-h">Envíos</div>
-    <div class="mk-fila" data-p="2">${campo("Campo","Número de envío")}${campo("Valor","1032")}${btn("Buscar")}</div>
-    ${tabla("1.2fr 1fr 1.3fr auto",["Número","Destino","Estado",""],[fila("",[`<span>ENV-…1032</span>`,`<span>Tecnología</span>`,mkchip("RECIBIDO_TRAMITE_ARCHIVO"),`<span style="color:var(--primary)">👁</span>`],3)])}
+    <div class="mk-fila" data-p="2">${campo("Campo","Número de envío")}${campo("Valor","1032")}${btn("Buscar")}<span data-p="6"><span class="mk-casilla"></span> Solo atrasados</span></div>
+    ${tabla("1.2fr 1fr 1.3fr auto",["Número","Destino","Estado",""],[fila("",[`<span>ENV-…1032</span>`,`<span>Tecnología</span>`,mkchip("RECIBIDO_TRAMITE_ARCHIVO"),`<span style="color:var(--primary)">👁</span>`],3),fila("",[`<span>ENV-…1029</span>`,`<span>Tecnología</span>`,`<span>${mkchip("PENDIENTE_RECEPCION_TRANSPORTACION")} ${semaforo("Atrasado · 2 d",true)}</span>`,`<span style="color:var(--primary)">👁</span>`],6)])}
     <div class="mk-card" data-p="4"><b>Línea de tiempo</b><span>✓ Entregado a chofer · 9:12 a. m. · Filial Santiago</span><span>✓ Recibido por transportación · 11:40 a. m. · Vehículo: L-458392</span><span>✓ Recogido por Trámite y Archivo · 1:05 p. m.</span></div>`),
   consejo:"La filial ve la custodia de cada envío en la pestaña Resumen. Si el chofer devolvió un envío, verás la etiqueta «Devuelto por chofer» junto al estado."};
 
@@ -262,7 +268,7 @@ T.tablero = { t:"Ver cómo va tu filial", c:"Al empezar el día.",
     <div class="mk-aviso" data-p="2" style="background:#fde7e9;color:var(--danger)">Alertas de custodia (1) · ENV-…1040 — recepción pendiente (hace 5 h)</div>
     <div class="mk-fila" data-p="3">${kpi("Por entregar a Transportación",2)}${kpi("En camino a Tecnología",3)}${kpi("En Tecnología",4)}${kpi("Por recibir en la filial",1)}</div>
     <div class="mk-card" data-p="4"><b>Equipos de la filial</b><div class="mk-fila"><span><b style="font-size:17px">38</b> en la filial</span><span><b style="font-size:17px">7</b> fuera, con caso abierto · <u>ver equipos</u></span></div></div>`),
-  consejo:"Un equipo cuenta como fuera desde que sale hasta que vuelve y la filial lo recibe conforme. Mientras tanto conserva su número de ticket."};
+  consejo:"Un equipo cuenta como fuera desde que sale hasta que vuelve y la filial lo recibe conforme. Mientras tanto conserva su número de ticket. La alerta de recepción pendiente cuenta solo los días laborables: si el chofer dejó los equipos el sábado, el domingo y los feriados no suman horas."};
 
 T.recibirFilial = { t:"Recibir lo que trae el chofer", c:"Cuando un chofer deja equipos en tu filial.",
   pasos:["El chofer marca la entrega y te muestra un QR en su teléfono. Entra a <q>Recibir envíos</q> y pulsa <q>Escanear QR</q> (o escanéalo con la cámara de tu teléfono).",
@@ -383,7 +389,8 @@ T.enRuta = { t:"Atender un problema en ruta o cambiar de chofer", c:"Cuando un c
          "Si el chofer avisó por teléfono, pulsa <q>Registrar problema</q> en su tarjeta: elige <q>Qué pasó</q> y escribe la <q>Descripción</q>.",
          "Si el mismo chofer puede seguir, pulsa <q>Sigue el mismo chofer</q>, escribe cómo se resolvió y pulsa <q>Continuar en tránsito</q>.",
          "Si no, pulsa <q>Cambiar chofer</q> en la tarjeta, o marca la casilla de varios envíos y pulsa <q>Cambiar chofer (N)</q>. Elige el <q>Chofer nuevo</q>, <q>Qué pasó</q> y el <q>Motivo del cambio</q>.",
-         "El chofer nuevo debe confirmar en su teléfono. Hasta entonces responde el anterior y la tarjeta queda en ámbar: <q>Esperando a que … confirme</q>."],
+         "El chofer nuevo debe confirmar en su teléfono. Hasta entonces responde el anterior y la tarjeta queda en ámbar: <q>Esperando a que … confirme</q>.",
+         "Si una tarjeta lleva la etiqueta <q>Atención · 5 h</q> o <q>Atrasado · 2 d</q>, el envío lleva ese tiempo en el mismo paso: atiende primero los atrasados."],
   estado:"INCIDENCIA_TRANSPORTACION",
   pantalla:()=>web("transportacion","Envíos en ruta",`<div class="mk-h">Envíos en ruta</div>
     <div class="mk-aviso" data-p="1" style="background:#fdecea;color:#8a1c22">2 envíos con un problema en el camino esperan tu decisión. <u>Ver</u></div>
@@ -392,7 +399,7 @@ T.enRuta = { t:"Atender un problema en ruta o cambiar de chofer", c:"Cuando un c
     <div class="mk-tarjetas">
       ${tarjeta(TONO.rojo,"▣","ENV-…1040 <span class=\"mk-casilla si\"></span>","Hacia filial",`<span><b>Sede → Azua</b></span><span>Juan Rosario · <small>Avería del vehículo: se pinchó una goma</small></span><div class="mk-fila">${btn("Sigue el mismo chofer",3,"accion")}${btn("Cambiar chofer","","sec")}</div>`)}
       ${tarjeta(TONO.ambar,"▣","ENV-…1043","Hacia filial",`<span><b>Sede → Baní</b></span><span style="color:#9a5b00;font-weight:700">Esperando a que Alexander Matos confirme.</span>${btn("Ver entrega y QR","","sec")}`,5)}
-      ${tarjeta(TONO.azul,"▣","ENV-…1036","Hacia Tecnología",`<span><b>Santiago → Sede</b></span><div class="mk-fila">${btn("Registrar problema",2,"sec")}${btn("Recibir en su nombre","","sec")}</div>`)}
+      ${tarjeta(TONO.azul,"▣","ENV-…1036","Hacia Tecnología",`<span><b>Santiago → Sede</b></span>${semaforo("Atrasado · 2 d",true,6)}<div class="mk-fila">${btn("Registrar problema",2,"sec")}${btn("Recibir en su nombre","","sec")}</div>`)}
     </div>`),
   consejo:"Solo se puede cambiar a choferes activos que ya tienen su usuario vinculado. «Elegir todos» marca solo las tarjetas que se ven con el filtro puesto."};
 
@@ -464,10 +471,12 @@ T.vistaChofer = { t:"Ver lo que tiene un chofer y su historial", c:"Para saber q
 
 T.seguimientoTransp = { t:"Seguir la operación del día", c:"Para ver qué está pendiente en cada etapa.",
   pasos:["En <q>Dashboard</q> ves los envíos por etapa: <q>Filial → Tecnología</q> y <q>Tecnología → Filial</q>. Si hay alertas de custodia, salen arriba en rojo.",
-         "Toca un mosaico para abrir la pantalla donde se trabajan esos envíos: <q>Recepción del chofer</q>, <q>Envíos en ruta</q> o <q>Asignar chofer a envíos</q>."],
+         "Toca un mosaico para abrir la pantalla donde se trabajan esos envíos: <q>Recepción del chofer</q>, <q>Envíos en ruta</q> o <q>Asignar chofer a envíos</q>.",
+         "Debajo de un mosaico puede salir <q>N atrasados</q> (rojo) y <q>N en atención</q> (ámbar): son los envíos que llevan demasiado tiempo en esa etapa. Toca <q>N atrasados</q> para abrir la lista de Envíos con solo esos."],
   pantalla:()=>web("transportacion","Dashboard",`<div class="mk-h">Dashboard de Transportación</div>
-    <div class="mk-card" data-p="1"><b>Filial → Tecnología</b><div class="mk-fila">${kpi("Entregados al chofer, sin confirmar",1)}${kpi("En tránsito a Tecnología",4)}${kpi("Entregados por el chofer, por confirmar",2)}</div></div>
-    <div class="mk-card"><b>Tecnología → Filial</b><div class="mk-fila">${kpi("Esperan asignación de chofer",3,2)}${kpi("En tránsito a la filial",2)}</div></div>`)};
+    <div class="mk-card" data-p="1"><b>Filial → Tecnología</b><div class="mk-fila">${kpi("Entregados al chofer, sin confirmar",1)}${kpi("En tránsito a Tecnología",4)}${kpi("Entregados por el chofer, por confirmar",2)}</div><div class="mk-fila" data-p="3">${semaforo("2 atrasados",true)}${semaforo("1 en atención")}</div></div>
+    <div class="mk-card"><b>Tecnología → Filial</b><div class="mk-fila">${kpi("Esperan asignación de chofer",3,2)}${kpi("En tránsito a la filial",2)}</div></div>`),
+  consejo:"Los tiempos de atención y atrasado de cada etapa los fija el administrador en Configuración. Si una etapa no tiene tiempos, no muestra contadores."};
 
 /* Chofer */
 T.choferEntrar = { t:"Entrar por primera vez", c:"El primer día que usas LogiTrack.",
@@ -559,10 +568,11 @@ T.tramiteRecoger = { t:"Recoger en Transportación", c:"Cuando te llega el aviso
   estado:"RECIBIDO_TRAMITE_ARCHIVO",
   pantalla:()=>tel(`<div class="mk-seccion">Por recoger en Transportación (2)</div>
     <div class="mk-card" data-p="1"><div class="mk-fila"><span class="mk-casilla si"></span><span>ENV-…1032 · Santiago · 2 equipos<br><small style="color:var(--muted)">Llegó hace 25 min</small></span></div></div>
+    <div class="mk-card"><div class="mk-fila"><span class="mk-casilla"></span><span>ENV-…1027 · Baní · 1 equipo<br><small style="color:var(--muted)">Llegó el sábado</small></span>${semaforo("Atención · 5 h")}</div></div>
     ${btn("Verificar y recoger (1)",2,"accion ancho")}
     <div class="mk-card"><b>ENV-…1032 · Santiago</b><span>Laptop · Serial 7H2K91</span>${seg("Recibido",3)}<span>Monitor · Serial CN4421</span>${seg("Incompleto")}</div>
     ${btn("Confirmar recogida",4,"accion ancho")}`,"Luisa R."),
-  consejo:"Ningún equipo viene marcado: revisa cada uno. Los incompletos y dañados te los llevas igual. Si Transportación reportó todos los equipos como faltantes, recoge el envío igual: Tecnología lo cierra con incidencia."};
+  consejo:"Ningún equipo viene marcado: revisa cada uno. Los incompletos y dañados te los llevas igual. Si Transportación reportó todos los equipos como faltantes, recoge el envío igual: Tecnología lo cierra con incidencia. Una tarjeta con <q>Atención</q> o <q>Atrasado</q> lleva mucho tiempo esperando: recógela primero."};
 
 T.tramiteEntregar = { t:"Entregar en Tecnología con tu código", c:"Cuando llegas a Tecnología con lo que llevas encima.",
   pasos:["En <q>Llevo encima</q>, deja marcados los envíos que entregas.",
@@ -594,7 +604,8 @@ T.tramiteAvisos = { t:"Ver tus avisos e historial", c:"Para saber qué hay pendi
          "Para ver lo que recogiste y entregaste, pulsa <q>Mi historial</q> y elige las fechas."],
   pantalla:()=>tel(`<b>Notificaciones</b><div class="mk-card" data-p="1" style="border-left:4px solid var(--info)"><b>Envío disponible</b><span>ENV-…1032 llegó a Transportación.</span><span style="color:var(--primary);font-weight:600" data-p="2">Ver por recoger</span></div>
     <div class="mk-card" style="border-left:4px solid var(--warn)"><b>Traslado demorado</b><span>ENV-…1029 lleva 2 h en traslado.</span></div>
-    <div class="mk-fila" data-p="3"><span>Sonido de notificaciones</span><span class="mk-interruptor"></span></div>`,"Luisa R.")};
+    <div class="mk-fila" data-p="3"><span>Sonido de notificaciones</span><span class="mk-interruptor"></span></div>`,"Luisa R."),
+  consejo:"Los avisos de <q>sin recoger</q> y <q>traslado demorado</q> cuentan solo los días laborables: los domingos y los feriados no suman horas. Un envío que llegó el sábado no te avisa el domingo."};
 
 T.tramiteSupervision = { solo:["admin"], t:"Supervisar Trámite y Archivo", c:"Solo el administrador: para ver lo pendiente de todo Trámite y Archivo.",
   pasos:["En el menú <q>Trámite y Archivo</q>, entra a <q>Por recoger y en traslado</q>.",
@@ -718,16 +729,64 @@ T.filiales = { t:"Agregar o editar una filial", c:"Cuando abre un centro nuevo o
 
 /* Configuración */
 T.configValores = { t:"Cambiar un tiempo o un límite", c:"Por ejemplo, cuánto dura un código o cuántos envíos lleva una salida.",
-  pasos:["Entra a <q>Configuración</q> y elige la sección a la izquierda: <q>Alertas de custodia</q>, <q>Códigos QR</q> o <q>Límites de operación</q>.",
+  pasos:["Entra a <q>Configuración</q> y elige la sección a la izquierda: <q>Alertas de custodia</q>, <q>Códigos QR</q>, <q>Límites de operación</q> o <q>Notificaciones</q> (cada cuántos segundos se actualizan las pantallas).",
          "Ajusta el valor con <q>−</q> y <q>+</q> o escribiéndolo. Debajo verás el rango permitido y quién lo cambió la última vez.",
          "Pulsa <q>Guardar</q>, revisa el cambio (<q>Pasa de X a Y</q>) y pulsa <q>Guardar cambio</q>."],
   pantalla:()=>web("admin","Configuración",`<div class="mk-h">Configuración</div>
-    <div class="mk-fila" style="align-items:flex-start"><div class="mk-card" style="flex:.7" data-p="1"><b>Alertas de custodia</b><b style="color:var(--primary)">Códigos QR</b><b>Límites de operación</b><b>Plan del día</b><b>Notificaciones</b></div>
+    <div class="mk-fila" style="align-items:flex-start"><div class="mk-card" style="flex:.7" data-p="1"><b>Alertas de custodia</b><b>Días laborables</b><b style="color:var(--primary)">Códigos QR</b><b>Límites de operación</b><b>Plan del día</b><b>Notificaciones</b></div>
     <div class="mk-card"><b>Códigos QR</b><div class="mk-fila" data-p="2"><span>Código del chofer en la sede</span>${campo("","30 minutos")}</div><small style="color:var(--muted)">Entre 5 minutos y 7 días.</small><div class="mk-fila" style="justify-content:flex-end">${btn("Guardar",3)}</div></div></div>`),
   consejo:"Cada cambio pide confirmación y queda en el «Historial de cambios». Los códigos que ya se mostraron vencen a la hora que tenían."};
 
+T.configDias = { t:"Marcar los días laborables y los feriados", c:"Para que las alertas en horas no cuenten los domingos ni los feriados.",
+  pasos:["En <q>Configuración</q>, entra a <q>Días laborables</q>. Arriba está el interruptor <q>Las alertas en horas cuentan solo los días laborables</q>: encendido, los días no laborables y los feriados no suman horas.",
+         "En <q>Días de la semana</q>, marca los días que se trabajan (de lunes a sábado si no se cambió) y pulsa <q>Guardar días</q>. Un día laborable cuenta completo, las 24 horas.",
+         "Para un feriado, elige la fecha, escribe el nombre, por ejemplo <q>Día de la Independencia</q>, y pulsa <q>Agregar feriado</q>.",
+         "Con el lápiz cambias el nombre de un feriado; con la papelera lo quitas. Cada cambio pide confirmación."],
+  pantalla:()=>web("admin","Configuración",`<div class="mk-h">Días laborables</div>
+    <div class="mk-card" data-p="1"><div class="mk-fila" style="justify-content:space-between"><span><b>Las alertas en horas cuentan solo los días laborables</b><br><small style="color:var(--muted)">Los días no laborables y los feriados no suman.</small></span><span class="mk-interruptor"></span></div></div>
+    <div class="mk-card" data-p="2"><b>Días de la semana</b><div class="mk-fila">${["Lun","Mar","Mié","Jue","Vie","Sáb"].map(d=>`<span><span class="mk-casilla si"></span> ${d}</span>`).join("")}<span><span class="mk-casilla"></span> Dom</span></div></div>
+    <div class="mk-card"><div class="mk-fila" data-p="3">${campo("Fecha","27/02/2027")}${campo("Nombre","Día de la Independencia")}${btn("Agregar feriado")}</div>
+    <b>Días feriados</b><div class="mk-fila" data-p="4" style="justify-content:space-between"><span>Navidad · 25/12/2026</span><span>✎ 🗑</span></div></div>`),
+  consejo:"Solo cambian las alertas en horas: recepción en la filial y recogida y traslado de Trámite y Archivo. Las de minutos y los códigos siguen con el reloj. El feriado vale para esa fecha y ese año: los que se mueven cada año se agregan de nuevo."};
+
+T.configAvisos = { t:"Decidir qué avisos llegan y a quién", c:"Para apagar un aviso, mandarlo a otra área o dejarlo sin sonido.",
+  pasos:["En <q>Configuración</q>, entra a <q>Notificaciones</q>. Arriba está <q>Actualización de las pantallas</q>: cada cuántos segundos se actualizan solas las pantallas abiertas (30 si no se cambió).",
+         "Debajo está el interruptor general del sonido. Apagado, ningún aviso suena para nadie.",
+         "Más abajo, en <q>Avisos, uno por uno</q>, cada fila es un tipo de aviso. <q>Activo</q> apagado: el aviso no se crea para nadie.",
+         "Marca o desmarca las áreas que lo reciben: <q>Tecnología</q>, <q>Transportación</q>, <q>Trámite</q> o <q>Filial</q>. Filial es la filial del envío, nunca todas.",
+         "<q>Suena</q> apagado: el aviso llega a la campana sin tono. Cada cambio pide confirmación."],
+  pantalla:()=>web("admin","Configuración",`<div class="mk-h">Notificaciones</div>
+    <div class="mk-card" data-p="1"><div class="mk-fila" style="justify-content:space-between"><span>Actualización de las pantallas</span>${campo("","30 segundos")}</div></div>
+    <div class="mk-card" data-p="2"><div class="mk-fila" style="justify-content:space-between"><b>Las notificaciones nuevas suenan</b><span class="mk-interruptor"></span></div></div>
+    ${tabla("1.6fr .6fr .6fr .6fr .6fr .6fr .6fr",["Aviso","Activo","Tecn.","Transp.","Trámite","Filial",`<span data-p="5">Suena</span>`],[
+      fila("",[`<span>Equipos por recoger en Transportación</span>`,`<span class="mk-interruptor"></span>`,`<span class="mk-casilla"></span>`,`<span class="mk-casilla"></span>`,`<span class="mk-casilla si"></span>`,`<span class="mk-casilla"></span>`,`<span class="mk-interruptor"></span>`],3),
+      fila("",[`<span>Entrega del chofer por recibir en la filial 🔒</span>`,`<span class="mk-interruptor"></span>`,`<span class="mk-casilla"></span>`,`<span class="mk-casilla si"></span>`,`<span class="mk-casilla"></span>`,`<span class="mk-casilla si"></span>`,`<span class="mk-interruptor no"></span>`],4)])}`),
+  consejo:"Los avisos con candado no se pueden apagar porque llevan a quien debe actuar (por ejemplo, al código de entrega). En ellos sí puedes agregar áreas, pero no quitar la que actúa. Un cambio vale para los avisos que se creen después. El administrador ve en su campana todos los avisos que se crean, también los que van solo a una filial, como <q>por recibir en filial</q>, una sola vez cada uno."};
+
+T.configNombres = { t:"Cambiar el nombre de un estado", c:"Cuando el nombre de un paso del envío confunde.",
+  pasos:["En <q>Configuración</q>, entra a <q>Nombres de los estados</q>. Arriba están los <q>Estados en uso</q>, en el orden del recorrido; abajo, los <q>Retirados</q>, que siguen apareciendo en envíos viejos.",
+         "Cambia el <q>Nombre</q> y, si quieres, la <q>Descripción</q>.",
+         "Pulsa <q>Guardar</q> y confirma. El nombre nuevo sale en todas las etiquetas, listas y filtros."],
+  pantalla:()=>web("admin","Configuración",`<div class="mk-h">Nombres de los estados</div>
+    <div class="mk-card" data-p="1"><b>Estados en uso</b><div class="mk-fila" data-p="2"><code>INCIDENCIA_TRANSPORTACION</code>${campo("Nombre","En camino con incidencia")}${campo("Descripción (opcional)","Hubo un problema en el camino")}</div>
+    <div class="mk-fila" style="justify-content:flex-end">${btn("Deshacer","","sec")}${btn("Guardar",3)}</div></div>
+    <small style="color:var(--muted)">El historial conserva el nombre que tenía el estado en cada momento.</small>`),
+  consejo:"Solo cambia lo que se lee: el flujo, los filtros y los reportes siguen igual. El historial de cada envío conserva el nombre que tenía el estado en cada momento, así que un mismo estado puede verse con dos nombres según cuándo pasó. Cada estado debe tener un nombre propio."};
+
+T.configTiempos = { t:"Fijar cuánto puede tardar cada etapa", c:"Para que los envíos que se quedan parados se marquen en atención o atrasados.",
+  pasos:["En <q>Configuración</q>, entra a <q>Tiempos por etapa</q>. Cada fila es un paso del envío, en el orden del recorrido.",
+         "Escribe las horas de <q>Atención</q> y de <q>Atrasado</q>. Atrasado debe ser mayor que Atención. Vacío = esa etapa no avisa.",
+         "Pulsa <q>Guardar</q> y confirma.",
+         "Desde ahí, los envíos que pasan ese tiempo llevan la etiqueta <q>Atención · 5 h</q> o <q>Atrasado · 2 d</q> en la lista de Envíos, en Envíos en ruta y en Trámite, y el tablero de Transportación cuenta los atrasados."],
+  pantalla:()=>web("admin","Configuración",`<div class="mk-h">Tiempos por etapa</div>
+    <div class="mk-card" data-p="1"><b>Etapas del envío</b><div class="mk-fila" data-p="2"><span style="flex:1.4"><b>Recibido por transportación</b></span>${campo("Atención","4 h")}${campo("Atrasado","24 h · 1 d")}</div>
+    <div class="mk-fila"><span style="flex:1.4"><b>En tránsito</b></span>${campo("Atención","Sin aviso")}${campo("Atrasado","Sin aviso")}</div>
+    <div class="mk-fila" style="justify-content:flex-end">${btn("Guardar",3)}</div></div>
+    <div class="mk-fila" data-p="4">${semaforo("Atención · 5 h")}${semaforo("Atrasado · 2 d",true)}</div>`),
+  consejo:"El tiempo se cuenta desde que el envío entró al paso en que está, y empieza de nuevo si vuelve a entrar. Con <q>Días laborables</q> encendido se cuentan solo las horas laborales. Al principio todas las etapas están vacías: nada se marca hasta que pongas tiempos."};
+
 T.configInterruptores = { t:"Encender o apagar una función", c:"Plan del día obligatorio, transporte privado, validación con GLPI y sonido.",
-  pasos:["En <q>Configuración</q>, elige la sección: <q>Plan del día</q>, <q>Transporte privado</q>, <q>Validación con GLPI</q> o <q>Notificaciones</q>.",
+  pasos:["En <q>Configuración</q>, elige la sección: <q>Plan del día</q>, <q>Transporte privado</q>, <q>Validación con GLPI</q> o <q>Notificaciones</q> (el sonido general).",
          "Lee qué pasa con la función encendida y apagada.",
          "Toca el interruptor y confirma en el mensaje."],
   pantalla:()=>web("admin","Configuración",`<div class="mk-h">Configuración</div>
@@ -735,12 +794,16 @@ T.configInterruptores = { t:"Encender o apagar una función", c:"Plan del día o
     <div class="mk-card"><b>Transporte privado</b><div class="mk-fila"><span>Las filiales pueden enviar por su cuenta</span><span class="mk-interruptor"></span></div></div>`),
   consejo:"Con la validación con GLPI apagada, los tickets entran «sin validar» y todos los que crean envíos ven un aviso. Al encenderla, valídalos con «Validar todos»."};
 
-T.configCatalogos = { t:"Mantener los tipos de equipo e incidencia", c:"Las listas que se eligen en los formularios.",
-  pasos:["En <q>Configuración</q>, entra a <q>Tipos de equipo</q> o <q>Tipos de incidencia</q>.",
-         "Escribe el nombre del tipo nuevo. En incidencias elige el grupo: <q>Problemas del viaje</q> o <q>Problemas con los equipos</q>.",
-         "Pulsa <q>Agregar tipo</q> y confirma.",
-         "Para renombrar, usa el lápiz. Para que deje de ofrecerse, apaga su interruptor: los tipos no se borran."],
-  consejo:"El grupo de una incidencia no se cambia después. Los tipos del sistema llevan un candado: se pueden renombrar y desactivar, pero no borrar."};
+T.configCatalogos = { t:"Mantener los tipos y los parentescos", c:"Las listas que se eligen en los formularios.",
+  pasos:["En <q>Configuración</q>, entra a <q>Tipos de equipo</q>, <q>Tipos de incidencia</q> o <q>Parentescos</q> (los que se eligen en el transporte privado).",
+         "Escribe el nombre nuevo. En incidencias elige el grupo: <q>Problemas del viaje</q> o <q>Problemas con los equipos</q>.",
+         "Pulsa <q>Agregar tipo</q> (o <q>Agregar parentesco</q>) y confirma.",
+         "Para renombrar, usa el lápiz. Para que deje de ofrecerse, apaga su interruptor: no se borran."],
+  pantalla:()=>web("admin","Configuración",`<div class="mk-h">Parentescos</div>
+    <div class="mk-card"><div class="mk-fila" data-p="2">${campo("","Abuelo/a")}${btn("Agregar parentesco",3)}</div>
+    <div class="mk-fila" style="justify-content:space-between"><span>Madre</span><span>✎ <span class="mk-interruptor" style="display:inline-block;vertical-align:middle"></span></span></div>
+    <div class="mk-fila" style="justify-content:space-between" data-p="4"><span>Vecino/a <small style="color:var(--muted)">· No se ofrece en envíos nuevos</small></span><span>✎ <span class="mk-interruptor no" style="display:inline-block;vertical-align:middle"></span></span></div></div>`),
+  consejo:"El grupo de una incidencia no se cambia después. Los tipos del sistema llevan un candado: se pueden renombrar y desactivar, pero no borrar. Un envío guarda el parentesco tal como estaba: renombrar o desactivar uno no cambia los envíos viejos."};
 
 T.configHistorial = { t:"Ver quién cambió la configuración", c:"Para revisar cambios recientes.",
   pasos:["En <q>Configuración</q>, entra a <q>Historial de cambios</q>.",
@@ -799,11 +862,11 @@ const MODULOS = [
     quien:"Administrador",
     pantallas:[["Filiales","Alta, edición y baja de centros."]],
     tareas:["filiales"]},
-  { id:"config", n:"Configuración", i:"config", s:"Tiempos, límites y funciones.",
-    resumen:"Los ajustes del sistema: tiempos de alerta, duración de los códigos, límites, funciones que se encienden o apagan y las listas de tipos. Cada cambio pide confirmación y queda registrado.",
+  { id:"config", n:"Configuración", i:"config", s:"Tiempos, avisos, días y funciones.",
+    resumen:"Los ajustes del sistema: tiempos de alerta, días laborables y feriados, duración de los códigos, límites, qué avisos llegan a cada área, los nombres de los estados, los tiempos de cada etapa, funciones que se encienden o apagan y las listas de tipos y parentescos. Cada cambio pide confirmación y queda registrado.",
     quien:"Administrador",
-    pantallas:[["Alertas de custodia","Cuándo avisar de algo pendiente."],["Códigos QR","Cuánto dura cada código antes de vencer."],["Límites de operación","Envíos por salida, equipos por asignación, largo mínimo de motivos y días del historial."],["Plan del día","Si la filial solo ve a los choferes de su ruta de hoy."],["Notificaciones","Sonido de los avisos nuevos para todos."],["Validación con GLPI","Comprobar los tickets en la mesa de ayuda."],["Transporte privado","Si las filiales pueden enviar por su cuenta."],["Tipos de equipo / de incidencia","Las listas de los formularios."],["Historial de cambios","Quién cambió qué y cuándo."]],
-    tareas:["configValores","configInterruptores","configCatalogos","configHistorial"]}
+    pantallas:[["Alertas de custodia","Cuándo avisar de algo pendiente."],["Días laborables","Qué días cuentan para las alertas en horas, y los feriados."],["Códigos QR","Cuánto dura cada código antes de vencer."],["Límites de operación","Envíos por salida, equipos por asignación, largo mínimo de motivos y días del historial."],["Plan del día","Si la filial solo ve a los choferes de su ruta de hoy."],["Notificaciones","Cada cuántos segundos se actualizan las pantallas, el sonido general y los avisos uno por uno: activo, áreas que lo reciben y si suena."],["Validación con GLPI","Comprobar los tickets en la mesa de ayuda."],["Transporte privado","Si las filiales pueden enviar por su cuenta."],["Parentescos","Quién puede llevar un envío privado."],["Tipos de equipo / de incidencia","Las listas de los formularios."],["Nombres de los estados","Cómo se llama cada paso del envío."],["Tiempos por etapa","Cuándo un envío pide atención o va atrasado."],["Historial de cambios","Quién cambió qué y cuándo."]],
+    tareas:["configValores","configDias","configAvisos","configTiempos","configNombres","configInterruptores","configCatalogos","configHistorial"]}
 ];
 
 /* ---------- Preguntas ---------- */
@@ -821,6 +884,7 @@ const PREGUNTAS = [
   ["Hoy no hay chofer para mi filial.","Crea el envío igual y pulsa <q>Solicitar viaje de emergencia</q> con el motivo. Transportación recibe el aviso y te pone en la ruta de un chofer."],
   ["El chofer marcó la entrega en la filial equivocada.","Transportación abre el envío y pulsa <q>Deshacer entrega en filial</q> con el motivo. El envío vuelve a estar en camino con el mismo chofer."],
   ["La mesa de ayuda (GLPI) no responde al buscar el ticket.","Puedes elegir el equipo de la lista igual. Si la validación está apagada, los tickets quedan sin validar y el administrador los valida después en Configuración."],
+  ["Una alerta salió más tarde de lo esperado, o no salió el domingo.","Las alertas que se miden en horas (recepción en la filial, recogida y traslado de Trámite y Archivo) cuentan solo los días laborables: los domingos y los feriados no suman. Por eso un envío que llegó el sábado avisa el lunes. Los días laborables y los feriados los fija el administrador en Configuración."],
   ["No veo una opción que sale en este manual.","Cada puesto ve solo lo que le toca, y algunos botones aparecen solo en ciertos estados del envío. Si crees que te falta un permiso, pídeselo a Tecnología."]
 ];
 
@@ -837,7 +901,9 @@ const GLOSARIO = [
   ["Plan del día","Con qué vehículo sale cada chofer y qué filiales visita ese día."],
   ["Viaje de emergencia","Lo que pide una filial cuando hoy no tiene chofer y el envío no puede esperar."],
   ["Caso abierto","Un equipo que salió de su filial y aún no vuelve. Conserva su número de ticket hasta volver."],
-  ["GLPI","La mesa de ayuda donde están los tickets. LogiTrack la consulta para saber qué equipo tiene cada ticket."]
+  ["GLPI","La mesa de ayuda donde están los tickets. LogiTrack la consulta para saber qué equipo tiene cada ticket."],
+  ["Día laborable","Un día que cuenta para las alertas en horas, completo, las 24 horas. De lunes a sábado si el administrador no lo cambió; los domingos y los feriados no cuentan."],
+  ["Atención / Atrasado","Etiquetas de un envío que lleva mucho tiempo en el mismo paso: <q>Atención · 5 h</q> en ámbar, <q>Atrasado · 2 d</q> en rojo. Los tiempos de cada paso los fija el administrador."]
 ];
 
 /* ======================================================================
@@ -866,10 +932,10 @@ const PREGUNTA_PARA = [null, null, null,
   ["filial","transportacion","chofer"], ["filial","transportacion","chofer"], ["filial","transportacion","chofer"],
   ["filial","transportacion"], ["filial","transportacion","tramite","tecnologia"], ["filial","transportacion","tramite","tecnologia"],
   ["filial","transportacion","chofer"], ["filial","transportacion"], ["filial","transportacion","chofer"],
-  ["filial","tecnologia"], null];
+  ["filial","tecnologia"], ["filial","transportacion","tramite","tecnologia"], null];
 const preguntaMia = i => !PERFIL || !PREGUNTA_PARA[i] || PREGUNTA_PARA[i].includes(PERFIL.id);
 /* Lo básico que no aplica a las pantallas de teléfono sin menú (chofer, Trámite y Archivo). */
-const BASICO_NO_PARA = { menu:["chofer","tramite"], campana:["chofer"], config:["chofer","tramite"] };
+const BASICO_NO_PARA = { menu:["chofer","tramite"], campana:["chofer"], config:["chofer","tramite"], reloj:["chofer"] };
 const basicoMio = b => !PERFIL || !(BASICO_NO_PARA[b.i]||[]).includes(PERFIL.id);
 
 if(PERFIL){

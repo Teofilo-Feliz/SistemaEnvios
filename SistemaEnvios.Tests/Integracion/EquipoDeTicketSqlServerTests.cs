@@ -27,7 +27,7 @@ public sealed class EquipoDeTicketSqlServerTests
         Skip.If(string.IsNullOrWhiteSpace(Cadena), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
 
         await using var db = new SistemaEnviosDbContext(
-            new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).Options);
+            new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 
         var servicio = new EquipoDeTicketGlpi(
             new GlpiConUnEquipo(), db, NullLogger<EquipoDeTicketGlpi>.Instance);

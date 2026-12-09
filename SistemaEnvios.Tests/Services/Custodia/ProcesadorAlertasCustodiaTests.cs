@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Configuracion;
 using SistemaEnvios.Infrastructure.Services.Custodia;
 using SistemaEnvios.Tests.Security;
 
@@ -304,6 +306,7 @@ public sealed class ProcesadorAlertasCustodiaTests
 
     internal static ProcesadorAlertasCustodia Procesador(SistemaEnviosDbContext db, TimeProvider reloj) =>
         new(db, new ParametrosSistemaService(db, new UnitOfWork(db), new FakeUserContext(null), AlcanceDePrueba.Crear(db, new FakeUserContext(null)), reloj),
+            new CalendarioLaboralService(db, new MemoryCache(new MemoryCacheOptions())),
             new MaquinaEstados(db), new RegistroCustodia(db), reloj, NullLogger<ProcesadorAlertasCustodia>.Instance);
 
     private static SistemaEnviosDbContext Contexto(string nombre, InMemoryDatabaseRoot raiz, params IInterceptor[] interceptores) => new(

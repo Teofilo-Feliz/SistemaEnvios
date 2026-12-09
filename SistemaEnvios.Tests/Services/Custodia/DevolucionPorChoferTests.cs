@@ -129,6 +129,6 @@ public sealed class DevolucionPorChoferTests
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
             usuario, AlcanceDePrueba.Crear(db, usuario),
             new CasoEquipoService(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario)),
-            ValidadorTicketDePrueba.QueAcepta());
+            ValidadorTicketDePrueba.QueAcepta(), SemaforoDePrueba.Crear(db));
     }
 }

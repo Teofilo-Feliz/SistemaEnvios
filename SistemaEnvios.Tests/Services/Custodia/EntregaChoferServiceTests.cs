@@ -384,6 +384,9 @@ public sealed class EntregaChoferServiceTests
         var envio = await e.EnvioAsync(EstadoEnvioCodigos.EnFilial);
         await Servicio(db, Filial()).EntregarAsync(envio.EnvioId, new EntregarAChoferRequest());
         var transporte = await db.Transportes.SingleAsync();
+        // Un parentesco válido del catálogo: lo que se prueba es el estado, no los datos del privado.
+        db.Parentescos.Add(new Domain.Entities.Parentesco { Nombre = "P", Orden = 1, Activo = true });
+        await db.SaveChangesAsync();
 
         var r = await Transportes(db, Filial()).ActualizarAsync(new ActualizarTransporteRequest
         {
@@ -539,7 +542,7 @@ public sealed class EntregaChoferServiceTests
 
     internal static EntregaChoferService Servicio(SistemaEnviosDbContext db, IUserContext usuario) =>
         new(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario),
-            new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System, Transportes(db, usuario));
+            new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System, Transportes(db, usuario), SemaforoDePrueba.Crear(db));
 
     private static TransporteService Transportes(SistemaEnviosDbContext db, IUserContext usuario) =>
         new(db, new UnitOfWork(db), new CrearTransporteRequestValidator(), new ActualizarTransporteRequestValidator(),

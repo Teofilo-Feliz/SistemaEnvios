@@ -84,6 +84,8 @@ internal sealed class EscenarioCustodia
         new DbContextOptionsBuilder<SistemaEnviosDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(x => x.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+            // Igual que en la API (DependencyInjection): cada movimiento del historial guarda el nombre de su estado.
+            .AddInterceptors(new SelloNombreEstadoInterceptor())
             .Options);
 
     public static async Task<EscenarioCustodia> CrearAsync(SistemaEnviosDbContext db)

@@ -173,7 +173,7 @@ public static class AvisosDeCustodia
     /// <summary>El chofer nuevo no recibió el envío: vuelve al anterior y Transportación debe decidir otra vez.</summary>
     public static Notificacion CambioRechazado(int envioId, string numeroEnvio, string choferNuevo, string choferAnterior, string motivo, DateTime fecha) =>
         ATransportacion(envioId, TipoIncidenciaEnRuta, "Cambio de chofer rechazado",
-            $"{choferNuevo} no recibió {numeroEnvio}: {motivo} Sigue a cargo de {choferAnterior}; decide si sigue o lo pasas a otro chofer.", fecha);
+            $"{choferNuevo} no recibió {numeroEnvio}: {motivo} Sigue a cargo de {choferAnterior}; Transportación debe decidir si sigue con él o pasa el envío a otro chofer.", fecha);
 
     /// <summary>El chofer nuevo confirmó sin algunos equipos; quedan reportados a nombre del anterior.</summary>
     public static Notificacion FaltanteEnCambio(int envioId, string numeroEnvio, string choferNuevo, string choferAnterior, string equipos, DateTime fecha) =>
@@ -214,7 +214,7 @@ public static class AvisosDeCustodia
     /// </summary>
     public static Notificacion PorRecibirEnSede(Envio envio, string chofer, DateTime fecha) =>
         ATransportacion(envio.EnvioId, TipoPorRecibirEnSede, "Entrega del chofer por recibir",
-            $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede. Revisa los equipos y recíbelos con el código de su teléfono.", fecha);
+            $"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en la sede. Transportación debe revisar los equipos y recibirlos con el código del chofer.", fecha);
 
     /// <summary>
     /// A la filial de destino, al momento: el chofer marcó la entrega del envío en la filial. Sigue
@@ -227,7 +227,7 @@ public static class AvisosDeCustodia
         EnvioId = envio.EnvioId,
         Tipo = TipoPorRecibirEnFilial,
         Titulo = "Entrega del chofer por recibir",
-        Mensaje = Recortar($"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en {filial}. Revisa los equipos y recíbelos con el código de su teléfono."),
+        Mensaje = Recortar($"El chofer {chofer} entregó el envío {envio.NumeroEnvio} en {filial}. La filial debe revisar los equipos y recibirlos con el código del chofer."),
         DestinatarioRol = DestinoFilial,
         FechaCreacion = fecha
     };
@@ -246,7 +246,7 @@ public static class AvisosDeCustodia
         var equipos = conIncidencia == 1 ? "1 equipo con incidencia" : $"{conIncidencia} equipos con incidencia";
         var delChofer = chofer is null ? "" : $" del chofer {chofer}";
         var mensaje = Recortar(resumen is null
-            ? $"{filial} recibió el envío {envio.NumeroEnvio}{delChofer} con {equipos}. Revisa el detalle de la recepción."
+            ? $"{filial} recibió el envío {envio.NumeroEnvio}{delChofer} con {equipos}. El detalle está en la recepción del envío."
             : $"{filial} recibió el envío {envio.NumeroEnvio}{delChofer}. Equipos con problema: {resumen}.");
         return new[] { DestinoTransportacion, DestinoTecnologia }.Select(destino => new Notificacion
         {
@@ -268,7 +268,7 @@ public static class AvisosDeCustodia
     /// </summary>
     public static Notificacion PorAsignarChofer(Envio envio, DateTime fecha) =>
         ATransportacion(envio.EnvioId, TipoPorAsignarChofer, "Envío por asignar chofer",
-            $"Tecnología entregó el envío {envio.NumeroEnvio} a Transportación. Asígnale un chofer para llevarlo a la filial.", fecha);
+            $"Tecnología entregó el envío {envio.NumeroEnvio} a Transportación, que debe asignarle un chofer para llevarlo a la filial.", fecha);
 
     /// <summary>
     /// Trámite y Archivo entregó el envío en Tecnología hace más de <paramref name="minutos"/> min y

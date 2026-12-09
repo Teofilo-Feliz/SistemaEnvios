@@ -52,7 +52,7 @@ public sealed class AlcanceServiciosTests
                 new SistemaEnvios.Infrastructure.Services.Custodia.MaquinaEstados(db),
                 new SistemaEnvios.Infrastructure.Services.Custodia.RegistroCustodia(db), TimeProvider.System,
                 new TransporteService(db, new UnitOfWork(db), new CrearTransporteRequestValidator(),
-                    new ActualizarTransporteRequestValidator(), usuario, alcance))
+                    new ActualizarTransporteRequestValidator(), usuario, alcance), SemaforoDePrueba.Crear(db))
             .EntregarAsync(envio.EnvioId, new SistemaEnvios.Application.DTOs.Custodia.EntregarAChoferRequest());
 
         AssertFueraDeAlcance(resultado);
@@ -146,7 +146,7 @@ public sealed class AlcanceServiciosTests
         await SembrarAsync(db);
         var (usuario, alcance) = Contexto(db);
 
-        var resultado = await new DashboardService(db, alcance, usuario).ObtenerAsync();
+        var resultado = await new DashboardService(db, alcance, usuario, SemaforoDePrueba.Crear(db)).ObtenerAsync();
 
         Assert.True(resultado.IsSuccess);
         Assert.Equal(0, resultado.Value!.Summary.TotalEnvios);

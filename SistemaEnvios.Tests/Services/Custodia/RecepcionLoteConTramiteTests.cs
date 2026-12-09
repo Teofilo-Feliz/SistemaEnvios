@@ -143,7 +143,7 @@ public sealed class RecepcionLoteConTramiteTests
         await e.EnvioAsync(EstadoEnvioCodigos.RecibidoPorTecnologia);
         IUserContext u = FakeUserContext.Global(Guid.NewGuid());
 
-        var r = await new DashboardService(db, AlcanceDePrueba.Crear(db, u), u).ObtenerAsync();
+        var r = await new DashboardService(db, AlcanceDePrueba.Crear(db, u), u, SemaforoDePrueba.Crear(db)).ObtenerAsync();
 
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal(3, r.Value!.Summary.PendientesRecepcion);
@@ -185,7 +185,7 @@ public sealed class RecepcionLoteConTramiteTests
         var contexto = new FakeUserContextConNombre(EscenarioCustodia.UsuarioTramite, "Ana Mercedes Peña", [RolTramite]);
         return new TramiteService(db, new UnitOfWork(db), contexto, AlcanceDePrueba.Crear(db, contexto),
             new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System, new RecogerRequestValidator(),
-            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator());
+            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator(), SemaforoDePrueba.Crear(db));
     }
 
     private static RecepcionService Recepciones(SistemaEnviosDbContext db)

@@ -190,9 +190,8 @@ public sealed class AlertasEntregaTecnologiaTests
 
         Assert.True(Assert.Single((await Campana(db, Tecnologia(db))).Items, x => x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar).Pendiente);
         Assert.True(Assert.Single((await Campana(db, UsuarioTramite(db))).Items, x => x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar).Pendiente);
-        // Global ve las dos filas (Tecnología y Trámite), las dos abiertas.
-        Assert.All((await Campana(db, Global())).Items.Where(x => x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar),
-            x => Assert.True(x.Pendiente));
+        // Global lo ve una sola vez (se guarda para Tecnología y para Trámite), abierto.
+        Assert.True(Assert.Single((await Campana(db, Global())).Items, x => x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar).Pendiente);
 
         await ConfirmarAsync(db, reloj, envio, lote);
 
@@ -200,8 +199,8 @@ public sealed class AlertasEntregaTecnologiaTests
         Assert.DoesNotContain((await Campana(db, UsuarioTramite(db))).Items, x => x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar);
         var global = await Campana(db, Global(), new() { IncluirResueltas = true });
         var cerrados = global.Items.Where(x => x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar).ToList();
-        Assert.Equal(2, cerrados.Count);
-        Assert.All(cerrados, x => Assert.False(x.Pendiente));
+        // Una sola vez para el Global (Configuración → Notificaciones: sin repetidos), ya cerrado.
+        Assert.False(Assert.Single(cerrados).Pendiente);
         // Ya confirmado, la revisión no vuelve a alertar.
         reloj.Avanzar(TimeSpan.FromHours(1));
         Assert.Equal(0, (await Procesador(db, reloj).RevisarAsync(default)).AlertasTecnologiaSinConfirmar);

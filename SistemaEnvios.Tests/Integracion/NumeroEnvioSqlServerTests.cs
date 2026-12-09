@@ -138,7 +138,7 @@ public sealed class NumeroEnvioSqlServerTests : IAsyncLifetime
         Skip.If(string.IsNullOrWhiteSpace(CadenaBase), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
 
     private SistemaEnviosDbContext Contexto() =>
-        new(new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(_cadena).Options);
+        new(new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(_cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 
     public async Task InitializeAsync()
     {

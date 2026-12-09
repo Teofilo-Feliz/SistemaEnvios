@@ -76,7 +76,8 @@ async function cargarAhora() {
     datos.value = data;
     ahora.value = Date.now();
     revisarPanel();
-    // Mientras Transportación o la filial no confirmen se mira cada 30 s; sin pendientes, no hace falta.
+    // Mientras Transportación o la filial no confirmen se mira cada tanto (el intervalo de
+    // Configuración); sin pendientes, no hace falta.
     if (lotesPorConfirmar.value.length) sondeo.reanudar();
     else sondeo.detener();
   } catch (e) {
@@ -291,7 +292,7 @@ async function generarCodigoFilial(lote) {
   }
 }
 
-const sondeo = useConsultaPeriodica(cargar, 30000);
+const sondeo = useConsultaPeriodica(cargar);
 
 const hora = (fecha) =>
   fecha ? new Date(fecha).toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" }) : "";

@@ -261,7 +261,9 @@ public sealed class TomaQrSqlServerTests : IAsyncLifetime
     {
         // Con reintentos, como en producción (DependencyInjection).
         var opciones = new DbContextOptionsBuilder<SistemaEnviosDbContext>()
-            .UseSqlServer(_cadena, sql => sql.EnableRetryOnFailure(3));
+            .UseSqlServer(_cadena, sql => sql.EnableRetryOnFailure(3))
+            // Como en la API: cada movimiento del historial guarda el nombre de su estado.
+            .AddInterceptors(new SelloNombreEstadoInterceptor());
         if (interceptor is not null) opciones.AddInterceptors(interceptor);
         return new(opciones.Options);
     }

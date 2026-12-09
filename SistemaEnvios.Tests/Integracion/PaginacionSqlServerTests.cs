@@ -33,7 +33,7 @@ public sealed class PaginacionSqlServerTests
         Skip.If(string.IsNullOrWhiteSpace(Cadena), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
 
         await using var db = new SistemaEnviosDbContext(
-            new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).Options);
+            new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 
         var pagina = await ConsultarAsync(db, tabla, new Parametros { Page = 1, PageSize = 5 });
 
@@ -53,7 +53,7 @@ public sealed class PaginacionSqlServerTests
         Skip.If(string.IsNullOrWhiteSpace(Cadena), "Defina SISTEMAENVIOS_TEST_SQL para ejecutar contra SQL Server.");
 
         await using var db = new SistemaEnviosDbContext(
-            new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).Options);
+            new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 
         var fallos = new List<string>();
         foreach (var entidad in db.Model.GetEntityTypes().Where(x => !x.IsOwned()))

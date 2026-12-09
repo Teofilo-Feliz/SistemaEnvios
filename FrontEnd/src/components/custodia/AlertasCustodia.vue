@@ -29,7 +29,7 @@ const desde = (fecha) => {
   return horas < 48 ? `hace ${horas} h` : `hace ${Math.floor(horas / 24)} días`;
 };
 
-useConsultaPeriodica(consultar, 60000);
+useConsultaPeriodica(consultar);
 onMounted(consultar);
 </script>
 

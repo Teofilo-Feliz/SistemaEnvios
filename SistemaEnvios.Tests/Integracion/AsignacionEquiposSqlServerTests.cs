@@ -182,5 +182,5 @@ public sealed class AsignacionEquiposSqlServerTests : IAsyncLifetime
         // Con reintentos, como en producción (DependencyInjection): con ellos una transacción abierta
         // a mano sin la estrategia de ejecución no se admite.
         new(new DbContextOptionsBuilder<SistemaEnviosDbContext>()
-            .UseSqlServer(_cadena, sql => sql.EnableRetryOnFailure(3)).Options);
+            .UseSqlServer(_cadena, sql => sql.EnableRetryOnFailure(3)).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 }

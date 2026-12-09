@@ -21,7 +21,7 @@ public sealed class HistorialEstadoEnvioService(SistemaEnviosDbContext db, IAlca
 
         var pagina = await db.HistorialEstadosEnvio.AsNoTracking().Where(x => x.EnvioId == envioId)
             .OrderBy(x => x.Fecha).ThenBy(x => x.HistorialEstadoEnvioId)
-            .PaginarAsync(request, x => new HistorialEstadoEnvioResponse(x.HistorialEstadoEnvioId, x.EnvioId, x.EstadoEnvioId, x.Fecha, x.UbicacionId, x.UsuarioId, x.Observaciones), cancellationToken);
+            .PaginarAsync(request, x => new HistorialEstadoEnvioResponse(x.HistorialEstadoEnvioId, x.EnvioId, x.EstadoEnvioId, x.NombreEstado ?? x.EstadoEnvio.Nombre, x.Fecha, x.UbicacionId, x.UsuarioId, x.Observaciones), cancellationToken);
 
         var devoluciones = await DevolucionesAsync(envioId, cancellationToken);
         if (devoluciones.Count == 0) return Result<PaginaResponse<HistorialEstadoEnvioResponse>>.Success(pagina);

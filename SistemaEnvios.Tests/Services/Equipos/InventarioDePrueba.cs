@@ -25,7 +25,7 @@ internal static class InventarioDePrueba
         var envios = new EnvioService(
             new GenericRepository<Envio>(db), db, new UnitOfWork(db),
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
-            usuario, alcance, casos, validador ?? new ValidadorTicketDePrueba());
+            usuario, alcance, casos, validador ?? new ValidadorTicketDePrueba(), SemaforoDePrueba.Crear(db));
         return new InventarioEquipoService(db, new UnitOfWork(db), usuario, alcance, casos, envios);
     }
 }

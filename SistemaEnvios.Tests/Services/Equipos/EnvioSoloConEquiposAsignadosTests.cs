@@ -214,7 +214,7 @@ public sealed class EnvioSoloConEquiposAsignadosTests
         var alcance = AlcanceDePrueba.Crear(db, u);
         return new EnvioService(new GenericRepository<Envio>(db), db, new UnitOfWork(db),
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
-            u, alcance, new CasoEquipoService(db, new UnitOfWork(db), u, alcance), ValidadorTicketDePrueba.QueAcepta());
+            u, alcance, new CasoEquipoService(db, new UnitOfWork(db), u, alcance), ValidadorTicketDePrueba.QueAcepta(), SemaforoDePrueba.Crear(db));
     }
 
     private static EnvioEquipoService EnvioEquipoService(SistemaEnviosDbContext db)

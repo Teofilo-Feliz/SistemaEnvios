@@ -120,7 +120,8 @@ const motivoDevolucion = {
 const etiquetaPaso = (x) =>
   x.devolucion
     ? `${destinoDevolucion[stateCode(x.estadoEnvioId)] || "Devuelto"} · ${motivoDevolucion[x.devolucion] || x.devolucion}`
-    : stateName(x.estadoEnvioId);
+    : // El nombre que el estado tenía cuando ocurrió el paso: renombrarlo no reescribe el historial.
+      x.nombreEstado || stateName(x.estadoEnvioId);
 const events = computed(() =>
   history.value.map((x) => ({
     label: etiquetaPaso(x),

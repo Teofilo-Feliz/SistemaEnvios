@@ -107,5 +107,5 @@ public sealed class AccesoEncargadoTransportacionSqlServerTests
             new MemoryCache(new MemoryCacheOptions()), NullLogger<AlcanceEnvios>.Instance);
 
     private static SistemaEnviosDbContext Contexto() => new(
-        new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).Options);
+        new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(Cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 }

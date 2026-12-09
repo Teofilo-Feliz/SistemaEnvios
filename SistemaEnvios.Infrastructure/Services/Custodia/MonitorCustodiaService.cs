@@ -134,8 +134,9 @@ public sealed class MonitorCustodiaService(
         // custodia: los estados son la historia completa, la misma que el detalle no le muestra.
         var completo = await alcanzados.Value.Completo.AnyAsync(x => x.EnvioId == envioId, ct);
 
+        // Cada paso con el nombre que su estado tenía entonces, no el de hoy.
         var estados = !completo ? [] : await db.HistorialEstadosEnvio.AsNoTracking().Where(x => x.EnvioId == envioId)
-            .Select(x => new { x.HistorialEstadoEnvioId, x.Fecha, x.EstadoEnvio.Codigo, x.EstadoEnvio.Nombre, UsuarioId = (Guid?)x.UsuarioId, x.Observaciones })
+            .Select(x => new { x.HistorialEstadoEnvioId, x.Fecha, x.EstadoEnvio.Codigo, Nombre = x.NombreEstado ?? x.EstadoEnvio.Nombre, UsuarioId = (Guid?)x.UsuarioId, x.Observaciones })
             .ToListAsync(ct);
         var eventos = await db.EventosCustodia.AsNoTracking().Where(x => x.EnvioId == envioId)
             .Select(x => new

@@ -35,9 +35,13 @@ public sealed class NotificacionService(
         // cierto, así que desaparece solo. Eso es lo que sustituye al acuse de lectura: el aviso
         // lo cierra el trabajo hecho, no un botón de "ya lo vi". Los envíos internos que llegan a
         // Transportación ya no le avisan a Tecnología (le avisan a Trámite y Archivo).
+        // Solo los avisos que el código emite a Tecnología: la copia de otro aviso que el Global le
+        // agregue a Tecnología (Configuración → Notificaciones) no dice "el envío te espera" y se ve
+        // en la campana, con la regla de su tipo.
         var q = db.Notificaciones.AsNoTracking().Where(x =>
             x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
-            && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
+            && (x.Tipo == AvisosDeCustodia.TipoTecnologiaSinConfirmar || x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionFilial
+                || !TiposConReglaPropia.Contains(x.Tipo))
             && EstadosEsperandoATecnologia.Contains(x.Envio!.EstadoEnvio.Codigo));
 
         return Result<PaginaResponse<NotificacionResponse>>.Success(await PaginarAsync(q, request, ct));
@@ -46,9 +50,8 @@ public sealed class NotificacionService(
     /// <summary>
     /// La campana y la pantalla de notificaciones: el servidor decide qué le toca a cada perfil,
     /// no el navegador.
-    /// - Global (el superadministrador): todo. Las alertas de custodia se guardan dos veces
-    ///   (filial y Transportación); le llega una sola, la de Transportación, que cubre todas las
-    ///   filiales. Es el único que puede pedir también las ya resueltas.
+    /// - Global (el superadministrador): todo, un aviso por evento aunque se haya guardado para
+    ///   varias áreas (ver <see cref="DelPerfil"/>). Es el único que puede pedir también las ya resueltas.
     /// - Tecnología: solo el aviso de envíos esperando a ser retirados.
     /// - Trámite y Archivo: solo los suyos (envíos por recoger en Transportación y sus alertas).
     /// - Transportación: las alertas de custodia de todas las filiales.
@@ -141,11 +144,24 @@ public sealed class NotificacionService(
         var q = db.Notificaciones.AsNoTracking();
         return perfil switch
         {
-            // Lo que se guarda dos veces le llega una: las de custodia (filial y Transportación) por
-            // la de Transportación, y el problema al recibir en la filial (Transportación y
-            // Tecnología) también por la de Transportación.
-            PerfilAlcance.Global => q.Where(x => x.DestinatarioRol != AvisosDeCustodia.DestinoFilial
-                && !(x.Tipo == AvisosDeCustodia.TipoProblemaEnRecepcionFilial && x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia)),
+            // Un mismo aviso se guarda una vez por área (las de custodia para la filial y
+            // Transportación, el problema en la filial para Transportación y Tecnología, y las copias
+            // de las áreas que el Global agregue en Configuración): le llega uno solo por evento
+            // (Tipo, envío o solicitud, fecha, mensaje). El mensaje entra porque dos tickets
+            // rechazados del mismo envío en la misma revisión comparten tipo, envío y fecha, y son
+            // dos avisos distintos. Se prefiere la fila de un área central (la de filial solo trae
+            // el mismo texto, y no dice qué filial) y, entre ellas, la de menor id, que es la del
+            // área que lo emitió primero. Un aviso que quedó solo para la filial ("por recibir en la
+            // filial", o uno al que el Global le dejó solo Filial) también le llega, una vez: el
+            // Global ve todo lo que se crea. Todas las filas de un evento se resuelven igual (ver
+            // Pendientes), así que da lo mismo cuál se muestre.
+            PerfilAlcance.Global => q.Where(x => !db.Notificaciones.Any(o =>
+                o.Tipo == x.Tipo && o.FechaCreacion == x.FechaCreacion
+                && o.EnvioId == x.EnvioId && o.SolicitudViajeEmergenciaId == x.SolicitudViajeEmergenciaId
+                && o.Mensaje == x.Mensaje
+                && ((o.DestinatarioRol != AvisosDeCustodia.DestinoFilial && x.DestinatarioRol == AvisosDeCustodia.DestinoFilial)
+                    || ((o.DestinatarioRol != AvisosDeCustodia.DestinoFilial || x.DestinatarioRol == AvisosDeCustodia.DestinoFilial)
+                        && o.NotificacionId < x.NotificacionId)))),
             PerfilAlcance.Tecnologia => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia),
             PerfilAlcance.Transportacion => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTransportacion),
             PerfilAlcance.TramiteArchivo => q.Where(x => x.DestinatarioRol == AvisosDeCustodia.DestinoTramite),
@@ -220,9 +236,12 @@ public sealed class NotificacionService(
             && x.Envio!.Equipos.Any(e => e.TicketSinValidar))
         || (x.Tipo == RevisionTicketGlpi.TipoAvisoGlpiResponde
             && db.ParametrosSistema.Any(p => p.Codigo == ParametrosSistemaCodigos.GlpiValidacionActiva && p.Valor == 0))
-        || (x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia
-            && x.Tipo != RevisionTicketGlpi.TipoAvisoRechazo
-            && x.Tipo != AvisosDeCustodia.TipoTecnologiaSinConfirmar
+        // El envío espera a Tecnología. Es la única regla que dependía del área de la fila: ahora va
+        // por el tipo, para que la copia en otra área (Configuración → Notificaciones) se resuelva
+        // igual que la de Tecnología, y la copia en Tecnología de otro tipo, con la regla de su tipo.
+        // Un tipo a Tecnología que no tenga regla propia (los antiguos) sigue entrando aquí.
+        || ((x.Tipo == AvisosDeCustodia.TipoDisponibleParaTecnologia
+                || (x.DestinatarioRol == AvisosDeCustodia.DestinoTecnologia && !TiposConReglaPropia.Contains(x.Tipo)))
             && EstadosEsperandoATecnologia.Contains(x.Envio!.EstadoEnvio.Codigo))
         // Entrega de Trámite en Tecnología sin confirmar (a Tecnología y a Trámite): hasta que
         // soporte la confirma. Su propia regla: la general de Tecnología también lo dejaría abierto
@@ -307,6 +326,24 @@ public sealed class NotificacionService(
         EstadoEnvioCodigos.RecibidoPorTransportacion,
         EstadoEnvioCodigos.RecibidoPorTramiteArchivo,
         EstadoEnvioCodigos.EntregadoATecnologia
+    ];
+
+    /// <summary>
+    /// Los tipos que se resuelven con su propia regla en <see cref="Pendientes"/>, sea cual sea el
+    /// área de la fila. Fuera quedan ENVIO_DISPONIBLE_TECNOLOGIA (la regla de "el envío espera a
+    /// Tecnología") y los antiguos que ya no se crean (TRAMITE_SIN_EQUIPOS_PARA_RECOGER), que a
+    /// Tecnología siguen con esa regla como hasta ahora. Un tipo nuevo con regla propia va aquí.
+    /// </summary>
+    private static readonly string[] TiposConReglaPropia =
+    [
+        RevisionTicketGlpi.TipoAvisoRechazo, RevisionTicketGlpi.TipoAvisoSinValidar, RevisionTicketGlpi.TipoAvisoGlpiResponde,
+        AvisosDeCustodia.TipoTecnologiaSinConfirmar, AvisosDeCustodia.TipoProblemaEnTecnologia,
+        AvisosDeCustodia.TipoDisponibleParaTramite, AvisosDeCustodia.TipoSinRecoger, AvisosDeCustodia.TipoTrasladoDemorado,
+        AvisosDeCustodia.TipoFaltanteEnRecogida, AvisosDeCustodia.TipoRecepcionSinTramite, AvisosDeCustodia.TipoProblemaEnRecepcionSede,
+        AvisosDeCustodia.TipoPorRecibirEnSede, AvisosDeCustodia.TipoSedeSinConfirmar, AvisosDeCustodia.TipoPorAsignarChofer,
+        AvisosDeCustodia.TipoEscaneoSinConfirmar, AvisosDeCustodia.TipoRecepcionPendiente, AvisosDeCustodia.TipoPorRecibirEnFilial,
+        AvisosDeCustodia.TipoProblemaEnRecepcionFilial, AvisosDeCustodia.TipoIncidenciaEnRuta, AvisosDeCustodia.TipoFaltanteEnCambio,
+        AvisosDeCustodia.TipoQrVencido, AvisosDeCustodia.TipoViajeEmergencia
     ];
 
     // Antes se cortaba con Take(100) fijo: el usuario no sabía que había más ni podía llegar a

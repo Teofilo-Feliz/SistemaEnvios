@@ -489,7 +489,7 @@ public sealed class TomaQrTecnologiaTests
         var contexto = new FakeUserContextConNombre(SuperAdmin, NombreSuper, [RolGlobal]);
         return new TramiteService(db, new UnitOfWork(db), contexto, AlcanceDePrueba.Crear(db, contexto),
             new MaquinaEstados(db), new RegistroCustodia(db), reloj ?? TimeProvider.System, new RecogerRequestValidator(),
-            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator());
+            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator(), SemaforoDePrueba.Crear(db));
     }
 
     /// <summary>El mismo superadministrador, del lado de Tecnología.</summary>

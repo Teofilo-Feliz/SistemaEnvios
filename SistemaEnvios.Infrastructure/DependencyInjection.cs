@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SistemaEnvios.Domain.Entities;
@@ -46,7 +47,16 @@ public static class DependencyInjection
                 "Debe configurar la cadena de conexión 'ConnectionStrings:SistemaEnvios'.");
         }
 
-        services.AddDbContextPool<SistemaEnviosDbContext>(options => options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(3)));
+        // Interceptores del contexto: cada uno se registra como IInterceptor y aquí se agregan todos.
+        // Singletons sin estado, porque el pool arma las opciones una sola vez con el proveedor raíz.
+        services.AddSingleton<IInterceptor, SelloNombreEstadoInterceptor>();
+        // Reparte cada aviso de la campana según Configuración → Notificaciones. Su configuración va
+        // en la caché compartida (singleton), que TiposAvisoService invalida al guardar.
+        services.AddMemoryCache();
+        services.AddSingleton<IInterceptor, RepartoAvisosInterceptor>();
+        services.AddDbContextPool<SistemaEnviosDbContext>((proveedor, options) => options
+            .UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(3))
+            .AddInterceptors(proveedor.GetServices<IInterceptor>()));
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
         services.AddScoped<IEnvioEquipoRepository, EnvioEquipoRepository>();
         services.AddScoped<ICasoEquipoService, CasoEquipoService>();
@@ -85,11 +95,19 @@ public static class DependencyInjection
         services.Configure<RecepcionTramiteOpciones>(configuration.GetSection(RecepcionTramiteOpciones.Seccion));
         services.AddScoped<IRecepcionTramiteService, RecepcionTramiteService>();
         services.AddScoped<IParametrosSistemaService, ParametrosSistemaService>();
+        // Días laborables y feriados de las alertas en horas (caché compartida de un minuto).
+        services.AddScoped<ICalendarioLaboralService, CalendarioLaboralService>();
         services.AddScoped<ProcesadorAlertasCustodia>();
         services.AddScoped<IMonitorCustodiaService, MonitorCustodiaService>();
         // Módulo de Configuración (perfil Global).
         services.AddScoped<IConfiguracionService, ConfiguracionService>();
         services.AddScoped<ITipoIncidenciaService, TipoIncidenciaService>();
+        services.AddScoped<IDiaFeriadoService, DiaFeriadoService>();
+        services.AddScoped<IParentescoService, ParentescoService>();
+        services.AddScoped<INombresEstadosService, NombresEstadosService>();
+        services.AddScoped<ITiemposEtapaService, TiemposEtapaService>();
+        services.AddScoped<SemaforoEtapaService>();
+        services.AddScoped<ITiposAvisoService, TiposAvisoService>();
         services.AddScoped<ProcesadorRevalidacionGlpi>();
         // Límites y reglas que leen los validadores y la interfaz (por petición: ver IReglasOperacion).
         services.AddScoped<IReglasOperacion, ReglasOperacion>();

@@ -9,6 +9,7 @@ import { notificacionService } from "@/services/notificacionService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useAvisoDeNuevas } from "@/composables/useAvisoDeNuevas";
 import { useChequeoDeCampana } from "@/composables/useChequeoDeCampana";
+import { REGLAS_POR_OMISION, useReglasStore } from "@/stores/reglasStore";
 import { destinoDeVarias, destinoNotificacion } from "@/utils/destinoNotificacion";
 import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
 import AppBreadcrumb from "./AppBreadcrumb.vue";
@@ -142,23 +143,43 @@ watch(
 );
 
 // Lo que llega se ve en 3 s (10 s en teléfono): un chequeo liviano que solo carga la campana
-// completa cuando hay algo nuevo. La carga completa de cada 30 s sigue: baja el contador cuando
+// completa cuando hay algo nuevo. La carga completa periódica sigue: baja el contador cuando
 // un aviso se atiende.
 useChequeoDeCampana(loadNotifications);
-
+// La carga completa, con el intervalo de actualización de pantallas de Configuración (leído en cada
+// vuelta). No usa useConsultaPeriodica porque esa se pausa con la pestaña oculta, y el aviso nuevo
+// tiene que sonar aunque LogiTrack esté detrás de otras ventanas.
+const reglas = useReglasStore().reglas;
 let notificationTimer;
+let desmontada = false;
+function programarCarga() {
+  window.clearTimeout(notificationTimer);
+  if (desmontada) return;
+  notificationTimer = window.setTimeout(
+    async () => {
+      try {
+        await loadNotifications();
+      } finally {
+        programarCarga();
+      }
+    },
+    (reglas.segActualizacionPantallas ?? REGLAS_POR_OMISION.segActualizacionPantallas) * 1000,
+  );
+}
+
 onMounted(() => {
   loadNotifications();
   document.addEventListener("pointerdown", cerrarAlHacerClicAfuera);
   document.addEventListener("keydown", cerrarConEscape);
   window.addEventListener("notifications-changed", loadNotifications);
-  notificationTimer = window.setInterval(loadNotifications, 30000);
+  programarCarga();
 });
 onBeforeUnmount(() => {
+  desmontada = true;
   document.removeEventListener("pointerdown", cerrarAlHacerClicAfuera);
   document.removeEventListener("keydown", cerrarConEscape);
   window.removeEventListener("notifications-changed", loadNotifications);
-  window.clearInterval(notificationTimer);
+  window.clearTimeout(notificationTimer);
 });
 </script>
 

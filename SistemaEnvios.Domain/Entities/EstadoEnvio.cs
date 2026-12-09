@@ -14,6 +14,18 @@ namespace SistemaEnvios.Domain.Entities
         public bool EsFinal { get; set; }
         public bool Activo { get; set; }
 
+        /// <summary>
+        /// Horas en la etapa a partir de las cuales el envío pide atención (semáforo amarillo).
+        /// Null = sin ese aviso. Solo los estados no finales lo usan.
+        /// </summary>
+        public int? HorasAtencion { get; set; }
+
+        /// <summary>
+        /// Horas en la etapa a partir de las cuales el envío está atrasado (semáforo rojo). Si hay
+        /// los dos, es mayor que <see cref="HorasAtencion"/> (CHECK en la base).
+        /// </summary>
+        public int? HorasAtrasado { get; set; }
+
         public ICollection<Envio> Envios { get; set; } = [];
         public ICollection<TransicionEstadoEnvio> TransicionesOrigen { get; set; } = [];
         public ICollection<TransicionEstadoEnvio> TransicionesDestino { get; set; } = [];

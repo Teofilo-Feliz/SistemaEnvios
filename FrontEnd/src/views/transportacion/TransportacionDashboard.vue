@@ -33,68 +33,70 @@ const totales = ref({ porEtapa: [], porTipoTransporte: [], totalEnEtapas: 0 });
 const shipments = ref([]);
 
 const HACIA_TECNOLOGIA = 1;
-function contar(codigo, direccion) {
-  return totales.value.porEtapa
-    .filter((x) => x.codigo === codigo && (direccion === undefined || x.direccion === direccion))
-    .reduce((total, x) => total + x.total, 0);
+const deLaEtapa = (codigo, direccion) =>
+  totales.value.porEtapa.filter(
+    (x) => x.codigo === codigo && (direccion === undefined || x.direccion === direccion),
+  );
+function contar(codigo, direccion, campo = "total") {
+  return deLaEtapa(codigo, direccion).reduce((total, x) => total + (x[campo] || 0), 0);
+}
+// Cada etapa con su total y cuántos pasaron el tiempo de Atención y de Atrasado (Configuración >
+// Tiempos por etapa; 0 si la etapa no tiene tiempos). Se cuentan sobre los mismos envíos del total.
+function etapa(codigo, direccion, datos) {
+  return {
+    code: codigo,
+    direccion,
+    value: contar(codigo, direccion),
+    atencion: contar(codigo, direccion, "atencion"),
+    atrasados: contar(codigo, direccion, "atrasados"),
+    ...datos,
+  };
 }
 
 // Solo etapas que Transportación custodia. RECIBIDO_FILIAL quedó fuera a propósito: ese
 // estado ya no está en su alcance, así que la tarjeta marcaba cero siempre.
 const flujoDesdeFilial = computed(() => [
-  {
-    // Lo que la filial entregó al chofer y él todavía no confirma ("Recepción del chofer").
-    code: "ENTREGADO_CHOFER",
+  // Lo que la filial entregó al chofer y él todavía no confirma ("Recepción del chofer").
+  etapa("ENTREGADO_CHOFER", HACIA_TECNOLOGIA, {
     title: "Entregados al chofer, sin confirmar",
     icon: PackageCheck,
-    value: contar("ENTREGADO_CHOFER", HACIA_TECNOLOGIA),
     to: "/transportacion/recepcion-chofer",
     permiso: "transportes.confirmar",
-  },
-  {
-    code: "EN_TRANSITO",
+  }),
+  etapa("EN_TRANSITO", HACIA_TECNOLOGIA, {
     title: "En tránsito a Tecnología",
     icon: Truck,
-    value: contar("EN_TRANSITO", HACIA_TECNOLOGIA),
     to: "/transportacion/en-ruta",
     permiso: "transportes.gestionar",
-  },
-  {
-    // El chofer dice que lo dejó en la sede; sigue a su cargo hasta que Transportación lo
-    // confirme. Lleva a la bandeja donde se confirma.
-    code: "PENDIENTE_RECEPCION_TRANSPORTACION",
+  }),
+  // El chofer dice que lo dejó en la sede; sigue a su cargo hasta que Transportación lo
+  // confirme. Lleva a la bandeja donde se confirma.
+  etapa("PENDIENTE_RECEPCION_TRANSPORTACION", undefined, {
     title: "Entregados por el chofer, por confirmar",
     icon: ClipboardCheck,
-    value: contar("PENDIENTE_RECEPCION_TRANSPORTACION"),
     to: "/transportacion/recepcion-chofer",
     permiso: "transportes.confirmar",
-  },
-  {
-    code: "RECIBIDO_TRANSPORTACION",
+  }),
+  etapa("RECIBIDO_TRANSPORTACION", undefined, {
     title: "En punto logístico",
     icon: Warehouse,
-    value: contar("RECIBIDO_TRANSPORTACION"),
-  },
+  }),
 ]);
 
 const flujoDesdeTecnologia = computed(() => [
   // Es la bandeja de trabajo de Transportación: lo que está parado esperando un chofer.
-  {
-    code: "EN_TRANSPORTACION",
+  etapa("EN_TRANSPORTACION", undefined, {
     title: "Esperan asignación de chofer",
     icon: UserRound,
-    value: contar("EN_TRANSPORTACION"),
     to: "/transportacion/nuevo",
     permiso: "transportes.gestionar",
-  },
-  {
-    code: "EN_TRANSITO",
+  }),
+  etapa("EN_TRANSITO", 2, {
     title: "En tránsito a la filial",
     icon: Send,
-    value: contar("EN_TRANSITO", 2),
     to: "/transportacion/en-ruta",
     permiso: "transportes.gestionar",
-  },
+  }),
 ]);
 
 // El listado llega ordenado por fecha de creación descendente: los primeros son los recientes.
@@ -152,6 +154,14 @@ async function load() {
   }
 }
 
+// El contador de atrasados abre la lista de Envíos con la etapa (y su sentido, si la tarjeta es de
+// uno solo) y "Solo atrasados" marcado.
+function verAtrasados(stage) {
+  const query = { estado: stage.code, soloAtrasados: "1" };
+  if (stage.direccion !== undefined) query.direccion = String(stage.direccion);
+  router.push({ path: "/envios", query });
+}
+
 // Cada etapa abre la pantalla donde se trabaja. Si no hay una (En punto logístico) o el usuario
 // no tiene el permiso de esa pantalla, abre la lista de Envíos filtrada por la etapa.
 function open(stage) {
@@ -183,7 +193,10 @@ useRefrescoAlVolver(load);
           :count="stage.value"
           :icon="stage.icon"
           :active="stage.value > 0"
+          :atencion="stage.atencion"
+          :atrasados="stage.atrasados"
           @view="open(stage)"
+          @ver-atrasados="verAtrasados(stage)"
         />
       </div>
     </BaseCard>
@@ -197,7 +210,10 @@ useRefrescoAlVolver(load);
           :count="stage.value"
           :icon="stage.icon"
           :active="stage.value > 0"
+          :atencion="stage.atencion"
+          :atrasados="stage.atrasados"
           @view="open(stage)"
+          @ver-atrasados="verAtrasados(stage)"
         />
       </div>
     </BaseCard>

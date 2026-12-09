@@ -17,6 +17,7 @@ import {
 import PageHeader from "@/components/common/PageHeader.vue";
 import BaseCard from "@/components/common/BaseCard.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
+import EtiquetaSemaforo from "@/components/common/EtiquetaSemaforo.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import { custodiaService } from "@/services/custodiaService";
 import { catalogoService } from "@/services/catalogoService";
@@ -125,7 +126,7 @@ const fecha = (valor) =>
 // Cada consulta lleva su número: si una vieja (la del sondeo) responde después de una más nueva
 // (la de tras una acción), se descarta en vez de repintar el estado anterior.
 let consulta = 0;
-// El error se avisa una vez, no cada 30 s mientras dure la caída.
+// El error se avisa una vez, no en cada consulta mientras dure la caída.
 let errorAvisado = false;
 
 async function cargar() {
@@ -320,7 +321,7 @@ onMounted(() => {
 });
 useRefrescoAlVolver(cargar);
 // Para ver llegar los reportes de los choferes sin tener que actualizar.
-useConsultaPeriodica(cargar, 30000);
+useConsultaPeriodica(cargar);
 </script>
 
 <template>
@@ -425,7 +426,10 @@ useConsultaPeriodica(cargar, 30000);
               <strong>{{ x.choferActual }}</strong>
               <small>Lo lleva desde {{ fecha(x.desde) }}</small>
             </span>
-            <StatusBadge :status="x.estadoCodigo" />
+            <span class="estado">
+              <StatusBadge :status="x.estadoCodigo" />
+              <EtiquetaSemaforo :semaforo="x.semaforo" :horas="x.horasEnEtapa" />
+            </span>
           </div>
           <p v-if="x.choferEnEspera" class="espera">
             Esperando a que {{ x.choferEnEspera }} confirme que recibió los equipos.
@@ -679,6 +683,13 @@ useConsultaPeriodica(cargar, 30000);
   gap: 6px 10px;
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--tono) 18%, #fff);
+}
+/* El estado y, si pasó el tiempo objetivo de la etapa, "Atrasado · 2 d" a su lado. */
+.estado {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
 }
 .chofer {
   display: grid;

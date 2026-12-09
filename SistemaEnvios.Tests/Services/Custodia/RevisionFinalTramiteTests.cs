@@ -420,7 +420,7 @@ public sealed class RevisionFinalTramiteTests
         var contexto = new FakeUserContextConNombre(EscenarioCustodia.UsuarioTramite, Ana, [rol]);
         return new TramiteService(db, new UnitOfWork(db), contexto, AlcanceDePrueba.Crear(db, contexto),
             new MaquinaEstados(db), new RegistroCustodia(db), reloj ?? TimeProvider.System, new RecogerRequestValidator(),
-            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator());
+            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator(), SemaforoDePrueba.Crear(db));
     }
 
     private static EstadoEnvioService Estados(SistemaEnviosDbContext db)

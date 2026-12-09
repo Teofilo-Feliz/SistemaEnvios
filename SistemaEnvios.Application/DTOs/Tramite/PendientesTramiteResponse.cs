@@ -60,6 +60,8 @@ public sealed record LoteTramitePorConfirmarResponse(
 /// igual, aunque falten todos: lo cierra Tecnología con incidencia.
 /// </param>
 /// <param name="LlevaNombre">Quién lo lleva encima (solo en "de compañeros").</param>
+/// <param name="Semaforo">Tiempo objetivo de la etapa: "ATENCION", "ATRASADO" o null (a tiempo o sin tiempos).</param>
+/// <param name="HorasEnEtapa">Horas enteras desde la última entrada al estado actual (laborales si el interruptor está encendido).</param>
 public sealed record EnvioTramiteResponse(
     int EnvioId,
     string NumeroEnvio,
@@ -67,7 +69,9 @@ public sealed record EnvioTramiteResponse(
     DateTime Desde,
     int EquiposFaltantes,
     string? LlevaNombre,
-    IReadOnlyList<EquipoTramiteResponse> Equipos);
+    IReadOnlyList<EquipoTramiteResponse> Equipos,
+    string? Semaforo = null,
+    int? HorasEnEtapa = null);
 
 /// <param name="ConIncidencia">True si el equipo ya tiene una incidencia registrada.</param>
 public sealed record EquipoTramiteResponse(

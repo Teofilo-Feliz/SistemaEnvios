@@ -9,6 +9,7 @@ import { notificacionService } from "@/services/notificacionService";
 import { aPagina, filas } from "@/services/paginacion";
 import { useAvisoDeNuevas } from "@/composables/useAvisoDeNuevas";
 import { CHEQUEO_TELEFONO_MS, useChequeoDeCampana } from "@/composables/useChequeoDeCampana";
+import { REGLAS_POR_OMISION, useReglasStore } from "@/stores/reglasStore";
 import { useUiStore } from "@/stores/uiStore";
 import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
 import BotonManual from "@/components/common/BotonManual.vue";
@@ -23,7 +24,8 @@ import "@/assets/styles/pantalla-tramite.css";
 const auth = useAuthStore();
 const route = useRoute();
 
-// Los avisos se traen como en AppTopbar: al entrar, cada 30 segundos, al cambiar de pantalla y
+// Los avisos se traen como en AppTopbar: al entrar, cada tanto (el intervalo de actualización de
+// Configuración), al cambiar de pantalla y
 // cuando otra pantalla avisa que cambiaron. La misma lista alimenta el número y el panel.
 const lista = ref([]);
 const total = ref(0);
@@ -79,16 +81,36 @@ watch(
 // Trámite y Archivo trabaja desde el teléfono, caminando entre áreas: cada 10 s basta y ahorra
 // datos móviles. Solo carga los avisos completos cuando llegó algo.
 useChequeoDeCampana(contarAvisos, CHEQUEO_TELEFONO_MS);
-
+// La carga completa, con el intervalo de actualización de pantallas de Configuración (leído en cada
+// vuelta). No usa useConsultaPeriodica porque esa se pausa con la pestaña oculta, y el aviso nuevo
+// tiene que sonar aunque la pantalla esté en segundo plano.
+const reglas = useReglasStore().reglas;
 let temporizador;
+let desmontada = false;
+function programarCarga() {
+  window.clearTimeout(temporizador);
+  if (desmontada) return;
+  temporizador = window.setTimeout(
+    async () => {
+      try {
+        await contarAvisos();
+      } finally {
+        programarCarga();
+      }
+    },
+    (reglas.segActualizacionPantallas ?? REGLAS_POR_OMISION.segActualizacionPantallas) * 1000,
+  );
+}
+
 onMounted(() => {
   contarAvisos();
   window.addEventListener("notifications-changed", contarAvisos);
-  temporizador = window.setInterval(contarAvisos, 30000);
+  programarCarga();
 });
 onBeforeUnmount(() => {
+  desmontada = true;
   window.removeEventListener("notifications-changed", contarAvisos);
-  window.clearInterval(temporizador);
+  window.clearTimeout(temporizador);
 });
 </script>
 

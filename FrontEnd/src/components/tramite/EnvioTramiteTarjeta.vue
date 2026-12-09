@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from "vue";
+import EtiquetaSemaforo from "@/components/common/EtiquetaSemaforo.vue";
 
 /**
  * Un envío en la pantalla de Trámite y Archivo. Con `seleccionable` toda la fila es la casilla
@@ -64,6 +65,9 @@ const tiempo = computed(() => {
         <template v-if="conIncidencia"> · {{ conIncidencia }} con incidencia</template>
       </small>
       <small>{{ tiempo }}</small>
+      <!-- El semáforo mide desde la última entrada al estado actual, que puede no ser "desde":
+           en lo recogido, "desde" es la recogida y el semáforo mide RECIBIDO_TRAMITE_ARCHIVO. -->
+      <EtiquetaSemaforo class="semaforo" :semaforo="envio.semaforo" :horas="envio.horasEnEtapa" />
       <span v-if="faltantes" class="etiqueta">
         {{
           faltantes === 1
@@ -90,6 +94,9 @@ const tiempo = computed(() => {
 }
 .detalle {
   overflow-wrap: anywhere;
+}
+.semaforo {
+  margin: 4px 6px 0 0;
 }
 .etiqueta {
   display: inline-block;

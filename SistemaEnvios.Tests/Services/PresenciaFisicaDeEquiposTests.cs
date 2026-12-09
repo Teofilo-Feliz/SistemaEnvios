@@ -78,7 +78,7 @@ public sealed class PresenciaFisicaDeEquiposTests
         await using var __ = db;
         IUserContext u = Filial();
 
-        var tablero = (await new DashboardService(db, AlcanceDePrueba.Crear(db, u), u).ObtenerFilialAsync()).Value!;
+        var tablero = (await new DashboardService(db, AlcanceDePrueba.Crear(db, u), u, SemaforoDePrueba.Crear(db)).ObtenerFilialAsync()).Value!;
 
         // En la filial: SN-LOCAL y SN-LLEGO-AZUA. Fuera (caso abierto y no en la filial): los otros dos.
         Assert.Equal(2, tablero.EquiposEnFilial);

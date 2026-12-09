@@ -160,7 +160,7 @@ public sealed class AlertasSedeTests
         Assert.Equal("SEDE_POR_RECIBIR", aviso.Tipo);
         Assert.Equal((AvisosDeCustodia.DestinoTransportacion, envio.EnvioId, reloj.Ahora), (aviso.DestinatarioRol, aviso.EnvioId, aviso.FechaCreacion));
         Assert.Equal("Entrega del chofer por recibir", aviso.Titulo);
-        Assert.Equal($"El chofer {Ramon} entregó el envío {envio.NumeroEnvio} en la sede. Revisa los equipos y recíbelos con el código de su teléfono.",
+        Assert.Equal($"El chofer {Ramon} entregó el envío {envio.NumeroEnvio} en la sede. Transportación debe revisar los equipos y recibirlos con el código del chofer.",
             aviso.Mensaje);
         Assert.False(await e.Db.Notificaciones.AnyAsync(x => x.Tipo == AvisosDeCustodia.TipoSedeSinConfirmar));
         Assert.True(Assert.Single((await Campana(e.Db, Transportacion())).Items, x => x.Tipo == AvisosDeCustodia.TipoPorRecibirEnSede).Pendiente);

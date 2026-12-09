@@ -725,7 +725,7 @@ public sealed class RecepcionSedeConfirmarTests
         var contexto = new FakeUserContextConNombre(EscenarioCustodia.UsuarioTramite, "Ana Marte", [RolTramite]);
         return new TramiteService(db, new UnitOfWork(db), contexto, AlcanceDePrueba.Crear(db, contexto),
             new MaquinaEstados(db), new RegistroCustodia(db), TimeProvider.System, new RecogerRequestValidator(),
-            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator());
+            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator(), SemaforoDePrueba.Crear(db));
     }
 
     /// <summary>Carmen Rosario, de Transportación (o el usuario indicado).</summary>

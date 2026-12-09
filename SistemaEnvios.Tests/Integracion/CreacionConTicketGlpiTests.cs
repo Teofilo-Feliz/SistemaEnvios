@@ -103,7 +103,7 @@ public sealed class CreacionConTicketGlpiTests
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
             usuario, AlcanceDePrueba.Crear(db, usuario),
             new CasoEquipoService(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario)),
-            validador);
+            validador, Services.SemaforoDePrueba.Crear(db));
     }
 
     private static async Task<(Ubicacion Filial, Ubicacion Tecnologia)> UbicacionesAsync(SistemaEnviosDbContext db) =>

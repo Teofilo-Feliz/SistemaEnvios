@@ -93,6 +93,54 @@ public sealed class ActualizarTipoIncidenciaRequest
 /// Interruptor del plan del día: encendido, la filial solo ve a los choferes de su ruta de hoy.
 /// Apagado (o sin su fila en la base), todos los choferes activos.
 /// </param>
+/// <param name="SegActualizacionPantallas">
+/// Cada cuántos segundos las pantallas abiertas vuelven a pedir sus datos. Sin su fila en la base,
+/// los 30 s de siempre.
+/// </param>
 public sealed record ReglasOperacionResponse(
     int MinCaracteresMotivo, int MaxEnviosPorSalida, int MaxEquiposPorAsignacion, bool SonidoNotificacionesActivo,
-    int DiasHistorialPorDefecto, bool PlanDiarioRequerido = false);
+    int DiasHistorialPorDefecto, bool PlanDiarioRequerido = false, int SegActualizacionPantallas = 30)
+{
+    /// <summary>
+    /// Los tipos de aviso que el Global calló (TiposAviso.Suena = 0): un aviso nuevo de uno de estos
+    /// tipos no hace sonar la campana. Todo lo demás suena (con <see cref="SonidoNotificacionesActivo"/>
+    /// encendido), también un tipo que no está en la tabla (un aviso nuevo que se olvidó sembrar).
+    /// <b>null o vacía = suenan todos</b>; null cuando el servidor no pudo leer la tabla (p. ej. el
+    /// código se publicó antes que su script), y la campana suena como antes.
+    /// </summary>
+    public IReadOnlyList<string>? TiposQueNoSuenan { get; init; }
+
+    // Una lista se compara por su contenido, no por la instancia (la igualdad de un record
+    // compararía la referencia). null y vacía dicen lo mismo (suenan todos): son iguales.
+    public bool Equals(ReglasOperacionResponse? otro) =>
+        otro is not null
+        && MinCaracteresMotivo == otro.MinCaracteresMotivo && MaxEnviosPorSalida == otro.MaxEnviosPorSalida
+        && MaxEquiposPorAsignacion == otro.MaxEquiposPorAsignacion && SonidoNotificacionesActivo == otro.SonidoNotificacionesActivo
+        && DiasHistorialPorDefecto == otro.DiasHistorialPorDefecto && PlanDiarioRequerido == otro.PlanDiarioRequerido
+        && SegActualizacionPantallas == otro.SegActualizacionPantallas
+        && (TiposQueNoSuenan ?? []).SequenceEqual(otro.TiposQueNoSuenan ?? []);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(MinCaracteresMotivo, MaxEnviosPorSalida, MaxEquiposPorAsignacion, SonidoNotificacionesActivo,
+            DiasHistorialPorDefecto, PlanDiarioRequerido, SegActualizacionPantallas, TiposQueNoSuenan?.Count ?? 0);
+}
+
+/// <summary>Sección Días laborables (GET api/configuracion/calendario): lo guardado en la base.</summary>
+/// <param name="DiasLaborables">Máscara: bit 0 = lunes … bit 6 = domingo (lunes a sábado = 63).</param>
+/// <param name="SoloTiempoLaboral">Interruptor "Las alertas cuentan solo días laborables".</param>
+/// <param name="Feriados">Ordenados por fecha.</param>
+public sealed record CalendarioLaboralResponse(int DiasLaborables, bool SoloTiempoLaboral, IReadOnlyList<DiaFeriadoResponse> Feriados);
+
+public sealed record DiaFeriadoResponse(int DiaFeriadoId, DateOnly Fecha, string Nombre);
+
+public sealed class CambiarDiasLaborablesRequest
+{
+    public int DiasLaborables { get; init; }
+}
+
+/// <summary>Agregar un feriado o cambiarle la fecha o el nombre.</summary>
+public sealed class GuardarDiaFeriadoRequest
+{
+    public DateOnly? Fecha { get; init; }
+    public string Nombre { get; init; } = "";
+}

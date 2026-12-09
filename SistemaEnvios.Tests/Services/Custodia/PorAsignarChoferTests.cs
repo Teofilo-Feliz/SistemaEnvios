@@ -35,7 +35,7 @@ public sealed class PorAsignarChoferTests
         Assert.Equal("TRANSPORTACION_POR_ASIGNAR", aviso.Tipo);
         Assert.Equal((AvisosDeCustodia.DestinoTransportacion, (int?)envio.EnvioId), (aviso.DestinatarioRol, aviso.EnvioId));
         Assert.Equal("Envío por asignar chofer", aviso.Titulo);
-        Assert.Equal($"Tecnología entregó el envío {envio.NumeroEnvio} a Transportación. Asígnale un chofer para llevarlo a la filial.",
+        Assert.Equal($"Tecnología entregó el envío {envio.NumeroEnvio} a Transportación, que debe asignarle un chofer para llevarlo a la filial.",
             aviso.Mensaje);
         Assert.True(Assert.Single((await Campana(db, Transportacion(db))).Items,
             x => x.Tipo == AvisosDeCustodia.TipoPorAsignarChofer).Pendiente);

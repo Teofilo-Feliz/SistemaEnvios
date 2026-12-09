@@ -8,9 +8,16 @@ namespace SistemaEnvios.Tests.Integracion;
 /// Server dentro de una transacción que se revierte: siembra, ejecuta el script tal cual está en
 /// Database/Migrations, comprueba y no deja nada.
 /// </summary>
+[Collection(EsquemaSqlServer.Nombre)]
 public sealed partial class MigracionCustodiaSqlServerTests
 {
     private const string Script = "20261106_CustodiaChofer_EnviosEnCurso.sql";
+
+    /// <summary>
+    /// Vino después y agregó HistorialesEstadoEnvio.NombreEstado NOT NULL, que el script de arriba
+    /// no llena (ya se aplicó y no se edita). Se corre detrás, como en el despliegue real.
+    /// </summary>
+    private const string ScriptNombresEstados = "20261209_NombresEstados.sql";
 
     private static string? Cadena => Environment.GetEnvironmentVariable("SISTEMAENVIOS_TEST_SQL");
 
@@ -31,6 +38,8 @@ public sealed partial class MigracionCustodiaSqlServerTests
         Assert.True(activa);
         Assert.Equal("ENTREGA_A_CHOFER", await s.EventoAsync(envio));
         Assert.Equal("Migración a custodia por chofer.", await s.UltimoHistorialAsync(envio));
+        // El movimiento que dejó el script viejo quedó con el nombre de su estado (20261209).
+        Assert.Equal(await s.NombreDelEstadoAsync("ENTREGADO_CHOFER"), await s.NombreUltimoHistorialAsync(envio));
     }
 
     [SkippableFact]
@@ -172,16 +181,40 @@ public sealed partial class MigracionCustodiaSqlServerTests
             return envio;
         }
 
-        /// <summary>El script tal cual, por lotes (GO), dentro de la transacción de la prueba.</summary>
+        /// <summary>
+        /// El script tal cual, por lotes (GO), dentro de la transacción de la prueba. Como cuando se
+        /// aplicó: sobre una base que todavía no exigía NombreEstado (si la columna ya es NOT NULL,
+        /// se afloja dentro de la transacción) y seguido de 20261209_NombresEstados.sql, que llena
+        /// lo que haya quedado vacío y la vuelve a dejar NOT NULL.
+        /// </summary>
         public async Task EjecutarScriptAsync()
         {
-            var texto = await File.ReadAllTextAsync(RutaDelScript());
+            await ContarAsync("""
+                IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.HistorialesEstadoEnvio')
+                                                       AND name = N'NombreEstado' AND is_nullable = 0)
+                    ALTER TABLE dbo.HistorialesEstadoEnvio ALTER COLUMN NombreEstado NVARCHAR(100) NULL;
+                SELECT 0;
+                """);
+            await EjecutarAsync(Script);
+            await EjecutarAsync(ScriptNombresEstados);
+        }
+
+        private async Task EjecutarAsync(string script)
+        {
+            var texto = await File.ReadAllTextAsync(RutaDelScript(script));
             foreach (var lote in Lotes().Split(texto).Where(x => !string.IsNullOrWhiteSpace(x)))
             {
                 await using var cmd = new SqlCommand(lote, conexion, transaccion) { CommandTimeout = 120 };
                 await cmd.ExecuteNonQueryAsync();
             }
         }
+
+        /// <summary>El nombre que quedó sellado en el último movimiento del envío.</summary>
+        public async Task<string?> NombreUltimoHistorialAsync(int envio) =>
+            (string?)await Escalar($"SELECT TOP (1) NombreEstado FROM dbo.HistorialesEstadoEnvio WHERE EnvioId = {envio} ORDER BY HistorialEstadoEnvioId DESC");
+
+        public async Task<string?> NombreDelEstadoAsync(string codigo) =>
+            (string?)await Escalar($"SELECT Nombre FROM dbo.EstadosEnvio WHERE Codigo = N'{codigo}'");
 
         public async Task<int> ContarAsync(string sql)
         {
@@ -227,14 +260,14 @@ public sealed partial class MigracionCustodiaSqlServerTests
     }
 
     // Desde la ubicación de este archivo fuente: las pruebas pueden compilarse fuera del repo.
-    private static string RutaDelScript([System.Runtime.CompilerServices.CallerFilePath] string fuente = "")
+    private static string RutaDelScript(string script, [System.Runtime.CompilerServices.CallerFilePath] string fuente = "")
     {
         for (var dir = new FileInfo(fuente).Directory; dir is not null; dir = dir.Parent)
         {
-            var ruta = Path.Combine(dir.FullName, "Database", "Migrations", Script);
+            var ruta = Path.Combine(dir.FullName, "Database", "Migrations", script);
             if (File.Exists(ruta)) return ruta;
         }
-        throw new FileNotFoundException($"No se encontró Database/Migrations/{Script} subiendo desde {fuente}.");
+        throw new FileNotFoundException($"No se encontró Database/Migrations/{script} subiendo desde {fuente}.");
     }
 
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]

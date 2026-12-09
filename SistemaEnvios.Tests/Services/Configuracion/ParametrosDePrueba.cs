@@ -24,6 +24,11 @@ internal static class ParametrosDePrueba
             [ParametrosSistemaCodigos.SonidoNotificacionesActivo] = (1, "sí/no", 0, 1),
             // 20261208_PlanDelDia.sql: el interruptor del plan del día, apagado al empezar.
             [ParametrosSistemaCodigos.PlanDiarioRequerido] = (0, "sí/no", 0, 1),
+            // 20261209_CalendarioLaboral.sql: lunes a sábado, tiempo laboral encendido.
+            [ParametrosSistemaCodigos.DiasLaborables] = (63, "días", 1, 127),
+            [ParametrosSistemaCodigos.AlertasSoloTiempoLaboral] = (1, "sí/no", 0, 1),
+            // 20261209_IntervaloPantallas.sql: cada cuánto se actualizan las pantallas abiertas.
+            [ParametrosSistemaCodigos.SegActualizacionPantallas] = (30, "segundos", 15, 300),
         };
 
     /// <summary>Todos con su valor inicial (el de antes de volverse configurables).</summary>

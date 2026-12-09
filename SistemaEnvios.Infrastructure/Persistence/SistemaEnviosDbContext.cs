@@ -38,6 +38,10 @@ public class SistemaEnviosDbContext(DbContextOptions<SistemaEnviosDbContext> opt
     public DbSet<ParametroSistemaHistorial> ParametrosSistemaHistorial => Set<ParametroSistemaHistorial>();
     public DbSet<TipoIncidencia> TiposIncidencia => Set<TipoIncidencia>();
     public DbSet<CambioConfiguracion> CambiosConfiguracion => Set<CambioConfiguracion>();
+    public DbSet<DiaFeriado> DiasFeriados => Set<DiaFeriado>();
+    public DbSet<Parentesco> Parentescos => Set<Parentesco>();
+    public DbSet<TipoAviso> TiposAviso => Set<TipoAviso>();
+    public DbSet<TipoAvisoDestino> TiposAvisoDestino => Set<TipoAvisoDestino>();
     public DbSet<AsignacionEquipo> AsignacionesEquipo => Set<AsignacionEquipo>();
     public DbSet<PendienteSincronizacionGlpi> PendientesSincronizacionGlpi => Set<PendienteSincronizacionGlpi>();
 

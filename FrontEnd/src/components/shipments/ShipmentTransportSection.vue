@@ -1,5 +1,7 @@
 <script setup>
-import { computed, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { parentescoService } from "@/services/parentescoService";
+import { useUiStore } from "@/stores/uiStore";
 import { isInternalTransport } from "@/utils/transport";
 import { textoSolicitudAbierta } from "@/utils/viajeEmergencia";
 import {
@@ -26,6 +28,33 @@ const selected = computed(() =>
   props.transportTypes.find((x) => x.tipoTransporteId === Number(props.form.transportTypeId)),
 );
 const internal = computed(() => isInternalTransport(selected.value?.estrategia));
+
+// Los parentescos salen del catálogo de Configuración: solo los activos, en su orden.
+const ui = useUiStore();
+const parentescos = ref([]);
+// El que trae un envío guardado y ya no está en la lista (lo desactivaron o lo renombraron): se
+// ofrece igual para que editar el envío no obligue a cambiarlo. Se recuerda aunque el usuario
+// elija otro, para que pueda volver a él; el backend acepta el que el transporte ya tenía.
+const guardado = ref("");
+watch(
+  [() => props.form.relationship, parentescos],
+  ([valor]) => {
+    if (valor && !parentescos.value.includes(valor)) guardado.value = valor;
+  },
+  { immediate: true },
+);
+const opcionesParentesco = computed(() =>
+  guardado.value && !parentescos.value.includes(guardado.value)
+    ? [...parentescos.value, guardado.value]
+    : parentescos.value,
+);
+onMounted(async () => {
+  try {
+    parentescos.value = (await parentescoService.activos()).data.map((p) => p.nombre);
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible cargar los parentescos.", "error");
+  }
+});
 
 // El tipo decide qué se puede teclear: la cédula no admite letras, el pasaporte sí.
 const tipoDocumento = computed(() => Number(props.form.documentType) || TIPO_CEDULA);
@@ -116,14 +145,7 @@ watch(
       ><label
         >Parentesco *<select v-model="form.relationship" class="form-control">
           <option value="">Seleccionar</option>
-          <option>Padre</option>
-          <option>Madre</option>
-          <option>Hermano/a</option>
-          <option>Esposo/a</option>
-          <option>Hijo/a</option>
-          <option>Tutor</option>
-          <option>Representante autorizado</option>
-          <option>Otro</option></select
+          <option v-for="p in opcionesParentesco" :key="p" :value="p">{{ p }}</option></select
         ><small v-if="errors.relationship" class="field-error">{{
           errors.relationship
         }}</small></label

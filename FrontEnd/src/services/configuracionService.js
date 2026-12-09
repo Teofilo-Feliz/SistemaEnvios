@@ -27,6 +27,21 @@ export const configuracionService = {
   renombrarTipoEquipo: (id, nombre) => api.put(`/tipos-equipos/${id}`, { nombre }),
   cambiarTipoEquipoActivo: (id, activo) => api.patch(`/tipos-equipos/${id}/activo`, { activo }),
 
+  /**
+   * Nombre vigente de cada estado, para las etiquetas (estadosStore). Lo lee cualquier usuario con
+   * sesión, también el chofer y Trámite, que no tienen envios.consultar. Sin id: solo se usa por código.
+   */
+  nombresEstados: () => api.get("/estados-envio/nombres"),
+  /** Nombre y descripción de un estado del envío (sección Nombres de los estados). */
+  renombrarEstado: (estadoEnvioId, { nombre, descripcion }) =>
+    api.put(`/estados-envio/${estadoEnvioId}/nombre`, { nombre, descripcion }),
+  /**
+   * Tiempo objetivo de una etapa (sección Tiempos por etapa), en horas. Van siempre los dos:
+   * null quita ese aviso. Atrasado debe ser mayor que Atención (lo valida también el servidor).
+   */
+  cambiarTiemposEtapa: (estadoEnvioId, { horasAtencion, horasAtrasado }) =>
+    api.put(`/estados-envio/${estadoEnvioId}/tiempos`, { horasAtencion, horasAtrasado }),
+
   tiposIncidencia: () => api.get("/tipos-incidencia", { params: { soloActivos: false } }),
   crearTipoIncidencia: (data) => api.post("/tipos-incidencia", data),
   renombrarTipoIncidencia: (codigo, nombre) =>

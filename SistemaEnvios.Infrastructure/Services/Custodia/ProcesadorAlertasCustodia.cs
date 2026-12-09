@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using SistemaEnvios.Application.Common;
 using SistemaEnvios.Application.Interfaces.Services;
+using SistemaEnvios.Application.Interfaces.Services.Configuracion;
 using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
@@ -39,10 +41,13 @@ public sealed record ResultadoRevisionCustodia(
 /// Las de Trámite y Archivo no tienen asignación: cada envío se procesa por separado igual, y la
 /// marca de "ya se avisó" es su evento de custodia con fecha posterior a la entrada al estado
 /// (una alerta por envío y por entrada).
+/// El calendario laboral (días, feriados e interruptor) sí se recuerda hasta un minuto en caché: un
+/// cambio desde otra instancia del API puede tardar ese minuto en notarse aquí.
 /// </remarks>
 public sealed class ProcesadorAlertasCustodia(
     SistemaEnviosDbContext db,
     IParametrosSistemaService parametros,
+    ICalendarioLaboralService calendarioLaboral,
     MaquinaEstados maquina,
     RegistroCustodia registro,
     TimeProvider reloj,
@@ -62,9 +67,14 @@ public sealed class ProcesadorAlertasCustodia(
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var limiteEscaneo = ahora.AddMinutes(-minEscaneo);
         var limiteVencimiento = ahora.AddMinutes(-minVencimiento);
-        var limiteRecepcion = ahora.AddHours(-horasRecepcion);
-        var limiteRecogida = ahora.AddHours(-horasRecogida);
-        var limiteTraslado = ahora.AddHours(-horasTraslado);
+        // Las alertas en horas cuentan solo tiempo laboral (sin domingos ni feriados, si así está
+        // configurado): un envío del viernes por la tarde no amanece alertado el domingo. Solo
+        // cambia el límite; las consultas siguen comparando "fecha <= límite". Las de minutos
+        // ocurren mientras alguien opera y siguen con reloj.
+        var calendario = await calendarioLaboral.ObtenerAsync(ct);
+        var limiteRecepcion = TiempoLaboral.RetrocederHorasLaborales(ahora, horasRecepcion, calendario);
+        var limiteRecogida = TiempoLaboral.RetrocederHorasLaborales(ahora, horasRecogida, calendario);
+        var limiteTraslado = TiempoLaboral.RetrocederHorasLaborales(ahora, horasTraslado, calendario);
         var errores = 0;
 
         var porAlertarEscaneo = await db.AsignacionesChofer.AsNoTracking()

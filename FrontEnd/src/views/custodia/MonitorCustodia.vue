@@ -253,7 +253,7 @@ onMounted(() => {
 });
 watch(page, cargarEventos);
 useRefrescoAlVolver(actualizar);
-useConsultaPeriodica(cargarIndicadores, 60000);
+useConsultaPeriodica(cargarIndicadores);
 </script>
 
 <template>

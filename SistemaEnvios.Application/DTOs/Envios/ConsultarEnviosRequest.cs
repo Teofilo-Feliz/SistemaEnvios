@@ -40,4 +40,10 @@ public sealed class ConsultarEnviosRequest : ParametrosPagina
     /// tiene que atender. Misma forma que el predicado de AlcanceEnvios para ese perfil.
     /// </remarks>
     public EstrategiaTransporteEnum? ExcluirEstrategiaTransporte { get; init; }
+
+    /// <summary>
+    /// Solo los envíos que pasaron el tiempo de Atrasado de su etapa (sección Tiempos por etapa).
+    /// Es lo que abre el tablero al pulsar los atrasados de una etapa, junto con EstadoCodigos.
+    /// </summary>
+    public bool SoloAtrasados { get; init; }
 }

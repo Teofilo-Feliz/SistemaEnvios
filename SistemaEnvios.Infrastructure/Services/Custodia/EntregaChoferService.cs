@@ -9,6 +9,7 @@ using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
 using SistemaEnvios.Infrastructure.Services.Configuracion;
+using SistemaEnvios.Infrastructure.Services.Envios;
 
 namespace SistemaEnvios.Infrastructure.Services.Custodia;
 
@@ -20,7 +21,8 @@ public sealed class EntregaChoferService(
     MaquinaEstados maquina,
     RegistroCustodia registro,
     TimeProvider reloj,
-    ITransporteService transportes) : IEntregaChoferService
+    ITransporteService transportes,
+    SemaforoEtapaService semaforos) : IEntregaChoferService
 {
     private const string YaEntregado = "El envío ya fue entregado al chofer; esperando su confirmación.";
 
@@ -637,10 +639,13 @@ public sealed class EntregaChoferService(
                     .Select(i => new { i.Tipo, i.Descripcion, i.FechaCreacion }).FirstOrDefault()
             })
             .ToListAsync(ct);
+        // Semáforo del tiempo objetivo por etapa (diseño §5): una sola consulta para todas las tarjetas.
+        var medidas = await semaforos.MedirAsync(filas.Select(x => x.EnvioId), ct);
 
         var lista = filas
             .Select(x =>
             {
+                var medida = medidas.GetValueOrDefault(x.EnvioId);
                 var enCambio = x.Activa.Resultado == ResultadoAsignacionChoferEnum.Pendiente;
                 return new EnvioEnRutaResponse(x.EnvioId, x.NumeroEnvio, x.Direccion, x.Origen, x.Destino, x.Estado,
                     enCambio ? x.Activa.EntregadoPorChoferInternoId!.Value : x.Activa.ChoferInternoId,
@@ -648,7 +653,8 @@ public sealed class EntregaChoferService(
                     enCambio ? x.DesdeAnterior : x.Activa.FechaConfirmacion,
                     enCambio ? x.Activa.Chofer : null,
                     enCambio ? x.Activa.TokenQr : null,
-                    x.Incidencia?.Tipo, x.Incidencia?.Descripcion, x.Incidencia?.FechaCreacion);
+                    x.Incidencia?.Tipo, x.Incidencia?.Descripcion, x.Incidencia?.FechaCreacion,
+                    medida?.Semaforo, medida?.Horas);
             })
             // Lo que pide decisión primero: con incidencia, luego cambios en curso, luego el resto.
             .OrderBy(x => x.EstadoCodigo == EstadoEnvioCodigos.IncidenciaEnTransportacion ? 0 : x.ChoferEnEspera is not null ? 1 : 2)

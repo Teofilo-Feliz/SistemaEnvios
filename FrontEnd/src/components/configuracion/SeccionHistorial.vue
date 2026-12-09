@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import {
   ArrowRight,
   BellRing,
+  CalendarDays,
   Boxes,
   Gauge,
   History,
@@ -10,9 +11,11 @@ import {
   QrCode,
   RefreshCw,
   Route,
+  Signpost,
   Tags,
   Timer,
   Truck,
+  Users,
 } from "lucide-vue-next";
 import Pagination from "@/components/common/Pagination.vue";
 import { configuracionService } from "@/services/configuracionService";
@@ -23,12 +26,17 @@ import { textoValorEnMinutos } from "@/utils/duracion";
 /** Todo cambio hecho desde Configuración, agrupado por día: quién, qué, de qué valor a cuál. */
 const SECCIONES = {
   ALERTAS: { texto: "Alertas de custodia", icono: Timer },
+  AVISOS: { texto: "Avisos", icono: BellRing },
+  CALENDARIO_LABORAL: { texto: "Días laborables", icono: CalendarDays },
   CODIGOS_QR: { texto: "Códigos QR", icono: QrCode },
   LIMITES: { texto: "Límites de operación", icono: Gauge },
   NOTIFICACIONES: { texto: "Notificaciones", icono: BellRing },
+  NOMBRES_ESTADOS: { texto: "Nombres de los estados", icono: Signpost },
   PLAN_DIARIO: { texto: "Plan del día", icono: Route },
   GLPI: { texto: "Validación con GLPI", icono: Link2 },
   TRANSPORTE_PRIVADO: { texto: "Transporte privado", icono: Truck },
+  PARENTESCOS: { texto: "Parentescos", icono: Users },
+  TIEMPOS_ETAPA: { texto: "Tiempos por etapa", icono: Timer },
   TIPOS_EQUIPO: { texto: "Tipos de equipo", icono: Boxes },
   TIPOS_INCIDENCIA: { texto: "Tipos de incidencia", icono: Tags },
 };

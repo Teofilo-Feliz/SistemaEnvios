@@ -167,6 +167,7 @@ async function consultar() {
 }
 
 // Sin abrir no se consulta: arranca detenida y se reanuda al abrir.
+// Fuera del intervalo de Configuración: espera a que se escanee el QR, como useChequeoDeCampana.
 const sondeo = useConsultaPeriodica(consultar, 5000);
 sondeo.detener();
 

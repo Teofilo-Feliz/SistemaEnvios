@@ -14,7 +14,9 @@ import { useReglasStore } from "@/stores/reglasStore";
  * - El navegador no deja sonar antes de que el usuario toque la página (autoplay): el audio se
  *   arma con el primer clic o tecla; antes de eso un aviso nuevo se anima pero no suena.
  * - Suena solo si el interruptor general (Configuración, superadministrador) y el personal de este
- *   dispositivo (Preferencias) están encendidos.
+ *   dispositivo (Preferencias) están encendidos, y solo por los avisos cuyo tipo suena (la tabla
+ *   de avisos de Configuración: las reglas traen tiposQueNoSuenan, los que el Global calló; null
+ *   o vacía = suenan todos, y un tipo que no está en la lista suena).
  */
 
 /**
@@ -282,11 +284,20 @@ export function useAvisoDeNuevas({ visible = () => false, alLlegar = null } = {}
       alLlegar?.(llegadas, cantidad);
     }
 
-    const urgente = llegadas.some((n) => esUrgente(n.tipo));
-    const permitido = reglas.reglas.sonidoNotificacionesActivo && sonidoPersonal.value;
+    // Solo cuentan para el tono las llegadas cuyo tipo suena (Configuración, aviso por aviso): las
+    // demás se animan y salen en el toast, pero callan. El urgente se decide entre las que suenan,
+    // para que un aviso callado no cambie el tono de otro.
+    const tiposQueNoSuenan = reglas.reglas.tiposQueNoSuenan;
+    const conSonido = llegadas.filter(
+      (n) => !Array.isArray(tiposQueNoSuenan) || !tiposQueNoSuenan.includes(String(n.tipo)),
+    );
+    const urgente = conSonido.some((n) => esUrgente(n.tipo));
+    const permitido =
+      reglas.reglas.sonidoNotificacionesActivo && sonidoPersonal.value && conSonido.length > 0;
     const sono = permitido ? tocarTono(urgente) : false;
     registrarParaPruebas({
       ids: llegadas.map((n) => n.notificacionId),
+      tipos: llegadas.map((n) => n.tipo),
       urgente,
       permitido,
       sono,

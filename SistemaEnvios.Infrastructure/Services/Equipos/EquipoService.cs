@@ -65,7 +65,15 @@ public sealed class EquipoService(
                 x.Envio.UbicacionOrigen.Nombre,
                 x.Envio.UbicacionDestino.Nombre,
                 x.Envio.EstadoEnvio.Codigo,
-                x.Envio.EstadoEnvio.Nombre,
+                // Un viaje terminado es un movimiento pasado: se lee con el nombre que tenía su estado
+                // cuando llegó a él. Uno en curso es el estado de hoy y lleva el nombre vigente.
+                x.Envio.EstadoEnvio.EsFinal
+                    ? x.Envio.HistorialEstados
+                        .Where(h => h.EstadoEnvioId == x.Envio.EstadoEnvioId)
+                        .OrderByDescending(h => h.Fecha).ThenByDescending(h => h.HistorialEstadoEnvioId)
+                        .Select(h => h.NombreEstado)
+                        .FirstOrDefault() ?? x.Envio.EstadoEnvio.Nombre
+                    : x.Envio.EstadoEnvio.Nombre,
                 x.NumeroTicket,
                 x.EnvioEquipoOrigenId == null,
                 x.Observaciones), cancellationToken);

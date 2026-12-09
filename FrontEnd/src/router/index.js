@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import AppLayout from "@/layouts/AppLayout.vue";
 import { useAuthStore } from "@/stores/authStore";
 import { useReglasStore } from "@/stores/reglasStore";
+import { useEstadosStore } from "@/stores/estadosStore";
 import { rutaPermitida } from "@/config/modulos";
 import { userManager } from "@/services/authService";
 const PlaceholderView = () => import("@/views/PlaceholderView.vue");
@@ -491,8 +492,12 @@ router.beforeEach(async (to) => {
   // la primera pantalla, para que la que calcula un rango inicial o avisa un mínimo ya use el valor
   // vigente; van a la par con el perfil, que no las necesita. Después se actualizan en segundo
   // plano al navegar, sin esperar (reglasStore). Si fallan, quedan los valores de siempre.
-  if (auth.isAuthenticated)
+  if (auth.isAuthenticated) {
     await Promise.all([auth.perfil ? null : auth.cargarPerfil(), useReglasStore().cargar()]);
+    // Los nombres de los estados, una vez por sesión y sin esperarlos: mientras llegan, las
+    // etiquetas usan los de siempre, que son los mismos que la base tiene sembrados.
+    useEstadosStore().cargar();
+  }
   // Con AuthManager configurado, /login no es una pantalla: se inicia sesión en AuthManager.
   // Un enlace o marcador viejo a /login mostraba el botón "Continuar con AuthManager" en vez de
   // llevar directo. Excepción: si se llegó aquí porque falló el retorno de AuthManager

@@ -1,6 +1,7 @@
 <script setup>
 import { ArrowDownUp, CheckCircle2, Eye, Pencil } from "lucide-vue-next";
 import StatusBadge from "./StatusBadge.vue";
+import EtiquetaSemaforo from "./EtiquetaSemaforo.vue";
 import EmptyState from "./EmptyState.vue";
 import LoadingSpinner from "./LoadingSpinner.vue";
 defineProps({
@@ -35,7 +36,11 @@ defineEmits(["view", "edit", "sort", "confirm"]);
                 class="devuelto-chofer"
                 title="El chofer rechazó la entrega y el envío volvió a quien lo entregó"
                 >Devuelto por chofer</span
-              ><span v-if="row.notaEstado" class="nota-estado">{{ row.notaEstado }}</span></template
+              ><span v-if="row.notaEstado" class="nota-estado">{{ row.notaEstado }}</span
+              ><EtiquetaSemaforo
+                v-if="row.semaforo"
+                :semaforo="row.semaforo"
+                :horas="row.horasEnEtapa" /></template
             ><span v-else :class="{ 'cell-strong': column.key === 'number' }">{{
               row[column.key] ?? "—"
             }}</span>
@@ -93,22 +98,28 @@ defineEmits(["view", "edit", "sort", "confirm"]);
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* Tiempo en la etapa (Configuración > Tiempos por etapa): solo en las filas que traen semaforo. */
+.etiqueta-semaforo {
+  margin-left: 6px;
+}
 /* Teléfono (la tabla se vuelve tarjetas en main.css): un valor largo (serial, nombre) se parte
    en vez de empujar la tarjeta, y el estado con su etiqueta extra baja a otra línea alineado a
    la derecha. */
 @media (max-width: 720px) {
-  .data-table td > span:not(.status-badge, .devuelto-chofer, .nota-estado) {
+  .data-table td > span:not(.status-badge, .devuelto-chofer, .nota-estado, .etiqueta-semaforo) {
     min-width: 0;
     overflow-wrap: anywhere;
   }
   .data-table td:has(.devuelto-chofer),
-  .data-table td:has(.nota-estado) {
+  .data-table td:has(.nota-estado),
+  .data-table td:has(.etiqueta-semaforo) {
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 4px 0;
   }
   .data-table td:has(.devuelto-chofer)::before,
-  .data-table td:has(.nota-estado)::before {
+  .data-table td:has(.nota-estado)::before,
+  .data-table td:has(.etiqueta-semaforo)::before {
     margin-right: auto;
   }
 }

@@ -1,14 +1,21 @@
 <script setup>
+import { computed } from "vue";
 import { RotateCcw, Search, SlidersHorizontal } from "lucide-vue-next";
+import { useEstadosStore } from "@/stores/estadosStore";
 defineProps({ modelValue: Object, locations: { type: Array, default: () => [] } });
 defineEmits(["update:modelValue", "apply", "clear"]);
-const statuses = [
-  { value: "ENTREGADO_CHOFER", label: "Entregado al chofer" },
-  { value: "EN_TRANSITO", label: "En tránsito" },
-  { value: "ESPERA_TECNOLOGIA", label: "Pendiente tecnología" },
-  { value: "INCIDENCIA_TRANSPORTACION", label: "Con incidencia" },
-  { value: "CERRADO", label: "Cerrado" },
+// Qué estados se ofrecen lo decide la pantalla; cómo se llaman, la base (Nombres de los estados).
+const CODIGOS = [
+  "ENTREGADO_CHOFER",
+  "EN_TRANSITO",
+  "ESPERA_TECNOLOGIA",
+  "INCIDENCIA_TRANSPORTACION",
+  "CERRADO",
 ];
+const estadosStore = useEstadosStore();
+const statuses = computed(() =>
+  CODIGOS.map((value) => ({ value, label: estadosStore.nombre(value) })),
+);
 </script>
 <template>
   <form class="filter-bar" @submit.prevent="$emit('apply')">

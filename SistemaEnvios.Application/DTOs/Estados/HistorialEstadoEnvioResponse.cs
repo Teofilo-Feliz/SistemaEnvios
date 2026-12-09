@@ -9,6 +9,8 @@ public sealed record HistorialEstadoEnvioResponse(
     int HistorialEstadoEnvioId,
     int EnvioId,
     int EstadoEnvioId,
+    // El nombre que el estado tenía cuando ocurrió el paso, no el de hoy: renombrar no reescribe el historial.
+    string NombreEstado,
     DateTime Fecha,
     int UbicacionId,
     Guid UsuarioId,

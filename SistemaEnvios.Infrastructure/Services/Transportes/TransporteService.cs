@@ -36,7 +36,7 @@ public sealed class TransporteService(
         if (tipo is null) return Result<int>.Failure("El tipo de transporte no existe o está inactivo.", ErrorType.Validation);
         if (tipo.Estrategia == EstrategiaTransporteEnum.EntregaDirectaTecnologia && envio.Direccion != DireccionEnvioEnum.HaciaTecnologia) return Result<int>.Failure("Los envíos de Tecnología a filial solo utilizan transporte interno.", ErrorType.Validation);
         if (envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATransportacion && tipo.Estrategia != EstrategiaTransporteEnum.TransportacionInstitucional) return Result<int>.Failure(SoloInternoFlujoAnterior, ErrorType.Validation);
-        var detalle = await ValidarDetalleAsync(tipo.Estrategia, request.ChoferInternoId, request.NombreResponsable, request.Parentesco, request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable, request.PlacaVehiculo, cancellationToken);
+        var detalle = await ValidarDetalleAsync(tipo.Estrategia, request.ChoferInternoId, request.NombreResponsable, request.Parentesco, null, request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable, request.PlacaVehiculo, cancellationToken);
         if (detalle.IsFailure) return Result<int>.Failure(detalle.Error!, detalle.ErrorType);
         if (tipo.Estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
         {
@@ -119,7 +119,7 @@ public sealed class TransporteService(
         if (tipo is null) return Result.Failure("El tipo de transporte no existe o está inactivo.", ErrorType.Validation);
         if (tipo.Estrategia == EstrategiaTransporteEnum.EntregaDirectaTecnologia && transporte.Envio.Direccion != DireccionEnvioEnum.HaciaTecnologia) return Result.Failure("Los envíos de Tecnología a filial solo utilizan transporte interno.", ErrorType.Validation);
         if (transporte.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoATransportacion && tipo.Estrategia != EstrategiaTransporteEnum.TransportacionInstitucional) return Result.Failure(SoloInternoFlujoAnterior, ErrorType.Validation);
-        var detalle = await ValidarDetalleAsync(tipo.Estrategia, request.ChoferInternoId, request.NombreResponsable, request.Parentesco, request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable, request.PlacaVehiculo, cancellationToken);
+        var detalle = await ValidarDetalleAsync(tipo.Estrategia, request.ChoferInternoId, request.NombreResponsable, request.Parentesco, transporte.Privado?.Parentesco, request.TipoDocumento ?? TipoDocumentoEnum.Cedula, request.DocumentoResponsable, request.PlacaVehiculo, cancellationToken);
         if (detalle.IsFailure) return detalle;
         if (transporte.Envio.EstadoEnvio.Codigo == EstadoEnvioCodigos.EntregadoAChofer)
             return await CambiarChoferEntregadoAsync(transporte, tipo, request, usuarioId, cancellationToken);
@@ -304,7 +304,12 @@ public sealed class TransporteService(
             ErrorType.Validation);
     }
 
-    private async Task<Result> ValidarDetalleAsync(EstrategiaTransporteEnum estrategia, int? choferId, string? nombre, string? parentesco, TipoDocumentoEnum tipoDocumento, string? documento, string? placa, CancellationToken ct)
+    /// <param name="parentescoActual">
+    /// El que el transporte ya tiene guardado (null al crear). Se acepta aunque lo hayan desactivado
+    /// o renombrado en Configuración: el envío guarda el texto, y cambiar el catálogo no puede
+    /// trabar la edición de lo que ya estaba registrado.
+    /// </param>
+    private async Task<Result> ValidarDetalleAsync(EstrategiaTransporteEnum estrategia, int? choferId, string? nombre, string? parentesco, string? parentescoActual, TipoDocumentoEnum tipoDocumento, string? documento, string? placa, CancellationToken ct)
     {
         if (estrategia == EstrategiaTransporteEnum.TransportacionInstitucional)
         {
@@ -315,6 +320,9 @@ public sealed class TransporteService(
         {
             if (choferId is not null) return Result.Failure("Un transporte privado no admite chofer interno.", ErrorType.Validation);
             if (string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(parentesco) || !FormatosDocumento.EsValido(tipoDocumento, documento) || string.IsNullOrWhiteSpace(placa)) return Result.Failure("Nombre, parentesco, documento y placa son obligatorios para el transporte privado, y el documento debe cuadrar con su tipo.", ErrorType.Validation);
+            var elegido = parentesco.Trim();
+            if (elegido != parentescoActual && !await db.Parentescos.AnyAsync(x => x.Nombre == elegido && x.Activo, ct))
+                return Result.Failure("Seleccione un parentesco de la lista.", ErrorType.Validation);
         }
         return Result.Success();
     }

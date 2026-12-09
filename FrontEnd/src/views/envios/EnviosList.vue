@@ -13,6 +13,7 @@ import { aPagina, filas } from "@/services/paginacion";
 import { catalogoService } from "@/services/catalogoService";
 import { useUiStore } from "@/stores/uiStore";
 import { useAuthStore } from "@/stores/authStore";
+import { useEstadosStore } from "@/stores/estadosStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import {
   estadosParaFiltro,
@@ -25,6 +26,7 @@ const router = useRouter();
 const route = useRoute();
 const ui = useUiStore();
 const auth = useAuthStore();
+const estadosStore = useEstadosStore();
 const loading = ref(true);
 const error = ref("");
 const page = ref(1);
@@ -50,32 +52,56 @@ const alcanceTexto = computed(() => {
 const states = ref([]);
 const transportTypes = ref([]);
 // Acceso directo desde los tableros (?estado=RECIBIDO_TRANSPORTACION): abre la lista ya filtrada
-// por esa etapa. Varias separadas por coma (?estado=A,B) se unen con "O".
+// por esa etapa. Varias separadas por coma (?estado=A,B) se unen con "O". ?direccion=1|2 acota
+// además el sentido: EN_TRANSITO es una etapa de ida y otra de vuelta en el tablero.
 const etapasDelEnlace = String(route.query.estado || "")
   .split(",")
   .map((x) => x.trim())
   .filter(Boolean);
+const direccionDelEnlace = ["1", "2"].includes(String(route.query.direccion))
+  ? String(route.query.direccion)
+  : "";
+// "Solo atrasados": los que pasaron el tiempo de Atrasado de su etapa (Configuración > Tiempos por
+// etapa). Lo filtra el servidor, así que el total y el paginador cuentan solo esos. El contador de
+// atrasados del tablero abre la lista con ?soloAtrasados=1.
+const soloAtrasados = ref(["1", "true"].includes(String(route.query.soloAtrasados)));
+// Sin ninguna etapa con tiempo de Atrasado, la casilla no filtraría nada: se esconde. Si llega
+// marcada por la dirección se muestra igual, para que se pueda desmarcar.
+const hayEtapasConAtrasado = computed(() =>
+  estadosStore.estados.some((x) => x.horasAtrasado !== null && x.horasAtrasado !== undefined),
+);
+const reglasDelEnlace = [
+  ...(etapasDelEnlace.length
+    ? [
+        {
+          type: "group",
+          logic: "OR",
+          rules: etapasDelEnlace.map((value) => ({
+            type: "rule",
+            logic: "OR",
+            field: "estadoCodigo",
+            operator: "equals",
+            value,
+          })),
+        },
+      ]
+    : []),
+  ...(direccionDelEnlace
+    ? [
+        {
+          type: "rule",
+          logic: "AND",
+          field: "direccion",
+          operator: "equals",
+          value: direccionDelEnlace,
+        },
+      ]
+    : []),
+];
 const { buscar, limpiar, parametroFiltro } = useFiltroAvanzado({
   page,
   cargar: () => load(),
-  inicial: etapasDelEnlace.length
-    ? {
-        logic: "AND",
-        rules: [
-          {
-            type: "group",
-            logic: "OR",
-            rules: etapasDelEnlace.map((value) => ({
-              type: "rule",
-              logic: "OR",
-              field: "estadoCodigo",
-              operator: "equals",
-              value,
-            })),
-          },
-        ],
-      }
-    : null,
+  inicial: reglasDelEnlace.length ? { logic: "AND", rules: reglasDelEnlace } : null,
 });
 const columns = [
   { key: "number", label: "Número", sortable: true },
@@ -125,6 +151,9 @@ function mapRow(item) {
     // El chofer lo rechazó y volvió a la filial: se marca junto al estado para no confundirlo
     // con un envío recién creado.
     devueltoPorChofer: Boolean(item.devueltoPorChofer),
+    // Tiempo en la etapa: "Atención · 5 h" / "Atrasado · 2 d" junto al estado (null = a tiempo).
+    semaforo: item.semaforo || null,
+    horasEnEtapa: item.horasEnEtapa ?? null,
     created: "—",
     dispatched: "—",
     envioId: item.envioId,
@@ -149,6 +178,7 @@ async function load() {
     const params = { page: page.value, pageSize: 10, ...parametroFiltro() };
     if (auth.puedeFiltrarPorFilial && filialSeleccionada.value)
       params.ubicacionId = filialSeleccionada.value;
+    if (soloAtrasados.value) params.soloAtrasados = true;
     // Los catálogos alimentan selectores, así que se recorren completos; los envíos vienen
     // de a página desde el servidor.
     const [shipments, ubicaciones, estados, tiposTransporte] = await Promise.all([
@@ -174,6 +204,20 @@ onMounted(load);
 useRefrescoAlVolver(load);
 watch(page, load);
 watch(filialSeleccionada, () => volverAPrimeraPagina(page, load));
+// La casilla queda en la dirección (?soloAtrasados=1): sobrevive a recargar y a volver de un envío.
+watch(soloAtrasados, (activo) => {
+  const query = { ...route.query };
+  if (activo) query.soloAtrasados = "1";
+  else delete query.soloAtrasados;
+  router.replace({ query });
+  volverAPrimeraPagina(page, load);
+});
+// Y al revés: si la dirección cambia sin desmontar la pantalla (otro enlace a /envios), la casilla
+// la sigue. Si ya coincide, el watch de arriba no salta y no se consulta dos veces.
+watch(
+  () => route.query.soloAtrasados,
+  (valor) => (soloAtrasados.value = ["1", "true"].includes(String(valor))),
+);
 </script>
 <template>
   <div>
@@ -190,6 +234,10 @@ watch(filialSeleccionada, () => volverAPrimeraPagina(page, load));
             {{ filial.nombre }}
           </option>
         </select></label
+      ><label v-if="hayEtapasConAtrasado || soloAtrasados" class="solo-atrasados"
+        ><input v-model="soloAtrasados" type="checkbox" :disabled="loading" /><span
+          >Solo atrasados</span
+        ></label
       ><button class="btn btn-secondary" :disabled="loading" @click="load">
         <RefreshCw :size="16" /> Actualizar</button
       ><RouterLink class="btn btn-accion" to="/envios/nuevo"
@@ -243,6 +291,21 @@ watch(filialSeleccionada, () => volverAPrimeraPagina(page, load));
 }
 .filial-scope select:disabled {
   opacity: 0.6;
+}
+.solo-atrasados {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.solo-atrasados input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
 }
 @media (max-width: 720px) {
   /* El select toma el ancho de la filial más larga: en móvil ocupa la fila y se recorta. */

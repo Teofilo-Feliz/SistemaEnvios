@@ -3,29 +3,38 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   BellRing,
+  CalendarDays,
   Boxes,
   Gauge,
   History,
+  Hourglass,
   Link2,
   QrCode,
   Route,
+  Signpost,
   Tags,
   Timer,
   Truck,
+  Users,
 } from "lucide-vue-next";
 import PageHeader from "@/components/common/PageHeader.vue";
 import SeccionAlertas from "@/components/configuracion/SeccionAlertas.vue";
 import SeccionCodigosQr from "@/components/configuracion/SeccionCodigosQr.vue";
+import SeccionDiasLaborables from "@/components/configuracion/SeccionDiasLaborables.vue";
 import SeccionGlpi from "@/components/configuracion/SeccionGlpi.vue";
 import SeccionLimites from "@/components/configuracion/SeccionLimites.vue";
+import SeccionNombresEstados from "@/components/configuracion/SeccionNombresEstados.vue";
 import SeccionNotificaciones from "@/components/configuracion/SeccionNotificaciones.vue";
+import SeccionParentescos from "@/components/configuracion/SeccionParentescos.vue";
 import SeccionPlanDiario from "@/components/configuracion/SeccionPlanDiario.vue";
+import SeccionTiemposEtapa from "@/components/configuracion/SeccionTiemposEtapa.vue";
 import SeccionTransportePrivado from "@/components/configuracion/SeccionTransportePrivado.vue";
 import SeccionTiposEquipo from "@/components/configuracion/SeccionTiposEquipo.vue";
 import SeccionTiposIncidencia from "@/components/configuracion/SeccionTiposIncidencia.vue";
 import SeccionHistorial from "@/components/configuracion/SeccionHistorial.vue";
 import { configuracionService, EVENTO_GLPI_CAMBIADA } from "@/services/configuracionService";
 import { parametroService } from "@/services/parametroService";
+import { calendarioService } from "@/services/calendarioService";
 import "@/components/configuracion/configuracion.css";
 
 /**
@@ -45,6 +54,15 @@ const SECCIONES = [
       "Los tiempos con los que el sistema vigila los equipos que van con un chofer. Los cambios aplican en la próxima revisión, sin reiniciar nada.",
     icono: Timer,
     componente: SeccionAlertas,
+  },
+  {
+    clave: "dias-laborables",
+    titulo: "Días laborables",
+    resumen: "Qué días cuentan para las alertas",
+    descripcion:
+      "Las alertas medidas en horas pueden dejar de contar los días no laborables y los feriados. Los cambios aplican en la próxima revisión de las alertas.",
+    icono: CalendarDays,
+    componente: SeccionDiasLaborables,
   },
   {
     clave: "codigos-qr",
@@ -76,9 +94,9 @@ const SECCIONES = [
   {
     clave: "notificaciones",
     titulo: "Notificaciones",
-    resumen: "Sonido de los avisos nuevos",
+    resumen: "Actualización de pantallas y sonido",
     descripcion:
-      "El interruptor general del sonido. Apagado, ningún aviso nuevo suena para nadie; encendido, cada usuario lo decide en su dispositivo.",
+      "Cada cuántos segundos se actualizan solas las pantallas abiertas, y el interruptor general del sonido. Apagado, ningún aviso nuevo suena para nadie; encendido, cada usuario lo decide en su dispositivo.",
     icono: BellRing,
     componente: SeccionNotificaciones,
   },
@@ -101,6 +119,15 @@ const SECCIONES = [
     componente: SeccionTransportePrivado,
   },
   {
+    clave: "parentescos",
+    titulo: "Parentescos",
+    resumen: "Quién lleva el envío privado",
+    descripcion:
+      "Los parentescos que se eligen en el transporte privado. Uno no se borra: se desactiva, y los envíos que ya lo tienen lo conservan, igual que si se le cambia el nombre.",
+    icono: Users,
+    componente: SeccionParentescos,
+  },
+  {
     clave: "tipos-equipo",
     titulo: "Tipos de equipo",
     resumen: "Laptop, monitor, impresora…",
@@ -117,6 +144,24 @@ const SECCIONES = [
       "Los motivos que se eligen al reportar un problema. Las incidencias ya registradas conservan su tipo aunque lo desactive.",
     icono: Tags,
     componente: SeccionTiposIncidencia,
+  },
+  {
+    clave: "nombres-estados",
+    titulo: "Nombres de los estados",
+    resumen: "Cómo se llama cada paso del envío",
+    descripcion:
+      "El nombre y la descripción con que se muestra cada estado del envío. Solo cambia lo que se lee: el flujo, los filtros y los reportes siguen igual, porque deciden por el código.",
+    icono: Signpost,
+    componente: SeccionNombresEstados,
+  },
+  {
+    clave: "tiempos-etapa",
+    titulo: "Tiempos por etapa",
+    resumen: "Cuándo un envío pide atención o va atrasado",
+    descripcion:
+      "Las horas que un envío puede pasar en cada etapa antes de marcarse en atención o atrasado. Vacío, la etapa no avisa. La etiqueta se ve en la lista de Envíos, en Envíos en ruta y en Trámite, y los atrasados se cuentan en el tablero de Transportación.",
+    icono: Hourglass,
+    componente: SeccionTiemposEtapa,
   },
   {
     clave: "historial",
@@ -141,13 +186,16 @@ const glpi = ref(null);
 const privado = ref(null);
 const sonido = ref(null);
 const planDiario = ref(null);
+const calendario = ref(null);
 async function cargarResumen() {
-  const [g, p, n, d] = await Promise.allSettled([
+  const [g, p, n, d, c] = await Promise.allSettled([
     configuracionService.glpi(),
     configuracionService.transportePrivado(),
     parametroService.listarNotificaciones(),
     parametroService.listarPlanDiario(),
+    calendarioService.obtener(),
   ]);
+  if (c.status === "fulfilled") calendario.value = c.value.data;
   if (g.status === "fulfilled") glpi.value = g.value.data;
   if (p.status === "fulfilled") privado.value = p.value.data;
   if (n.status === "fulfilled")
@@ -175,6 +223,10 @@ function estadoDe(clave) {
     return planDiario.value.valor === 1
       ? { texto: "Obligatorio", tono: "on" }
       : { texto: "Apagado", tono: "off" };
+  if (clave === "dias-laborables" && calendario.value)
+    return calendario.value.soloTiempoLaboral
+      ? { texto: "Solo días laborables", tono: "on" }
+      : { texto: "Todas las horas", tono: "off" };
   return null;
 }
 

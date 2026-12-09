@@ -28,6 +28,7 @@ onMounted(() => {
   window.addEventListener(EVENTO_GLPI_CAMBIADA, consultar);
 });
 onBeforeUnmount(() => window.removeEventListener(EVENTO_GLPI_CAMBIADA, consultar));
+// Fuera del intervalo de Configuración: un aviso de estado de GLPI que cambia poco; cada 2 min basta.
 useConsultaPeriodica(consultar, 120000);
 </script>
 

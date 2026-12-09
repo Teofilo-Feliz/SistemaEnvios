@@ -280,7 +280,7 @@ public sealed class AlertasTramiteTests
     }
 
     /// <summary>Envío interno hacia Tecnología que entró en RECIBIDO_TRANSPORTACION en <paramref name="desde"/>.</summary>
-    private static async Task<Envio> EnTransportacionDesdeAsync(EscenarioCustodia e, DateTime desde, int equipos = 2)
+    internal static async Task<Envio> EnTransportacionDesdeAsync(EscenarioCustodia e, DateTime desde, int equipos = 2)
     {
         var envio = await e.EnvioEnTransportacionAsync(equipos);
         await EntradaAsync(e, envio, EstadoEnvioCodigos.RecibidoPorTransportacion, desde);
@@ -341,7 +341,7 @@ public sealed class AlertasTramiteTests
         var contexto = new FakeUserContextConNombre(EscenarioCustodia.UsuarioTramite, Ana, [RolTramite]);
         return new TramiteService(db, new UnitOfWork(db), contexto, AlcanceDePrueba.Crear(db, contexto),
             new MaquinaEstados(db), new RegistroCustodia(db), reloj, new RecogerRequestValidator(),
-            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator());
+            new EntregarTramiteRequestValidator(), new EntregarEnNombreRequestValidator(), SemaforoDePrueba.Crear(db));
     }
 
     private static IUserContext UsuarioTramite(SistemaEnviosDbContext db)

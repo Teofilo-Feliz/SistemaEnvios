@@ -110,7 +110,7 @@ public sealed class CrearConEquiposTests
             new GenericRepository<Envio>(db), db, new UnitOfWork(db),
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
             usuario, AlcanceDePrueba.Crear(db, usuario), new CasoEquipoService(db, new UnitOfWork(db), usuario, AlcanceDePrueba.Crear(db, usuario)),
-            validador ?? ValidadorTicketDePrueba.QueAcepta());
+            validador ?? ValidadorTicketDePrueba.QueAcepta(), SemaforoDePrueba.Crear(db));
     }
 
     private static async Task<(Ubicacion Filial, Ubicacion Tecnologia)> UbicacionesAsync(SistemaEnviosDbContext db) =>

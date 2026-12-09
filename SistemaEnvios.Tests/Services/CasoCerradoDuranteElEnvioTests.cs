@@ -116,7 +116,7 @@ public sealed class CasoCerradoDuranteElEnvioTests
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
             usuario, alcance,
             new CasoEquipoService(db, new UnitOfWork(db), usuario, alcance),
-            validador);
+            validador, SemaforoDePrueba.Crear(db));
     }
 
     private static SistemaEnviosDbContext Contexto(string baseDatos) =>

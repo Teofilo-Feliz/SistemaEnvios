@@ -83,12 +83,15 @@ public sealed class ControllerSecurityTests
 
         // Perfil: "quién soy". Reglas de operación: los límites que toda pantalla necesita para avisar
         // antes de enviar (el chofer y Trámite no tienen envios.consultar); solo lectura.
+        // Nombres de los estados: la base es la única fuente de las etiquetas, también para el chofer
+        // y Trámite; solo lectura de textos de la operación.
         // Abrir el lote del chofer en la sede o en la filial y el de Trámite en Tecnología (QR de un solo uso): quien
         // no tiene transportes.confirmar (o recepciones.gestionar)
         // tiene que llegar al controlador para que su intento quede registrado; el controlador
         // comprueba el permiso y responde 403 igual que antes.
         Assert.Equal(
         [
+            "EstadosEnvioController.Nombres",
             "PerfilController.Obtener",
             "RecepcionFilialController.LotePorCodigo",
             "RecepcionFilialController.LotePorToken",

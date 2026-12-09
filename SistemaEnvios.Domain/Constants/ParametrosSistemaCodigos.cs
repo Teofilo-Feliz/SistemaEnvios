@@ -119,6 +119,29 @@ public static class ParametrosSistemaCodigos
     /// </summary>
     public const string PlanDiarioRequerido = "PLAN_DIARIO_REQUERIDO";
 
+    /// <summary>
+    /// Los días de la semana que cuentan para las alertas en horas, como máscara: bit 0 = lunes …
+    /// bit 6 = domingo (lunes a sábado = 63). Un día laborable cuenta completo. Sección Días
+    /// laborables.
+    /// </summary>
+    public const string DiasLaborables = "DIAS_LABORABLES";
+
+    /// <summary>
+    /// Interruptor (1 encendido, 0 apagado) de "Las alertas cuentan solo tiempo laboral": las
+    /// alertas en horas dejan de contar los días no laborables y los feriados. Las de minutos
+    /// siguen con reloj. Sección Días laborables.
+    /// </summary>
+    public const string AlertasSoloTiempoLaboral = "ALERTAS_SOLO_TIEMPO_LABORAL";
+
+    /// <summary>
+    /// Cada cuántos segundos se actualizan solas las pantallas abiertas: cinco pantallas, la campana
+    /// de la barra superior y el contador de avisos de Trámite y Archivo (un solo valor). No incluye
+    /// el chequeo liviano de la campana, las tres esperas de 5 s de un QR (entrega al chofer, salida
+    /// y QR de la sede), el aviso de GLPI apagada (2 min) ni el reloj del QR de la sede. Sección
+    /// Notificaciones.
+    /// </summary>
+    public const string SegActualizacionPantallas = "SEG_ACTUALIZACION_PANTALLAS";
+
     /// <summary>Los parámetros que pertenecen a la sección GLPI y no a las alertas de custodia.</summary>
     public static readonly string[] DeGlpi =
         [GlpiValidacionActiva, MinIntervaloRevalidacionGlpi, SegEsperaGlpi, SegPausaGlpi, DiasRevalidacionRechazoGlpi];
@@ -150,7 +173,7 @@ public static class ParametrosSistemaCodigos
         [MaxEnviosPorSalida, MaxEquiposPorAsignacion, MinCaracteresMotivo, DiasHistorialPorDefecto];
 
     /// <summary>Sección Notificaciones de Configuración.</summary>
-    public static readonly string[] DeNotificaciones = [SonidoNotificacionesActivo];
+    public static readonly string[] DeNotificaciones = [SegActualizacionPantallas, SonidoNotificacionesActivo];
 
     /// <summary>Sección Plan del día de Configuración.</summary>
     public static readonly string[] DePlanDiario = [PlanDiarioRequerido];
@@ -174,6 +197,15 @@ public static class ParametrosSistemaPorOmision
     public const int SonidoNotificacionesActivo = 1;
     /// <summary>Apagado: sin el script del plan del día, las filiales siguen eligiendo entre todos los choferes.</summary>
     public const int PlanDiarioRequerido = 0;
+    /// <summary>Lunes a sábado (bits 0 a 5): el domingo es el único día no laborable.</summary>
+    public const int DiasLaborables = 63;
+    /// <summary>
+    /// Apagado si falta la fila, aunque el script lo siembra encendido: sin el script tampoco existe
+    /// dbo.DiasFeriados, y apagado las alertas cuentan reloj como antes sin leer esa tabla.
+    /// </summary>
+    public const int AlertasSoloTiempoLaboral = 0;
+    /// <summary>Los 30 s que tenían fijos casi todas las pantallas.</summary>
+    public const int SegActualizacionPantallas = 30;
 
     /// <summary>Largo máximo de un motivo o comentario. No es configurable: es el tamaño de la columna.</summary>
     public const int MaxCaracteresMotivo = 500;

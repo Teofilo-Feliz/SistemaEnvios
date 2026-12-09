@@ -4,7 +4,8 @@ import { configuracionService } from "@/services/configuracionService";
 
 /**
  * Las reglas de la operación que el superadministrador puede cambiar (mínimo de un motivo, topes
- * por salida y por asignación, días del historial, sonido, plan del día obligatorio). Se piden al
+ * por salida y por asignación, días del historial, sonido, plan del día obligatorio, intervalo de
+ * actualización de las pantallas, qué tipos de aviso suenan). Se piden al
  * entrar: las pantallas solo las usan para avisar antes de enviar, y el servidor valida siempre con
  * el valor vigente. Si la consulta falla, quedan los valores de siempre, que son también los que usa el servidor cuando
  * falta un parámetro: mejor avisar con esos que bloquear la pantalla.
@@ -16,6 +17,12 @@ export const REGLAS_POR_OMISION = Object.freeze({
   sonidoNotificacionesActivo: true,
   diasHistorialPorDefecto: 7,
   planDiarioRequerido: false,
+  // Cada cuántos segundos se actualizan solas las pantallas abiertas (useConsultaPeriodica).
+  segActualizacionPantallas: 30,
+  // Los tipos de aviso que el Global calló (sección Notificaciones, aviso por aviso). null o [] =
+  // suenan todos; un tipo que no está en la lista suena, también uno nuevo que no se sembró en la
+  // tabla. Siempre debajo del interruptor general.
+  tiposQueNoSuenan: null,
 });
 
 /** El máximo de motivos y comentarios no es configurable: es el largo de la columna. */
@@ -61,6 +68,15 @@ export const useReglasStore = defineStore("reglas", () => {
         typeof data?.sonidoNotificacionesActivo === "boolean"
           ? data.sonidoNotificacionesActivo
           : REGLAS_POR_OMISION.sonidoNotificacionesActivo;
+      reglas.segActualizacionPantallas = entero(
+        data?.segActualizacionPantallas,
+        REGLAS_POR_OMISION.segActualizacionPantallas,
+      );
+      // Si no llega una lista (servidor viejo, o no pudo leer la tabla de avisos), suenan todos:
+      // mejor un tono de más que callar un aviso que lleva a actuar.
+      reglas.tiposQueNoSuenan = Array.isArray(data?.tiposQueNoSuenan)
+        ? data.tiposQueNoSuenan.map(String)
+        : null;
       cargadas.value = true;
     } catch {
       // Se conservan los valores que hubiera (los de siempre si es la primera vez) y se vuelve a

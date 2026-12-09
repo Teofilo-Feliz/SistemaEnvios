@@ -368,7 +368,7 @@ public sealed class ConcurrenciaSqlServerTests : IAsyncLifetime
     }
 
     private SistemaEnviosDbContext Contexto() =>
-        new(new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(_cadena).Options);
+        new(new DbContextOptionsBuilder<SistemaEnviosDbContext>().UseSqlServer(_cadena).AddInterceptors(new SelloNombreEstadoInterceptor()).Options);
 
     private static EnvioService Servicio(SistemaEnviosDbContext db)
     {
@@ -379,6 +379,6 @@ public sealed class ConcurrenciaSqlServerTests : IAsyncLifetime
             new CrearEnvioRequestValidator(), new ActualizarEnvioRequestValidator(),
             usuario, alcance,
             new CasoEquipoService(db, new UnitOfWork(db), usuario, alcance),
-            new ValidadorTicketDePrueba());
+            new ValidadorTicketDePrueba(), Services.SemaforoDePrueba.Crear(db));
     }
 }
