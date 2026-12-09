@@ -43,14 +43,6 @@ const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO"
       <small v-if="total" class="notification-total">
         {{ items.length < total ? `${items.length} de ${total}` : total }}
       </small>
-      <button
-        v-if="items.length"
-        type="button"
-        class="notification-marcar-todas"
-        @click="emit('marcar-todas')"
-      >
-        Marcar todas como leídas
-      </button>
     </div>
     <div v-if="!items.length" class="notification-item">
       <Bell class="info" :size="18" />
@@ -90,7 +82,17 @@ const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO"
         {{ cargandoMas ? "Cargando…" : "Ver más" }}
       </button>
     </div>
-    <RouterLink class="dropdown-footer" to="/notificaciones">Ver todas</RouterLink>
+    <div class="notification-pie">
+      <button
+        v-if="items.length"
+        type="button"
+        class="notification-marcar-todas"
+        @click="emit('marcar-todas')"
+      >
+        Marcar todas como leídas
+      </button>
+      <RouterLink class="dropdown-footer" to="/notificaciones">Ver todas</RouterLink>
+    </div>
   </div>
 </template>
 
@@ -141,17 +143,31 @@ const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO"
   color: #6d7582;
   font-size: 12px;
 }
-/* El título a la izquierda; el total y "Marcar todas como leídas" a la derecha. El botón toma el
-   estilo de .dropdown-heading button (main.css). */
+/* Arriba solo el título y el total, en una línea. "Marcar todas como leídas" va al pie, junto a
+   "Ver todas": en los 330 px del panel no caben los tres arriba y el botón se montaba encima. */
 .dropdown-heading {
   align-items: center;
   gap: 10px;
 }
 .dropdown-heading .notification-total {
   margin-left: auto;
+  white-space: nowrap;
+}
+.notification-pie {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid #edf0f4;
+}
+.notification-pie .dropdown-footer {
+  margin-left: auto;
+  padding: 11px 15px;
 }
 .notification-marcar-todas {
-  padding: 0;
+  border: 0;
+  background: none;
+  padding: 11px 15px;
+  color: var(--primary);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -179,8 +195,12 @@ const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO"
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
-.dropdown-footer {
-  border-top: 1px solid #edf0f4;
+.notification-pie .dropdown-footer:hover {
+  text-decoration: underline;
+}
+.notification-pie .dropdown-footer:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 @media (max-width: 720px) {
   .notification-list {

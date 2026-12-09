@@ -24,6 +24,7 @@ const unicoGrupo = computed(() => groups.value.length === 1);
 const abierto = (key) => unicoGrupo.value || buscando.value || opened.value.includes(key);
 // Quien no abre /dashboard (la filial) tiene su propio tablero: "Dashboard" lleva directo a él,
 // en vez de pasar por /dashboard y que el guardián lo redirija.
+const inicio = computed(() => inicioDe(auth.perfilNombre));
 const destinoDashboard = computed(() =>
   rutaPermitida(auth.perfilNombre, "/dashboard") ? "/dashboard" : inicioDe(auth.perfilNombre),
 );
@@ -83,8 +84,16 @@ function active(to) {
     <div class="sidebar-brand">
       <!-- Ícono y nombre van separados: el nombre se usa en blanco sobre el azul del menú y,
            con el menú colapsado, se oculta y queda solo el ícono. -->
-      <div class="brand-mark"><img :src="logoIcono" alt="" /></div>
-      <div class="brand-logo"><img :src="logoTexto" alt="Rehabilitación" /></div>
+      <!-- El logo lleva al inicio del perfil (el mismo al que se llega al entrar). -->
+      <RouterLink
+        :to="inicio"
+        class="sidebar-brand-link"
+        aria-label="Rehabilitación, ir al inicio"
+        @click="ui.mobileOpen = false"
+      >
+        <div class="brand-mark"><img :src="logoIcono" alt="" /></div>
+        <div class="brand-logo"><img :src="logoTexto" alt="" /></div>
+      </RouterLink>
       <button class="icon-btn mobile-only" @click="ui.mobileOpen = false">
         <X :size="20" />
       </button>
@@ -143,3 +152,19 @@ function active(to) {
     <div class="sidebar-footer"><BarChart3 :size="17" /><span>LogiTrack · 2026</span></div>
   </aside>
 </template>
+
+<style scoped>
+/* El logo es un enlace al inicio: ícono y nombre juntos, con el mismo espacio que tenían en la
+   cabecera del menú. Con el menú colapsado sigue visible solo el ícono (main.css). */
+.sidebar-brand-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  border-radius: 6px;
+}
+.sidebar-brand-link:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+</style>
