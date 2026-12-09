@@ -56,6 +56,8 @@ public sealed class NotificacionService(
     /// - Trámite y Archivo: solo los suyos (envíos por recoger en Transportación y sus alertas).
     /// - Transportación: las alertas de custodia de todas las filiales.
     /// - Filial: las alertas de custodia de sus envíos (los que salen de ella o van hacia ella).
+    /// Aparte de lo que resuelve cada aviso, el usuario que lo abre lo saca de SU campana
+    /// (<see cref="ConsultarMisNotificacionesRequest.OcultarLeidas"/>, <see cref="MarcarLeidaAsync"/>).
     /// </summary>
     public async Task<Result<PaginaResponse<NotificacionResponse>>> ListarMiasAsync(
         ConsultarMisNotificacionesRequest request, CancellationToken ct = default)
@@ -78,18 +80,119 @@ public sealed class NotificacionService(
             var buscar = request.Buscar.Trim();
             q = q.Where(x => x.Envio != null && x.Envio.NumeroEnvio.Contains(buscar));
         }
+        // La campana no muestra lo que el usuario ya abrió; "Ver todas" sí, marcado como leído.
+        // Solo las suyas: otro usuario del mismo perfil lo sigue viendo hasta abrirlo él.
+        var usuarioId = users.UserId;
+        if (request.OcultarLeidas && usuarioId is Guid quien) q = SinLeer(q, quien);
 
         var pagina = await PaginarAsync(q, request, ct);
-        if (!todas) return Result<PaginaResponse<NotificacionResponse>>.Success(pagina);
+        var ids = pagina.Items.Select(x => x.NotificacionId).ToList();
 
         // Con las resueltas mezcladas, cada fila dice si lo que avisaba sigue pendiente.
-        var ids = pagina.Items.Select(x => x.NotificacionId).ToList();
-        var pendientes = (await Pendientes(db.Notificaciones.AsNoTracking().Where(x => ids.Contains(x.NotificacionId)), desdeProblema, hoyRd)
-            .Select(x => x.NotificacionId).ToListAsync(ct)).ToHashSet();
+        HashSet<long>? pendientes = null;
+        if (todas)
+            pendientes = (await Pendientes(db.Notificaciones.AsNoTracking().Where(x => ids.Contains(x.NotificacionId)), desdeProblema, hoyRd)
+                .Select(x => x.NotificacionId).ToListAsync(ct)).ToHashSet();
+        // Con ocultarLeidas ninguna de la página está leída: no hace falta preguntar.
+        var leidas = !request.OcultarLeidas && usuarioId is Guid lector && ids.Count > 0
+            ? (await db.NotificacionesLeidas.AsNoTracking()
+                .Where(l => l.UsuarioId == lector && ids.Contains(l.NotificacionId))
+                .Select(l => l.NotificacionId).ToListAsync(ct)).ToHashSet()
+            : [];
+        if (pendientes is null && leidas.Count == 0) return Result<PaginaResponse<NotificacionResponse>>.Success(pagina);
+
         return Result<PaginaResponse<NotificacionResponse>>.Success(pagina with
         {
-            Items = pagina.Items.Select(x => x with { Pendiente = pendientes.Contains(x.NotificacionId) }).ToList()
+            Items = pagina.Items.Select(x => x with
+            {
+                Pendiente = pendientes?.Contains(x.NotificacionId) ?? x.Pendiente,
+                Leida = leidas.Contains(x.NotificacionId)
+            }).ToList()
         });
+    }
+
+    /// <summary>
+    /// El usuario abrió el aviso (lo tocó en la campana, en "Ver todas" o en el "Ver" del toast):
+    /// deja de salir en su campana. Solo un aviso de su campana (el mismo filtro por perfil que
+    /// <see cref="ListarMiasAsync"/>, resuelto o no: en "Ver todas" el Global abre también los
+    /// resueltos); si no, NotFound y no se guarda nada. Marcarlo otra vez no hace nada.
+    /// </summary>
+    public async Task<Result> MarcarLeidaAsync(long notificacionId, CancellationToken ct = default)
+    {
+        if (users.UserId is not Guid usuarioId)
+            return Result.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+
+        var perfil = await alcance.ResolverPerfilAsync(ct);
+        if (!await DelPerfil(perfil).AnyAsync(x => x.NotificacionId == notificacionId, ct))
+            return Result.Failure("La notificación no existe o no es de su campana.", ErrorType.NotFound);
+
+        await GuardarLeidasAsync(usuarioId, [notificacionId], ct);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// "Marcar todas como leídas": lo que hoy cuenta la campana del usuario (pendientes de su perfil
+    /// que aún no abrió). Los resueltos no se marcan: ya no están en la campana.
+    /// </summary>
+    public async Task<Result<MarcadasComoLeidasResponse>> MarcarTodasLeidasAsync(long? hastaId = null, CancellationToken ct = default)
+    {
+        if (users.UserId is not Guid usuarioId)
+            return Result<MarcadasComoLeidasResponse>.Failure("No fue posible identificar al usuario autenticado.", ErrorType.Unauthorized);
+
+        var perfil = await alcance.ResolverPerfilAsync(ct);
+        var ids = await CampanaSinLeer(perfil, usuarioId, await DesdeProblemaEnTecnologiaAsync(ct), DiaRd.Hoy(_reloj), hastaId)
+            .Select(x => x.NotificacionId).ToListAsync(ct);
+
+        var marcadas = await GuardarLeidasAsync(usuarioId, ids, ct);
+        return Result<MarcadasComoLeidasResponse>.Success(new MarcadasComoLeidasResponse(marcadas));
+    }
+
+    /// <summary>
+    /// Lo que cuenta la campana del usuario: pendientes de su perfil que aún no abrió. Con
+    /// <paramref name="hastaId"/>, solo hasta ese id (lo que el usuario tenía a la vista: un aviso
+    /// que llegó en el último instante no se marca sin haber sonado). Interna para la prueba de
+    /// traducción a SQL Server.
+    /// </summary>
+    internal IQueryable<Notificacion> CampanaSinLeer(PerfilAlcance perfil, Guid usuarioId, DateTime desdeProblemaEnTecnologia,
+        DateOnly hoyRd, long? hastaId = null)
+    {
+        var q = SinLeer(Pendientes(DelPerfil(perfil), desdeProblemaEnTecnologia, hoyRd), usuarioId);
+        return hastaId is long tope ? q.Where(x => x.NotificacionId <= tope) : q;
+    }
+
+    private IQueryable<Notificacion> SinLeer(IQueryable<Notificacion> q, Guid usuarioId) =>
+        q.Where(x => !db.NotificacionesLeidas.Any(l => l.UsuarioId == usuarioId && l.NotificacionId == x.NotificacionId));
+
+    /// <summary>
+    /// Guarda las lecturas que falten y devuelve cuántas guardó. Si otra pestaña del mismo usuario
+    /// marcó alguna en el mismo instante (choque con la clave primaria), se vuelve a mirar qué
+    /// falta y se reintenta una vez: marcar es idempotente, no un error para el usuario.
+    /// </summary>
+    private async Task<int> GuardarLeidasAsync(Guid usuarioId, IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        for (var intento = 1; ; intento++)
+        {
+            if (ids.Count == 0) return 0;
+            var yaLeidas = await db.NotificacionesLeidas.AsNoTracking()
+                .Where(l => l.UsuarioId == usuarioId && ids.Contains(l.NotificacionId))
+                .Select(l => l.NotificacionId).ToListAsync(ct);
+            var nuevas = ids.Except(yaLeidas).Select(id => new NotificacionLeida
+            {
+                UsuarioId = usuarioId, NotificacionId = id, FechaLectura = _reloj.GetUtcNow().UtcDateTime
+            }).ToList();
+            if (nuevas.Count == 0) return 0;
+
+            db.NotificacionesLeidas.AddRange(nuevas);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return nuevas.Count;
+            }
+            catch (DbUpdateException) when (intento < 2)
+            {
+                foreach (var fila in nuevas) db.Entry(fila).State = EntityState.Detached;
+            }
+        }
     }
 
     public async Task<int> ContarMiasPendientesAsync(IReadOnlyCollection<string> tipos, CancellationToken ct = default)

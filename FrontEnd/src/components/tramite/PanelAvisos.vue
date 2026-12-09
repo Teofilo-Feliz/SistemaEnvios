@@ -19,7 +19,9 @@ const props = defineProps({
   // Ids recién llegados (useAvisoDeNuevas): entran deslizándose y quedan resaltados unos segundos.
   nuevas: { type: Set, default: () => new Set() },
 });
-const emit = defineEmits(["cerrar", "reintentar"]);
+// "abrir": tocó un aviso (el layout lo marca leído y lo saca de su campana). "marcar-todas": el
+// botón "Marcar todas como leídas".
+const emit = defineEmits(["cerrar", "reintentar", "abrir", "marcar-todas"]);
 const router = useRouter();
 // Trámite y Archivo no pasa por el menú de usuario del sistema: el interruptor de sonido de
 // Preferencias vive también aquí, al pie de sus avisos (es la misma preferencia del dispositivo).
@@ -57,9 +59,29 @@ function hace(fecha) {
   return dias === 1 ? "Ayer" : `Hace ${dias} días`;
 }
 
-function abrir() {
-  emit("cerrar");
-  if (router.currentRoute.value.path !== "/tramite") router.push("/tramite");
+// Todos los avisos se tocan. El accionable se marca leído, cierra el panel y lleva a /tramite,
+// como antes. El informativo (faltante, problema en Tecnología, copias que el Global le agregue a
+// Trámite) no tiene a dónde ir: tocarlo solo lo marca leído y sale de la lista, con el panel
+// abierto para seguir leyendo los demás uno por uno.
+function tocar(aviso, indice) {
+  if (ACCIONABLES.has(aviso.tipo)) {
+    emit("abrir", aviso);
+    emit("cerrar");
+    if (router.currentRoute.value.path !== "/tramite") router.push("/tramite");
+    return;
+  }
+  leer(aviso, indice);
+}
+
+// El botón tocado desaparece: el foco pasa al aviso que ocupa su lugar (o al anterior, si era el
+// último) y, sin avisos, al botón de cerrar. Así el teclado y el lector de pantalla no se pierden.
+const listaAvisos = ref(null);
+async function leer(aviso, indice) {
+  emit("abrir", aviso);
+  await nextTick();
+  const botones = listaAvisos.value?.querySelectorAll("button.aviso") ?? [];
+  const siguiente = botones[Math.min(indice, botones.length - 1)];
+  (siguiente || cerrarBtn.value)?.focus();
 }
 
 // Foco: entra al botón de cerrar y vuelve a la campana al salir. Esc cierra.
@@ -120,30 +142,35 @@ onBeforeUnmount(() => {
             aquí.
           </p>
 
-          <ul v-else class="avisos-lista">
-            <li v-for="aviso in avisos" :key="aviso.notificacionId">
-              <component
-                :is="ACCIONABLES.has(aviso.tipo) ? 'button' : 'div'"
-                :type="ACCIONABLES.has(aviso.tipo) ? 'button' : undefined"
-                class="aviso"
+          <ul v-else ref="listaAvisos" class="avisos-lista">
+            <li v-for="(aviso, indice) in avisos" :key="aviso.notificacionId">
+              <!-- Todas las tarjetas son botones (clase accionable: cursor, borde al pasar y foco
+                   visible). El texto del pie dice qué hace tocarla. -->
+              <button
+                type="button"
+                class="aviso accionable"
                 :class="[
                   TONOS[aviso.tipo] || 'informativo',
-                  {
-                    accionable: ACCIONABLES.has(aviso.tipo),
-                    'es-nueva': nuevas.has(aviso.notificacionId),
-                  },
+                  { 'es-nueva': nuevas.has(aviso.notificacionId) },
                 ]"
-                @click="ACCIONABLES.has(aviso.tipo) && abrir()"
+                @click="tocar(aviso, indice)"
               >
                 <span class="aviso-titulo">{{ aviso.titulo }}</span>
                 <span class="aviso-cuando">{{ hace(aviso.fechaCreacion) }}</span>
                 <span class="aviso-mensaje">{{ aviso.mensaje }}</span>
-                <span v-if="ACCIONABLES.has(aviso.tipo)" class="aviso-ir">{{
-                  IR_A[aviso.tipo]
-                }}</span>
-              </component>
+                <span class="aviso-ir">{{ IR_A[aviso.tipo] || "Marcar como leída" }}</span>
+              </button>
             </li>
           </ul>
+          <!-- Vacía la campana de un toque (pide confirmación). -->
+          <button
+            v-if="avisos.length"
+            type="button"
+            class="chofer-boton secundario avisos-marcar-todas"
+            @click="emit('marcar-todas')"
+          >
+            Marcar todas como leídas
+          </button>
         </div>
 
         <footer class="avisos-sonido">
@@ -227,6 +254,10 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.avisos-marcar-todas {
+  width: 100%;
+  margin-top: 12px;
 }
 
 /* Un aviso: la franja de la izquierda es su tono; el título y la hora en una línea. */

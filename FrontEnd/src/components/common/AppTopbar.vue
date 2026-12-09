@@ -12,6 +12,13 @@ import { useChequeoDeCampana } from "@/composables/useChequeoDeCampana";
 import { REGLAS_POR_OMISION, useReglasStore } from "@/stores/reglasStore";
 import { destinoDeVarias, destinoNotificacion } from "@/utils/destinoNotificacion";
 import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
+import { confirmAction } from "@/utils/confirm";
+import {
+  inicioDeCarga,
+  marcarLeida as marcarLeidaEnServidor,
+  marcarTodasLeidas,
+  sinLasMarcadas,
+} from "@/utils/lecturasEnVuelo";
 import AppBreadcrumb from "./AppBreadcrumb.vue";
 import BotonManual from "./BotonManual.vue";
 import NotificationDropdown from "./NotificationDropdown.vue";
@@ -59,7 +66,10 @@ const { registrar, nuevas, apagando, campanaAnimada, marcarVistas } = useAvisoDe
       ui,
       llegadas,
       {
-        ver: (item) => router.push(destinoNotificacion(item, auth.perfilNombre)),
+        ver: (item) => {
+          marcarLeida(item);
+          router.push(destinoNotificacion(item, auth.perfilNombre));
+        },
         verTodas: (items) =>
           router.push(
             cantidad > items.length ? "/notificaciones" : destinoDeVarias(items, auth.perfilNombre),
@@ -103,14 +113,58 @@ async function loadNotifications() {
     // La campana muestra un puñado: se pide una página, no el historial completo.
     // Cada perfil ve lo suyo: el Global, todo; Tecnología, los envíos por retirar; la filial y
     // Transportación, las alertas de custodia (chofer sin confirmar, QR vencido, recepción pendiente).
-    const respuesta = await notificacionService.mias({ pageSize: limite.value });
-    notifications.value = filas(respuesta);
-    totalNotificaciones.value = aPagina(respuesta).totalItems || notifications.value.length;
+    // Sin las que el usuario ya abrió: el número de la campana es lo que le queda por ver. Las que
+    // acaba de abrir se quitan aunque esta carga haya salido antes de que el servidor las guardara.
+    const inicio = inicioDeCarga();
+    const respuesta = await notificacionService.mias({
+      pageSize: limite.value,
+      ocultarLeidas: true,
+    });
+    const lista = filas(respuesta);
+    const { items, total } = sinLasMarcadas(
+      lista,
+      aPagina(respuesta).totalItems || lista.length,
+      inicio,
+    );
+    notifications.value = items;
+    totalNotificaciones.value = total;
     registrar(notifications.value, totalNotificaciones.value);
   } catch {
     notifications.value = [];
     totalNotificaciones.value = 0;
   }
+}
+// Abrir un aviso (tocarlo en la campana o "Ver" en el toast) lo saca de la campana de este
+// usuario. Sin esperar al servidor: se quita de la lista y baja el número al instante; si el
+// servidor falla, vuelve en la próxima carga. La navegación la hace quien llama, como antes.
+function marcarLeida(item) {
+  const id = item?.notificacionId;
+  if (id == null) return;
+  const antes = notifications.value.length;
+  notifications.value = notifications.value.filter((n) => n.notificacionId !== id);
+  // Solo si estaba en la lista: abrir dos veces el mismo (campana y toast) no baja el número dos.
+  if (notifications.value.length < antes)
+    totalNotificaciones.value = Math.max(0, totalNotificaciones.value - 1);
+  marcarLeidaEnServidor(id);
+}
+async function marcarTodas() {
+  const confirmado = await confirmAction({
+    title: "Marcar todas como leídas",
+    text: "Las notificaciones dejarán de salir en tu campana. Seguirán en «Ver todas».",
+    confirmText: "Marcar todas",
+  });
+  if (!confirmado) return;
+  try {
+    // Solo hasta la más nueva de la lista: lo que llegó después todavía no sonó.
+    await marcarTodasLeidas(notifications.value);
+  } catch (error) {
+    ui.notify(
+      error.userMessage || "No fue posible marcar las notificaciones como leídas.",
+      "error",
+    );
+  }
+  // Lo que haya llegado mientras tanto vuelve a salir.
+  await loadNotifications();
 }
 async function toggleNotifications() {
   showNotifications.value = !showNotifications.value;
@@ -226,6 +280,8 @@ onBeforeUnmount(() => {
           :hay-mas="hayMas"
           :cargando-mas="cargandoMas"
           @mas="cargarMas"
+          @abrir="marcarLeida"
+          @marcar-todas="marcarTodas"
           :nuevas="nuevas"
           :apagando="apagando"
         />

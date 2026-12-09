@@ -12,6 +12,8 @@ import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useRefrescoAlVolver } from "@/composables/useRefrescoAlVolver";
 import { destinoNotificacion } from "@/utils/destinoNotificacion";
+import { notifyNotificationsChanged } from "@/utils/confirm";
+import { estaMarcada, marcarLeida } from "@/utils/lecturasEnVuelo";
 
 // Una sola pantalla para todos los perfiles: qué avisos entran lo decide el servidor por el
 // perfil. El Global (superadministrador) ve todos y es el único con filtros y con historial.
@@ -93,11 +95,26 @@ const columns = computed(() => [
   ...(auth.esGlobal ? [{ key: "destino", label: "Para" }] : []),
   ...(auth.esGlobal && incluirResueltas.value ? [{ key: "estado", label: "Estado" }] : []),
   { key: "created", label: "Recibida" },
+  // Las que el usuario ya abrió no salen en su campana; aquí siguen, marcadas.
+  { key: "lectura", label: "Lectura" },
 ]);
 
 // A dónde lleva cada aviso: la misma regla que la campana y el toast (utils/destinoNotificacion).
-const verAviso = (row) =>
+// Abrirlo desde aquí también lo marca leído (sin esperar al servidor): la campana ya no lo trae
+// en ninguna carga (lecturasEnVuelo) y se recarga cuando el servidor confirma.
+function verAviso(row) {
+  if (!row.leida) {
+    row.leida = true;
+    row.lectura = "Leída";
+    marcarLeida(row.id).then((guardada) => {
+      if (guardada) return notifyNotificationsChanged();
+      // No se guardó: la campana lo vuelve a traer, así que aquí tampoco se da por leída.
+      row.leida = false;
+      row.lectura = "Sin leer";
+    });
+  }
   router.push(destinoNotificacion({ ...row, titulo: row.title }, auth.perfilNombre));
+}
 const DESTINOS = {
   TECNOLOGIA: "Tecnología",
   TRAMITE: "Trámite y Archivo",
@@ -124,6 +141,8 @@ async function load() {
       shipment: item.numeroEnvio || "—",
       destino: DESTINOS[item.destinatarioRol] || item.destinatarioRol,
       estado: item.pendiente ? "Pendiente" : "Resuelta",
+      leida: item.leida || estaMarcada(item.notificacionId),
+      lectura: item.leida || estaMarcada(item.notificacionId) ? "Leída" : "Sin leer",
       created: new Date(item.fechaCreacion).toLocaleString("es-DO"),
       message: item.mensaje,
     }));

@@ -12,6 +12,13 @@ import { CHEQUEO_TELEFONO_MS, useChequeoDeCampana } from "@/composables/useChequ
 import { REGLAS_POR_OMISION, useReglasStore } from "@/stores/reglasStore";
 import { useUiStore } from "@/stores/uiStore";
 import { toastDeLlegadas } from "@/utils/toastDeLlegadas";
+import { confirmAction } from "@/utils/confirm";
+import {
+  inicioDeCarga,
+  marcarLeida as marcarLeidaEnServidor,
+  marcarTodasLeidas,
+  sinLasMarcadas,
+} from "@/utils/lecturasEnVuelo";
 import BotonManual from "@/components/common/BotonManual.vue";
 import PanelAvisos from "@/components/tramite/PanelAvisos.vue";
 import ToastContainer from "@/components/common/ToastContainer.vue";
@@ -48,9 +55,14 @@ const { registrar, nuevas, campanaAnimada, marcarVistas } = useAvisoDeNuevas({
 async function contarAvisos() {
   cargandoAvisos.value = true;
   try {
-    const respuesta = await notificacionService.mias({ pageSize: 20 });
-    lista.value = filas(respuesta);
-    total.value = aPagina(respuesta).totalItems || lista.value.length;
+    // Sin los que el usuario ya abrió, como la campana del sistema. Los que acaba de abrir se
+    // quitan aunque esta carga haya salido antes de que el servidor los guardara.
+    const inicio = inicioDeCarga();
+    const respuesta = await notificacionService.mias({ pageSize: 20, ocultarLeidas: true });
+    const traidas = filas(respuesta);
+    const limpio = sinLasMarcadas(traidas, aPagina(respuesta).totalItems || traidas.length, inicio);
+    lista.value = limpio.items;
+    total.value = limpio.total;
     registrar(lista.value, total.value);
     errorAvisos.value = "";
   } catch (e) {
@@ -69,6 +81,33 @@ function abrirPanel() {
   // desde que llega (registrar lo sabe por `visible`).
   marcarVistas();
   contarAvisos();
+}
+// Abrir un aviso del panel lo saca de la campana de este usuario, igual que en la del sistema:
+// se quita y baja el número al instante; si el servidor falla, vuelve en la próxima carga. El
+// "Ver" del toast no lo marca: abre el panel, y el aviso tiene que estar ahí para tocarlo.
+function marcarLeida(aviso) {
+  const id = aviso?.notificacionId;
+  if (id == null) return;
+  const antes = lista.value.length;
+  lista.value = lista.value.filter((n) => n.notificacionId !== id);
+  if (lista.value.length < antes) total.value = Math.max(0, total.value - 1);
+  marcarLeidaEnServidor(id);
+}
+async function marcarTodas() {
+  const confirmado = await confirmAction({
+    title: "Marcar todas como leídas",
+    text: "Las notificaciones dejarán de salir en tu campana.",
+    confirmText: "Marcar todas",
+  });
+  if (!confirmado) return;
+  try {
+    // Solo hasta la más nueva de la lista: lo que llegó después todavía no sonó.
+    await marcarTodasLeidas(lista.value);
+  } catch (e) {
+    ui.notify(e.userMessage || "No fue posible marcar las notificaciones como leídas.", "error");
+  }
+  // Lo que haya llegado mientras tanto vuelve a salir.
+  await contarAvisos();
 }
 watch(
   () => route.path,
@@ -159,6 +198,8 @@ onBeforeUnmount(() => {
       :error="errorAvisos"
       @cerrar="panelAbierto = false"
       @reintentar="contarAvisos"
+      @abrir="marcarLeida"
+      @marcar-todas="marcarTodas"
     />
     <ToastContainer />
   </div>

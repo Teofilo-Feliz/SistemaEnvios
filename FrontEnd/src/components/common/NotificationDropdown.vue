@@ -15,7 +15,9 @@ defineProps({
   // Ids que dejaron de ser nuevos hace un instante: su resaltado se desvanece.
   apagando: { type: Set, default: () => new Set() },
 });
-const emit = defineEmits(["mas"]);
+// "abrir": el usuario tocó un aviso (AppTopbar lo marca leído y lo saca de la lista; la navegación
+// la sigue haciendo el enlace, igual que antes). "marcar-todas": el botón del encabezado.
+const emit = defineEmits(["mas", "abrir", "marcar-todas"]);
 const auth = useAuthStore();
 // Cerca del final de la lista se piden las siguientes: llegan de a poco, no todas de golpe.
 function alDesplazar(event) {
@@ -41,6 +43,14 @@ const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO"
       <small v-if="total" class="notification-total">
         {{ items.length < total ? `${items.length} de ${total}` : total }}
       </small>
+      <button
+        v-if="items.length"
+        type="button"
+        class="notification-marcar-todas"
+        @click="emit('marcar-todas')"
+      >
+        Marcar todas como leídas
+      </button>
     </div>
     <div v-if="!items.length" class="notification-item">
       <Bell class="info" :size="18" />
@@ -56,6 +66,7 @@ const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO"
           'se-apaga': apagando.has(item.notificacionId),
         }"
         :to="destino(item)"
+        @click="emit('abrir', item)"
       >
         <span class="notification-icono" :class="esCustodia(item) ? 'es-alerta' : 'es-info'">
           <AlertTriangle v-if="esCustodia(item)" :size="16" />
@@ -129,6 +140,27 @@ const fechaCompleta = (valor) => (valor ? new Date(valor).toLocaleString("es-DO"
 .notification-total {
   color: #6d7582;
   font-size: 12px;
+}
+/* El título a la izquierda; el total y "Marcar todas como leídas" a la derecha. El botón toma el
+   estilo de .dropdown-heading button (main.css). */
+.dropdown-heading {
+  align-items: center;
+  gap: 10px;
+}
+.dropdown-heading .notification-total {
+  margin-left: auto;
+}
+.notification-marcar-todas {
+  padding: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.notification-marcar-todas:hover {
+  text-decoration: underline;
+}
+.notification-marcar-todas:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .notification-mas {
   display: block;

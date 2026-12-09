@@ -26,4 +26,20 @@ public sealed class NotificacionesController(INotificacionService service):Contr
     [HttpGet("ultima")][Authorize(Policy=PoliticasCompuestas.NotificacionesPropias)]
     public async Task<IActionResult> Ultima(CancellationToken ct = default) =>
         Ok(await service.UltimaMiaAsync(ct));
+
+    /// <summary>
+    /// El usuario abrió el aviso: deja de salir en su campana (no en la de los demás). 204, también
+    /// si ya estaba leído; 404 si el aviso no es de su campana.
+    /// </summary>
+    [HttpPost("{id:long}/leida")][Authorize(Policy=PoliticasCompuestas.NotificacionesPropias)]
+    public async Task<IActionResult> MarcarLeida(long id, CancellationToken ct = default) =>
+        (await service.MarcarLeidaAsync(id, ct)).ToActionResult(this);
+
+    /// <summary>
+    /// "Marcar todas como leídas": los pendientes sin leer de su campana, hasta <paramref name="hastaId"/>
+    /// (el mayor id que mostraba la lista; vacío: todos). Devuelve cuántos.
+    /// </summary>
+    [HttpPost("leidas")][Authorize(Policy=PoliticasCompuestas.NotificacionesPropias)]
+    public async Task<IActionResult> MarcarTodasLeidas([FromQuery] long? hastaId, CancellationToken ct = default) =>
+        (await service.MarcarTodasLeidasAsync(hastaId, ct)).ToActionResult(this);
 }

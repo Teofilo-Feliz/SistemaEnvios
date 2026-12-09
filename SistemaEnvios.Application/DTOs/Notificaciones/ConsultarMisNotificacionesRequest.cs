@@ -19,4 +19,10 @@ public sealed class ConsultarMisNotificacionesRequest : ParametrosPagina
     /// trabajan con lo que tienen pendiente.
     /// </summary>
     public bool IncluirResueltas { get; init; }
+
+    /// <summary>
+    /// Quitar los que el usuario ya abrió. La campana lo manda en true (su número es el total de
+    /// esta consulta); "Ver todas" no, y ahí cada fila dice si está leída.
+    /// </summary>
+    public bool OcultarLeidas { get; init; }
 }
