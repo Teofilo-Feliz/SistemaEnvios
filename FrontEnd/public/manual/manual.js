@@ -311,7 +311,8 @@ T.buscarEquipo = { t:"Buscar un equipo y saber dónde está", c:"Para ubicar un 
   pasos:["Entra a <q>Todos los equipos</q>.",
          "Filtra por campo (serial, código de activo, marca…) y pulsa <q>Buscar</q>. Arriba puedes elegir la filial asignada o marcar <q>Solo en Tecnología</q>.",
          "La columna <q>Dónde está</q> dice dónde está ahora: en una filial, <q>En Transportación</q>, <q>En camino a…</q> o pendiente de recibir.",
-         "Toca el ojo y luego <q>Abrir ficha completa</q> para ver su historial de asignaciones y de viajes."],
+         "Toca el ojo y luego <q>Abrir ficha completa</q> para ver su historial de asignaciones y de viajes.",
+         "En <q>Historial de viajes</q>, toca el número de un envío: se abre una ventana con cómo viajó ese equipo. Trae dónde está hoy el equipo, el ticket (si abrió el caso o lo heredó, si entró sin validar en GLPI y si el caso ya se cerró), la nota con que salió, cómo llegó y quién lo verificó, sus incidencias, si después lo asignaron a otra filial, lo quitaron o lo descartaron, y el recorrido del envío. <q>Abrir el envío</q> lleva a la pantalla completa."],
   pantalla:()=>web("equipos","Todos los equipos",`<div class="mk-h">Equipos</div>
     <div class="mk-fila" data-p="2">${campo("Filial asignada","Todas las filiales asignadas")}<span style="display:flex;gap:5px;align-items:center"><span class="mk-casilla"></span>Solo en Tecnología</span></div>
     ${tabla("1fr 1fr 1.5fr",["Equipo","Serial","Dónde está"],[fila("",[`<span>Laptop Dell</span>`,`<span>7H2K91</span>`,`<span>En camino a Tecnología (salió de Santiago)</span>`],3),fila("",[`<span>Monitor HP</span>`,`<span>CN4421</span>`,`<span>En Transportación (rumbo a Azua)</span>`])])}`)};
@@ -825,7 +826,7 @@ const MODULOS = [
   { id:"equipos", n:"Equipos", i:"equipos", s:"Inventario, asignación y descarte.",
     resumen:"El inventario de equipos lo gobierna Tecnología: los registra, los asigna a las filiales y los descarta. Aquí también se ve dónde está cada equipo ahora mismo.",
     quien:"Tecnología y Administrador",
-    pantallas:[["Todos los equipos","Inventario con «Dónde está», filial asignada y estado."],["Registrar equipo","Alta de un equipo nuevo en Tecnología."],["Descarte de equipos","Quitar un equipo de su filial o sacarlo del inventario."],["Ficha del equipo","Historial de asignaciones y de viajes del equipo."]],
+    pantallas:[["Todos los equipos","Inventario con «Dónde está», filial asignada y estado."],["Registrar equipo","Alta de un equipo nuevo en Tecnología."],["Descarte de equipos","Quitar un equipo de su filial o sacarlo del inventario."],["Ficha del equipo","Historial de asignaciones y de viajes del equipo; cada viaje se abre para ver cómo viajó."]],
     tareas:["buscarEquipo","asignarEquipos","registrarEquipo","descartar"]},
   { id:"transportacion", n:"Transportación", i:"transportacion", s:"Sede, choferes, flota y plan del día.",
     resumen:"Transportación recibe en la sede lo que traen los choferes, asigna choferes a los envíos que vuelven a las filiales, atiende los problemas en ruta y organiza la flota y el plan de cada día.",

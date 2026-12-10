@@ -11,11 +11,15 @@ import { colorEvento, enlaceMapa } from "@/utils/eventosCustodia";
 const props = defineProps({
   envioId: { type: [Number, String], required: true },
   soloCustodia: { type: Boolean, default: false },
+  // Los pasos ya cargados por quien la usa (la ventana de un viaje en la ficha del equipo los trae
+  // con el alcance del equipo). Con ellos no se pide nada al servidor.
+  datos: { type: Array, default: null },
 });
 
-const cargando = ref(true);
+const cargando = ref(props.datos === null);
 const error = ref("");
-const todos = ref([]);
+const cargados = ref([]);
+const todos = computed(() => props.datos ?? cargados.value);
 const items = computed(() =>
   props.soloCustodia ? todos.value.filter((x) => x.clase !== "ESTADO") : todos.value,
 );
@@ -30,11 +34,12 @@ const fecha = (valor) =>
   });
 
 async function cargar() {
+  if (props.datos) return;
   cargando.value = true;
   error.value = "";
   try {
     const { data } = await custodiaService.lineaDeTiempo(props.envioId);
-    todos.value = data;
+    cargados.value = data;
   } catch (e) {
     error.value = e.userMessage || "No fue posible cargar la línea de tiempo.";
   } finally {

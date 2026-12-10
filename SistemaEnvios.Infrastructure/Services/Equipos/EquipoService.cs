@@ -10,6 +10,7 @@ using SistemaEnvios.Domain.Constants;
 using SistemaEnvios.Domain.Entities;
 using SistemaEnvios.Domain.Enums;
 using SistemaEnvios.Infrastructure.Persistence;
+using SistemaEnvios.Infrastructure.Services.Custodia;
 
 namespace SistemaEnvios.Infrastructure.Services.Equipos;
 
@@ -79,6 +80,138 @@ public sealed class EquipoService(
                 x.Observaciones), cancellationToken);
 
         return Result<PaginaResponse<ViajeEquipoResponse>>.Success(pagina);
+    }
+
+    public async Task<Result<DetalleViajeEquipoResponse>> ObtenerViajeAsync(
+        int equipoId, int envioId, CancellationToken cancellationToken = default)
+    {
+        // Mismo alcance que el historial: si el viaje aparece en la lista, se puede abrir.
+        var alcanzable = await (await alcance.FiltrarEquiposAsync(db.Equipos.AsNoTracking(), cancellationToken))
+            .AnyAsync(x => x.EquipoId == equipoId, cancellationToken);
+        if (!alcanzable)
+            return await db.Equipos.AnyAsync(x => x.EquipoId == equipoId, cancellationToken)
+                ? Result<DetalleViajeEquipoResponse>.Failure("El equipo no pertenece a su filial.", ErrorType.Forbidden)
+                : Result<DetalleViajeEquipoResponse>.Failure("El equipo no existe.", ErrorType.NotFound);
+
+        var viaje = await db.EnvioEquipos.AsNoTracking()
+            .Where(x => x.EquipoId == equipoId && x.EnvioId == envioId)
+            .OrderBy(x => x.EnvioEquipoId)
+            .Select(x => new
+            {
+                x.EnvioEquipoId,
+                x.Envio.NumeroEnvio,
+                x.Envio.FechaCreacion,
+                Origen = x.Envio.UbicacionOrigen.Nombre,
+                Destino = x.Envio.UbicacionDestino.Nombre,
+                // Igual que en la lista: terminado, con el nombre que tenía su estado al llegar.
+                EstadoNombre = x.Envio.EstadoEnvio.EsFinal
+                    ? x.Envio.HistorialEstados
+                        .Where(h => h.EstadoEnvioId == x.Envio.EstadoEnvioId)
+                        .OrderByDescending(h => h.Fecha).ThenByDescending(h => h.HistorialEstadoEnvioId)
+                        .Select(h => h.NombreEstado)
+                        .FirstOrDefault() ?? x.Envio.EstadoEnvio.Nombre
+                    : x.Envio.EstadoEnvio.Nombre,
+                CreadoPorId = x.Envio.UsuarioCreacionId,
+                x.Observaciones,
+                x.NumeroTicket,
+                AbiertoEnEnvio = x.Origen == null ? null : x.Origen.Envio.NumeroEnvio,
+                x.UsuarioSolicitanteId,
+                x.TicketSinValidar,
+                x.MotivoRechazoTicket,
+                // El caso se cierra en el viaje que lo abrió; uno de vuelta lo lee de ahí.
+                FechaCierreCaso = x.Origen == null ? x.FechaCierreCaso : x.Origen.FechaCierreCaso,
+                MotivoCierreCaso = x.Origen == null ? x.MotivoCierreCaso : x.Origen.MotivoCierreCaso,
+                Recepcion = x.RecepcionEquipo == null ? null : new
+                {
+                    x.RecepcionEquipo.EstadoRecepcionEquipo,
+                    x.RecepcionEquipo.FechaVerificacion,
+                    VerificadoPorId = x.RecepcionEquipo.UsuarioModificacionId ?? x.RecepcionEquipo.UsuarioCreacionId,
+                    x.RecepcionEquipo.Observaciones,
+                    Tecnico = x.RecepcionEquipo.Recepcion.TecnicoAsignadoNombre
+                }
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (viaje is null)
+            return Result<DetalleViajeEquipoResponse>.Failure("Este equipo no viajó en ese envío.", ErrorType.NotFound);
+
+        var incidencias = await db.Incidencias.AsNoTracking()
+            .Where(x => x.EnvioEquipoId == viaje.EnvioEquipoId)
+            .OrderBy(x => x.FechaCreacion).ThenBy(x => x.IncidenciaId)
+            .Select(x => new
+            {
+                x.FechaCreacion,
+                x.Tipo,
+                TipoNombre = x.TipoIncidencia == null ? null : x.TipoIncidencia.Nombre,
+                x.Descripcion,
+                x.UsuarioCreacionId
+            })
+            .ToListAsync(cancellationToken);
+
+        // Lo que se hizo con el equipo en el inventario desde este viaje hasta el siguiente: así se
+        // ve si al volver lo descartaron, lo quitaron de la filial o lo asignaron a otra.
+        var siguiente = await db.EnvioEquipos.AsNoTracking()
+            .Where(x => x.EquipoId == equipoId
+                && (x.Envio.FechaCreacion > viaje.FechaCreacion
+                    || (x.Envio.FechaCreacion == viaje.FechaCreacion && x.EnvioEquipoId > viaje.EnvioEquipoId)))
+            .OrderBy(x => x.Envio.FechaCreacion).ThenBy(x => x.EnvioEquipoId)
+            .Select(x => (DateTime?)x.Envio.FechaCreacion)
+            .FirstOrDefaultAsync(cancellationToken);
+        var movimientos = await db.AsignacionesEquipo.AsNoTracking()
+            .Where(x => x.EquipoId == equipoId
+                && (x.EnvioId == envioId
+                    // Uno ligado a otro envío (la asignación que crea el siguiente) es de ese viaje.
+                    || (x.EnvioId == null
+                        && x.Fecha >= viaje.FechaCreacion && (siguiente == null || x.Fecha < siguiente))))
+            .OrderBy(x => x.Fecha).ThenBy(x => x.AsignacionEquipoId)
+            .Select(x => new
+            {
+                x.Fecha,
+                x.Accion,
+                Anterior = x.UbicacionAnterior == null ? null : x.UbicacionAnterior.Nombre,
+                Nueva = x.UbicacionNueva == null ? null : x.UbicacionNueva.Nombre,
+                x.Motivo,
+                NumeroEnvio = x.Envio == null ? null : x.Envio.NumeroEnvio,
+                x.UsuarioId
+            })
+            .ToListAsync(cancellationToken);
+
+        var recorrido = await LineaDeTiempoEnvio.ArmarAsync(db, envioId, conEstados: true, cancellationToken);
+        var nombres = await LineaDeTiempoEnvio.NombresAsync(db,
+            new[] { viaje.CreadoPorId, viaje.UsuarioSolicitanteId, viaje.Recepcion?.VerificadoPorId }
+                .Concat(incidencias.Select(x => x.UsuarioCreacionId))
+                .Concat(movimientos.Select(x => (Guid?)x.UsuarioId)),
+            cancellationToken);
+        string? Nombre(Guid? id) => id is null || id == Guid.Empty ? null : LineaDeTiempoEnvio.NombreDe(id, nombres);
+
+        return Result<DetalleViajeEquipoResponse>.Success(new DetalleViajeEquipoResponse(
+            envioId,
+            viaje.NumeroEnvio,
+            viaje.FechaCreacion,
+            viaje.Origen,
+            viaje.Destino,
+            viaje.EstadoNombre,
+            Nombre(viaje.CreadoPorId) ?? "Sistema",
+            viaje.Observaciones,
+            new TicketViajeEquipo(
+                viaje.NumeroTicket,
+                viaje.AbiertoEnEnvio is null,
+                viaje.AbiertoEnEnvio,
+                Nombre(viaje.UsuarioSolicitanteId),
+                !viaje.TicketSinValidar,
+                viaje.MotivoRechazoTicket,
+                viaje.FechaCierreCaso,
+                viaje.MotivoCierreCaso),
+            viaje.Recepcion is null ? null : new RecepcionViajeEquipo(
+                viaje.Recepcion.EstadoRecepcionEquipo,
+                viaje.Recepcion.FechaVerificacion,
+                Nombre(viaje.Recepcion.VerificadoPorId),
+                viaje.Recepcion.Observaciones,
+                viaje.Recepcion.Tecnico),
+            incidencias.Select(x => new IncidenciaViajeEquipo(
+                x.FechaCreacion, x.Tipo, x.TipoNombre, x.Descripcion, Nombre(x.UsuarioCreacionId) ?? "Sistema")).ToList(),
+            movimientos.Select(x => new MovimientoViajeEquipo(
+                x.Fecha, x.Accion, x.Anterior, x.Nueva, x.Motivo, x.NumeroEnvio, Nombre(x.UsuarioId) ?? "Sistema")).ToList(),
+            recorrido));
     }
 
     public async Task<Result<PaginaResponse<EquipoResponse>>> ListarAsync(ConsultarEquiposRequest request, CancellationToken cancellationToken = default)

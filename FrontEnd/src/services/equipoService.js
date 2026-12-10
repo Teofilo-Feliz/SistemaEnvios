@@ -6,6 +6,8 @@ export const equipoService = {
   get: (id) => api.get(`/equipos/${id}`),
   // Por dónde ha pasado el equipo. Paginado: un equipo viejo acumula viajes.
   history: (id, params) => api.get(`/equipos/${id}/historial`, { params }),
+  // Un viaje del historial con todo lo que le pasó al equipo en él (la ventana de la ficha).
+  viaje: (id, envioId) => api.get(`/equipos/${id}/viajes/${envioId}`),
   create: (payload) => api.post("/equipos", payload),
   update: (id, payload) => api.put(`/equipos/${id}`, payload),
 

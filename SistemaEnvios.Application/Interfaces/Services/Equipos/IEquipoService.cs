@@ -29,4 +29,10 @@ public interface IEquipoService
     /// acumula viajes, y traerlos todos de golpe castiga a la base sin que nadie los lea.
     /// </summary>
     Task<Result<PaginaResponse<ViajeEquipoResponse>>> ListarViajesAsync(int equipoId, ParametrosPaginaSimple request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Cómo viajó el equipo en ese envío: ticket, nota de salida, recepción, incidencias, lo que se
+    /// hizo con él en el inventario y el recorrido del envío. Mismo alcance que su historial.
+    /// </summary>
+    Task<Result<DetalleViajeEquipoResponse>> ObtenerViajeAsync(int equipoId, int envioId, CancellationToken cancellationToken = default);
 }

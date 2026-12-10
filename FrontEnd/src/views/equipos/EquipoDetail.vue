@@ -16,6 +16,8 @@ import { useAuthStore } from "@/stores/authStore";
 import { useUiStore } from "@/stores/uiStore";
 import { dondeEstaEquipo } from "@/utils/dondeEstaEquipo";
 import { equipoEnTecnologia } from "@/utils/equipoEnTecnologia";
+import { esCargaInicial, etiquetaAccion, tonoAccion } from "@/utils/accionInventario";
+import ViajeEquipoModal from "@/components/equipos/ViajeEquipoModal.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -36,6 +38,8 @@ const viajesPage = ref(1);
 const viajesPageSize = 10;
 const viajesTotal = ref(0);
 const viajesLoading = ref(true);
+// El envío del historial cuya ventana está abierta (null = cerrada).
+const viajeAbierto = ref(null);
 
 const tipoNombre = computed(
   () =>
@@ -122,26 +126,6 @@ const asignacionesPage = ref(1);
 const asignacionesPageSize = 10;
 const asignacionesTotal = ref(0);
 const asignacionesLoading = ref(true);
-
-const ACCIONES = ["CargaInicial", "Alta", "Asignacion", "QuitarDeFilial", "Baja"];
-const ETIQUETA_ACCION = {
-  CargaInicial: "Carga inicial",
-  Alta: "Alta en Tecnología",
-  Asignacion: "Asignado a filial",
-  QuitarDeFilial: "Quitado de la filial",
-  Baja: "Descartado",
-};
-const TONO_ACCION = {
-  CargaInicial: "tone-neutral",
-  Alta: "tone-primary",
-  Asignacion: "tone-success",
-  QuitarDeFilial: "tone-warning",
-  Baja: "tone-neutral",
-};
-const claveAccion = (accion) =>
-  typeof accion === "number" ? ACCIONES[accion - 1] || "" : String(accion ?? "");
-const etiquetaAccion = (accion) => ETIQUETA_ACCION[claveAccion(accion)] || String(accion ?? "—");
-const tonoAccion = (accion) => TONO_ACCION[claveAccion(accion)] || "tone-neutral";
 
 async function loadAsignaciones() {
   asignacionesLoading.value = true;
@@ -274,14 +258,18 @@ watch(asignacionesPage, loadAsignaciones);
               }}</span>
               <span class="viaje-fecha">{{ fecha(a.fecha) }}</span>
             </div>
-            <div v-if="a.anterior || a.nueva" class="viaje-ruta">
+            <!-- La carga inicial no es un movimiento: dice dónde estaba el equipo al empezar el historial. -->
+            <p v-if="esCargaInicial(a.accion)" class="viaje-ruta">
+              Asignado a {{ a.nueva || "ninguna filial" }} cuando empezó este historial.
+            </p>
+            <div v-else-if="a.anterior || a.nueva" class="viaje-ruta">
               {{ a.anterior || "—" }} <span aria-hidden="true">→</span> {{ a.nueva || "—" }}
             </div>
             <div v-if="a.numeroEnvio || a.usuario" class="viaje-pie asignacion-pie">
               <span v-if="a.numeroEnvio">Envío {{ a.numeroEnvio }}</span>
               <span v-if="a.usuario">Por {{ a.usuario }}</span>
             </div>
-            <p v-if="a.motivo" class="viaje-nota">{{ a.motivo }}</p>
+            <p v-if="a.motivo && !esCargaInicial(a.accion)" class="viaje-nota">{{ a.motivo }}</p>
           </li>
         </ol>
         <Pagination
@@ -299,9 +287,14 @@ watch(asignacionesPage, loadAsignaciones);
         <ol v-else class="viajes">
           <li v-for="viaje in viajes" :key="viaje.envioId">
             <div class="viaje-linea">
-              <RouterLink class="viaje-envio" :to="`/envios/${viaje.envioId}`">
+              <button
+                type="button"
+                class="viaje-envio"
+                :aria-label="`Ver cómo viajó el equipo en el envío ${viaje.numeroEnvio}`"
+                @click="viajeAbierto = viaje.envioId"
+              >
                 {{ viaje.numeroEnvio }}
-              </RouterLink>
+              </button>
               <span class="viaje-fecha">{{ fecha(viaje.fecha) }}</span>
             </div>
             <div class="viaje-ruta">
@@ -337,6 +330,15 @@ watch(asignacionesPage, loadAsignaciones);
       @close="asignarAbierto = false"
       @quitar="asignarAbierto = false"
       @asignado="onAsignado"
+    />
+
+    <ViajeEquipoModal
+      :open="viajeAbierto !== null"
+      :equipo-id="equipoId"
+      :envio-id="viajeAbierto"
+      :donde-esta="equipo ? dondeEstaEquipo(equipo, locations) : null"
+      :descartado="dadoDeBaja"
+      @close="viajeAbierto = null"
     />
 
     <RetirarEquipoModal
@@ -413,9 +415,18 @@ watch(asignacionesPage, loadAsignaciones);
   gap: 10px;
 }
 .viaje-envio {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
   font-weight: 700;
-  text-decoration: none;
   color: inherit;
+  cursor: pointer;
+}
+.viaje-envio:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .viaje-envio:hover {
   text-decoration: underline;
@@ -426,7 +437,7 @@ watch(asignacionesPage, loadAsignaciones);
   white-space: nowrap;
 }
 .viaje-ruta {
-  margin-top: 3px;
+  margin: 3px 0 0;
   font-size: 14px;
 }
 .viaje-pie {

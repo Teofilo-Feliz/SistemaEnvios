@@ -42,6 +42,12 @@ public sealed class EquiposController(IEquipoService service, IInventarioEquipoS
     public async Task<IActionResult> Historial(int equipoId, [FromQuery] ParametrosPaginaSimple request, CancellationToken cancellationToken) =>
         (await service.ListarViajesAsync(equipoId, request, cancellationToken)).ToActionResult(this);
 
+    /// <summary>Un viaje del historial, con todo lo que le pasó al equipo en él. Mismo permiso y alcance que el historial.</summary>
+    [HttpGet("{equipoId:int}/viajes/{envioId:int}")]
+    [Authorize(Policy = PermissionNames.EnviosConsultar)]
+    public async Task<IActionResult> Viaje(int equipoId, int envioId, CancellationToken cancellationToken) =>
+        (await service.ObtenerViajeAsync(equipoId, envioId, cancellationToken)).ToActionResult(this);
+
     [HttpPost]
     [Authorize(Policy = PermissionNames.EquiposGestionar)]
     public async Task<IActionResult> Crear(
